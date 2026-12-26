@@ -35,12 +35,12 @@ jobs:
         run: |
           version="$(sed -n '/^\[workspace\.package\]/,/^\[/s/^version = "\(.*\)"$/\1/p' Cargo.toml)"
           case "$version" in
-            *-alpha.*) kanal=alpha ;;
-            *-beta.*) kanal=beta ;;
+            *-alpha | *-alpha.*) kanal=alpha ;;
+            *-beta | *-beta.*) kanal=beta ;;
             *-*) echo "::error::Unbekannte Vorabversion: $version"; exit 1 ;;
             *) kanal=latest ;;
           esac
-          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-(alpha|beta)\.[0-9]+)?$ ]] \
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-(alpha|beta)(\.[0-9]+)?)?$ ]] \
             || { echo "::error::Ungültige Version: $version"; exit 1; }
           # Der Name des Repositorys wird Teil von Image und Signatur. Er muss zu dem
           # passen, den Doku und Image nennen.

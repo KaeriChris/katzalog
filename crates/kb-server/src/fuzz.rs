@@ -223,13 +223,31 @@ mod tests {
         "td",
     ];
 
+    /// Entfernt Bilder aus der Ablage: `<img …>` mit Nummer und maskierter
+    /// Beschreibung, sonst nichts. Andere Bilder bleiben stehen und fallen auf.
+    fn without_pictures(html: &str) -> String {
+        const START: &str = "<img src=\"/eintrag/";
+        let mut parts = html.split(START);
+        let mut out = parts.next().unwrap_or_default().to_owned();
+        for part in parts {
+            let (id, rest) = part.split_once("/vorschau/gross\" alt=\"").unwrap();
+            assert!(id.bytes().all(|b| b.is_ascii_digit()), "{html}");
+            let (alt, rest) = rest.split_once("\" loading=\"lazy\">").unwrap();
+            assert!(!alt.contains(['"', '<', '>']), "{html}");
+            out.push_str(rest);
+        }
+        out
+    }
+
     #[test]
     fn fuzz_markdown() {
-        let seed = b"# T\n\n- [x] a\n- b [l](https://x.de) ![i](/b.png)\n\n| a | b |\n|:-|-:|\n| <b>1</b> | `2` |\n\n```js\n<script>\n```\n\n> zit\n\n[r]: javascript:alert(1)\n[x][r] <https://y.de>\n";
+        let seed = b"# T\n\n- [x] a\n- b [l](https://x.de) ![i](/b.png) ![p \"q\" *r*](/eintrag/12)\n\n| a | b |\n|:-|-:|\n| <b>1</b> | `2` |\n\n```js\n<script>\n```\n\n> zit\n\n[r]: javascript:alert(1)\n[x][r] <https://y.de>\n";
         let mut rng = Rng::new(0x004D_4152_4B44);
         for _ in 0..iterations(400) * 5 {
             let input = mutate(&mut rng, seed);
-            let html = crate::markdown::render(&String::from_utf8_lossy(&input));
+            let html = crate::markdown::render_note(&String::from_utf8_lossy(&input));
+            // Bilder nur in genau dieser Form; was übrig bleibt, wird unten geprüft.
+            let html = without_pictures(&html);
             // Jedes Tag: nur erlaubte Namen, als Attribut höchstens href/title
             // mit erlaubter Adresse.
             for tag in html.split('<').skip(1) {
@@ -246,6 +264,12 @@ mod tests {
                     .filter(|a| !a.is_empty() && *a != "/")
                 {
                     let (key, value) = attr.split_once('=').unwrap_or((attr, ""));
+                    // Nummerierte Listen, die nicht bei 1 beginnen.
+                    if name == "ol" && key == "start" {
+                        let n = value.trim_matches('"');
+                        assert!(n.bytes().all(|b| b.is_ascii_digit()), "{attr}: {html}");
+                        continue;
+                    }
                     assert!(matches!(key, "href" | "title"), "{attr}: {html}");
                     if key == "href" {
                         let url = value.trim_matches('"');

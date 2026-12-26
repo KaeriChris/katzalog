@@ -2,6 +2,16 @@
 
 Eine Überschrift je Version. Der Abschnitt wird beim Release zur Beschreibung auf GitHub.
 
+## 0.2.0-beta
+
+Besserer Editor für Notizen, Bilder direkt im Text. Vor dem Update ein Backup erstellen und herunterladen.
+
+- **Neuer Editor:** Notizen haben jetzt eine Werkzeugleiste für Überschriften, Listen, Aufgaben, Links, Tabellen und mehr. Der Text ist schon beim Schreiben gestaltet, daneben steht die Vorschau. Listen gehen mit Enter weiter, Strg+S speichert, Strg+F sucht im Text. Beim Verlassen mit ungespeichertem Text fragt die Seite nach. Gespeichert bleibt Markdown, vorhandene Notizen ändern sich nicht.
+- **Bilder in Notizen:** Screenshots mit Strg+V einfügen, Bilder hineinziehen oder auswählen. Sie erscheinen in der Notiz und liegen zugleich als eigene Einträge in der Ablage, im Bereich der Notiz. Der Eintrag zeigt, in welchen Notizen das Bild steht. Wird eine Notiz gelöscht, bleiben ihre Bilder in der Ablage.
+- **Versionsnummern:** Ab jetzt steigt mit neuen Funktionen die mittlere Zahl (`0.3.0-beta`), mit reinen Fehlerbehebungen die letzte (`0.2.1-beta`), bis zur `1.0.0`.
+
+Noch nicht dabei: zeitgesteuerte Backups, Links zwischen Notizen mit Rückverweisen.
+
 ## 0.1.0-beta.4
 
 Neuer Name, neue Suche. Update und Umstieg auf den neuen Namen: `docs/installation.md`. Vor dem Update ein Backup erstellen und herunterladen.

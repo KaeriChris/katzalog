@@ -6,6 +6,8 @@
 //! zwei Größen. Ausgeliefert wird nur diese Vorschau, nie das Original.
 //! Gelingt das nicht, wird das vermerkt und nicht wieder versucht.
 
+use std::time::{Duration, Instant};
+
 use rusqlite::{Connection, OptionalExtension, params};
 use tokio::sync::Semaphore;
 
@@ -47,6 +49,53 @@ pub fn for_entry(
         )
         .optional()?;
     Ok(Ok(png.flatten()))
+}
+
+/// Stand der Vorschau eines gerade abgelegten Bildes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Outcome {
+    /// Fertig.
+    Ready,
+    /// Kein Bild, das sich zeigen lässt.
+    Impossible,
+    /// Noch in Arbeit.
+    Pending,
+}
+
+/// So lange wartet [`wait`] höchstens.
+const WAIT: Duration = Duration::from_secs(15);
+
+fn outcome(c: &Connection, id: i64) -> Result<Outcome, DbError> {
+    let row: Option<(Option<String>, Option<bool>)> = c
+        .query_row(
+            "SELECT e.media_type, \
+                    (SELECT p.view IS NOT NULL FROM previews p WHERE p.blob_id = e.blob_id) \
+             FROM entries e WHERE e.id = ?1",
+            [id],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .optional()?;
+    Ok(match row {
+        Some((Some(t), view)) if PREVIEW_TYPES.contains(&t.as_str()) => match view {
+            Some(true) => Outcome::Ready,
+            Some(false) => Outcome::Impossible,
+            None => Outcome::Pending,
+        },
+        _ => Outcome::Impossible,
+    })
+}
+
+/// Wartet kurz auf die Vorschau eines Eintrags; [`fill_later`] muss schon
+/// laufen. Rechte prüft der Aufrufer.
+pub async fn wait(db: &Db, id: i64) -> Result<Outcome, DbError> {
+    let end = Instant::now() + WAIT;
+    loop {
+        let now = db.call(move |c| outcome(c, id)).await?;
+        if now != Outcome::Pending || Instant::now() >= end {
+            return Ok(now);
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
 }
 
 /// Nächster Blob mit Bild-Eintrag, aber ohne Vorschau.
@@ -274,6 +323,13 @@ mod tests {
             .unwrap();
         assert_eq!(rows, 2);
         assert!(get(anna, text, Preview::Thumb).await.unwrap().is_none());
+        for (id, want) in [
+            (img, Outcome::Ready),
+            (fake, Outcome::Impossible),
+            (text, Outcome::Impossible),
+        ] {
+            assert_eq!(wait(&db, id).await.unwrap(), want);
+        }
         // Ohne Leserecht wie nicht vorhanden.
         assert_eq!(
             get(eve, img, Preview::Thumb).await.unwrap_err(),

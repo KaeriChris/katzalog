@@ -63,6 +63,16 @@ const ASSETS: &[Asset] = &[
         mime: "text/javascript; charset=utf-8",
         body: include_bytes!("../assets/vendor/sortable-1.15.7.min.js"),
     },
+    Asset {
+        name: "editor.mjs",
+        mime: "text/javascript; charset=utf-8",
+        body: include_bytes!("../assets/editor.mjs"),
+    },
+    Asset {
+        name: "codemirror.min.mjs",
+        mime: "text/javascript; charset=utf-8",
+        body: include_bytes!("../assets/vendor/codemirror-6.min.mjs"),
+    },
     // pdf.js: Bibliothek, Worker und die Bilddekoder ohne WebAssembly.
     // Die Namen der Dekoder sind von pdf.js fest vorgegeben (`wasmUrl` + Name).
     Asset {
@@ -169,6 +179,10 @@ mod tests {
         (
             "sortable.min.js",
             "bf4241bc73fef7f11c59a283a69fe8051cdd31c6d8ff5a2b9ba219e7831fcf76",
+        ),
+        (
+            "codemirror.min.mjs",
+            "1b57618f58b1996222e0764d61061ce46fee9388403e8f1317f484f4f603ce45",
         ),
         (
             "pdf.min.mjs",

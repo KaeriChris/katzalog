@@ -9,7 +9,7 @@ use axum::{
     Extension, Form,
     extract::{Path, Query, State},
     http::StatusCode,
-    response::{IntoResponse, Redirect, Response},
+    response::{Html, IntoResponse, Redirect, Response},
 };
 use rusqlite::Connection;
 use serde::Deserialize;
@@ -21,7 +21,7 @@ use crate::{
     db::{Db, DbError},
     eintrag::space_label,
     entries,
-    links::{self, CardRef},
+    links::{self, UsedBy},
     live::LiveView,
     markdown,
     notes::{self, Content, Note, Saved},
@@ -78,13 +78,15 @@ struct NotePage {
     /// Nummer der aktuellen Version.
     version: i64,
     html: String,
+    /// Zeigt sie Bilder aus der Ablage?
+    has_images: bool,
     can_write: bool,
     live: LiveView,
     /// Tags mit kodierter Adresse.
     tags: Vec<String>,
     tags_action: String,
     /// Karten, die diese Notiz verwenden.
-    used_by: Vec<CardRef>,
+    used_by: UsedBy,
     suggestions: Vec<String>,
     notice: Option<&'static str>,
     error: Option<&'static str>,
@@ -303,7 +305,7 @@ pub struct NoteForm {
     csrf: String,
     title: String,
     body: String,
-    /// Nur beim Anlegen.
+    /// Beim Anlegen gewählt; beim Bearbeiten gilt der Bereich der Notiz.
     space: Option<i64>,
     /// Nur beim Bearbeiten: Version, die das Formular gezeigt hat.
     stand: Option<i64>,
@@ -340,7 +342,7 @@ async fn again(
         },
     };
     // Vorschau nur für gültigen Text; zu lange Texte werden nicht gerendert.
-    let preview = notes::normalize_body(&form.body).map(|b| markdown::render(&b));
+    let preview = notes::normalize_body(&form.body).map(|b| markdown::render_note(&b));
     // Eingaben wieder anzeigen, aber höchstens so viel, wie erlaubt ist.
     let body: String = form.body.chars().take(notes::MAX_NOTE).collect();
     let title: String = form.title.chars().take(entries::MAX_TITLE).collect();
@@ -365,6 +367,28 @@ async fn again(
             StatusCode::OK
         },
     )
+}
+
+/// Text für die Vorschau neben dem Editor.
+#[derive(Debug, Deserialize)]
+pub struct PreviewForm {
+    csrf: String,
+    body: String,
+}
+
+/// Rendert den Text, ohne zu speichern, und liefert nur das Stück HTML.
+pub async fn preview(
+    State(state): State<Arc<AppState>>,
+    Extension(current): Extension<Current>,
+    Form(form): Form<PreviewForm>,
+) -> Response {
+    if !current.csrf_ok(&form.csrf) {
+        return pages::csrf_failed(&state);
+    }
+    match notes::normalize_body(&form.body) {
+        Some(body) => Html(markdown::render_note(&body)).into_response(),
+        None => StatusCode::UNPROCESSABLE_ENTITY.into_response(),
+    }
 }
 
 fn wants_preview(form: &NoteForm) -> bool {
@@ -509,7 +533,7 @@ async fn show(
             } else {
                 Vec::new()
             };
-            Ok((tags, suggestions, links::cards_of(c, uid, id)?))
+            Ok((tags, suggestions, links::used_by(c, uid, id)?))
         })
         .await;
     let (tags, suggestions, used_by) = match extra {
@@ -527,7 +551,8 @@ async fn show(
             created: token::format_utc(e.created_at),
             version: note.version,
             updated: (e.updated_at != e.created_at).then(|| token::format_utc(e.updated_at)),
-            html: markdown::render(&note.body),
+            html: markdown::render_note(&note.body),
+            has_images: !markdown::images(&note.body).is_empty(),
             can_write,
             live: LiveView::new(format!("/notiz/{id}/live"), note.version),
             tags,
@@ -637,14 +662,16 @@ pub async fn save(
     State(state): State<Arc<AppState>>,
     Extension(current): Extension<Current>,
     Path(id): Path<i64>,
-    Form(form): Form<NoteForm>,
+    Form(mut form): Form<NoteForm>,
 ) -> Response {
     if !current.csrf_ok(&form.csrf) {
         return pages::csrf_failed(&state);
     }
     // Erst das Recht prüfen, damit niemand ohne Schreibrecht Vorschauen erzeugt.
-    if let Err(r) = load(&state, &current, id, Role::Write).await {
-        return r;
+    match load(&state, &current, id, Role::Write).await {
+        // Dorthin legt der Editor Bilder, wenn das Formular noch einmal kommt.
+        Ok((_, space)) => form.space = Some(space.id),
+        Err(r) => return r,
     }
     let (title, body) = match check(&form) {
         Ok(v) => v,
