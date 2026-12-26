@@ -3,9 +3,12 @@
 //! `pulldown-cmark` zerlegt den Text in Bausteine; nur bekannte Bausteine
 //! werden zu HTML. Rohes HTML aus der Notiz wird nie übernommen, sondern als
 //! Text gezeigt. Links nur mit `http`, `https`, `mailto` oder relativ;
-//! Bilder werden zu Links (nichts wird automatisch geladen). Ohne Stil-,
+//! Bilder werden zu Links (nichts wird automatisch geladen). Nur in Notizen
+//! erscheinen Bilder aus der Ablage ([`render_note`]). Ohne Stil-,
 //! Klassen- und ID-Attribute: Tabellen-Ausrichtung und Code-Sprache fallen
 //! weg. Wiki-Links sind aus (RUSTSEC-2026-0433).
+
+use std::collections::BTreeSet;
 
 use pulldown_cmark::{CodeBlockKind, CowStr, Event, LinkType, Options, Parser, Tag, TagEnd};
 
@@ -36,11 +39,114 @@ enum Open {
     Dropped,
 }
 
+const OPTIONS: Options = Options::ENABLE_TABLES
+    .union(Options::ENABLE_STRIKETHROUGH)
+    .union(Options::ENABLE_TASKLISTS);
+
+/// Nummer aus `/eintrag/<Nummer>`, der Adresse eines Bildes aus der Ablage.
+/// Alles andere (Zusätze, andere Server, führende Nullen) ist keine.
+fn entry_of(url: &str) -> Option<i64> {
+    let id = url.strip_prefix("/eintrag/")?;
+    let plain = id.bytes().all(|b| b.is_ascii_digit()) && !id.starts_with('0');
+    plain.then(|| id.parse().ok()).flatten()
+}
+
+/// Einträge, die eine Notiz als Bild zeigt.
+pub fn images(src: &str) -> BTreeSet<i64> {
+    Parser::new_ext(src, OPTIONS)
+        .filter_map(|ev| match ev {
+            Event::Start(Tag::Image { dest_url, .. }) => entry_of(&dest_url),
+            _ => None,
+        })
+        .collect()
+}
+
+/// Maskiert Text für ein Attribut in doppelten Anführungszeichen.
+fn attribute(text: &str) -> String {
+    text.replace('&', "&amp;")
+        .replace('"', "&quot;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+}
+
+/// Bild aus der Ablage, während seine Beschreibung gelesen wird.
+struct Picture {
+    id: i64,
+    alt: String,
+    /// Bilder in der Beschreibung, die noch offen sind.
+    inner: usize,
+}
+
+impl Picture {
+    /// Nur die Vorschau wird geladen, nie das Original. Wer den Eintrag nicht
+    /// lesen darf, bekommt sie nicht und sieht die Beschreibung.
+    fn html(&self, linked: bool) -> String {
+        let Self { id, alt, .. } = self;
+        let img = format!(
+            r#"<img src="/eintrag/{id}/vorschau/gross" alt="{}" loading="lazy">"#,
+            attribute(alt)
+        );
+        if linked {
+            img
+        } else {
+            format!(r#"<a href="/eintrag/{id}">{img}</a>"#)
+        }
+    }
+}
+
 /// Rendert Markdown als HTML (ohne umschließendes Element).
 pub fn render(src: &str) -> String {
-    let opts = Options::ENABLE_TABLES | Options::ENABLE_STRIKETHROUGH | Options::ENABLE_TASKLISTS;
+    to_html(src, false)
+}
+
+/// Wie [`render`], zeigt aber Bilder aus der Ablage: `![Text](/eintrag/5)`.
+pub fn render_note(src: &str) -> String {
+    to_html(src, true)
+}
+
+fn to_html(src: &str, pictures: bool) -> String {
     let mut open: Vec<Open> = Vec::new();
-    let events = Parser::new_ext(src, opts).filter_map(|ev| match ev {
+    let mut picture: Option<Picture> = None;
+    let events = Parser::new_ext(src, OPTIONS).filter_map(|ev| {
+        if let Some(p) = &mut picture {
+            match ev {
+                Event::Start(Tag::Image { .. }) => p.inner += 1,
+                Event::End(TagEnd::Image) if p.inner > 0 => p.inner -= 1,
+                Event::End(TagEnd::Image) => {
+                    let linked = open.iter().any(|o| matches!(o, Open::Link));
+                    let html = p.html(linked);
+                    picture = None;
+                    return Some(Event::InlineHtml(html.into()));
+                }
+                Event::Text(t) | Event::Code(t) | Event::Html(t) | Event::InlineHtml(t) => {
+                    p.alt.push_str(&t);
+                }
+                Event::SoftBreak | Event::HardBreak => p.alt.push(' '),
+                _ => {}
+            }
+            return None;
+        }
+        if pictures
+            && let Event::Start(Tag::Image { dest_url, .. }) = &ev
+            && let Some(id) = entry_of(dest_url)
+        {
+            picture = Some(Picture {
+                id,
+                alt: String::new(),
+                inner: 0,
+            });
+            return None;
+        }
+        allowed(ev, &mut open)
+    });
+    let mut out = String::with_capacity(src.len() + src.len() / 2);
+    pulldown_cmark::html::push_html(&mut out, events);
+    out
+}
+
+/// Lässt nur bekannte Bausteine durch.
+fn allowed<'a>(ev: Event<'a>, open: &mut Vec<Open>) -> Option<Event<'a>> {
+    match ev {
         Event::Html(h) | Event::InlineHtml(h) => Some(Event::Text(h)),
         Event::TaskListMarker(done) => Some(Event::Text(CowStr::Borrowed(if done {
             "☑ "
@@ -122,10 +228,7 @@ pub fn render(src: &str) -> String {
         ) => None,
         Event::FootnoteReference(t) => Some(Event::Text(t)),
         other => Some(other),
-    });
-    let mut out = String::with_capacity(src.len() + src.len() / 2);
-    pulldown_cmark::html::push_html(&mut out, events);
-    out
+    }
 }
 
 #[cfg(test)]
@@ -184,6 +287,45 @@ mod tests {
             "{h}"
         );
         assert!(h.contains("<table>") && h.contains("☑ fertig"));
+    }
+
+    #[test]
+    fn notes_show_pictures_from_the_store() {
+        assert_eq!(
+            render_note("![Plan *A* \"<b>\"](/eintrag/5)").trim(),
+            r#"<p><a href="/eintrag/5"><img src="/eintrag/5/vorschau/gross" alt="Plan A &quot;&lt;b&gt;&quot;" loading="lazy"></a></p>"#
+        );
+        // Im Link steht kein zweiter Link, ein Bild in der Beschreibung zählt nicht.
+        assert_eq!(
+            render_note("[![a](/eintrag/5)](https://x.de) ![b ![c](/eintrag/6)](/eintrag/7) d")
+                .trim(),
+            "<p><a href=\"https://x.de\"><img src=\"/eintrag/5/vorschau/gross\" alt=\"a\" loading=\"lazy\"></a> \
+             <a href=\"/eintrag/7\"><img src=\"/eintrag/7/vorschau/gross\" alt=\"b c\" loading=\"lazy\"></a> d</p>"
+        );
+        // Außerhalb von Notizen bleibt es ein Link.
+        assert!(!render("![a](/eintrag/5)").contains("<img"));
+        for other in [
+            "https://x.de/eintrag/5",
+            "//x.de/eintrag/5",
+            "/eintrag/",
+            "/eintrag/05",
+            "/eintrag/+5",
+            "/eintrag/5/datei",
+            "/eintrag/5?x",
+            "/eintrag/99999999999999999999",
+            "/abmelden",
+            "javascript:alert(1)",
+        ] {
+            let src = format!("![a]({other})");
+            assert!(!render_note(&src).contains("<img"), "{other}");
+            assert!(images(&src).is_empty(), "{other}");
+        }
+    }
+
+    #[test]
+    fn pictures_are_listed_once_and_not_from_code() {
+        let src = "![a](/eintrag/7) ![b][r] ![c](/eintrag/7) `![d](/eintrag/8)`\n\n    ![e](/eintrag/9)\n\n[r]: /eintrag/3\n";
+        assert_eq!(images(src).into_iter().collect::<Vec<_>>(), [3, 7]);
     }
 
     #[test]

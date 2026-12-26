@@ -198,9 +198,11 @@ Im **Arbeitsbereich** stehen die zuletzt geänderten Notizen aus allen Bereichen
 
 - **Versionen:** Jedes Speichern mit geändertem Titel oder Text legt eine Version an (wer, wann, ganzer Text). Der **Verlauf** zeigt sie, jede mit der Änderung gegenüber der Version davor oder dem Unterschied zur aktuellen. „Zurücksetzen“ (Rolle „Schreiben“) macht eine alte Version wieder aktuell und legt dafür eine neue an.
 - **Gleichzeitig bearbeitet:** Hat inzwischen jemand anderes gespeichert, wird nichts überschrieben. Die Seite zeigt den Unterschied und behält den eigenen Text im Feld; erst ein zweites Speichern übernimmt ihn.
+- **Editor:** Leiste mit den üblichen Formaten, daneben die Vorschau (abschaltbar, gemerkt je Browser). Strg+B, I und K für fett, kursiv und Link, Strg+F sucht im Text, Strg+S speichert. Eine kopierte Adresse auf markiertem Text eingefügt macht daraus einen Link. Wer die Seite mit ungespeichertem Text verlässt, wird gefragt. Ohne JavaScript bleibt ein einfaches Textfeld mit dem Knopf „Vorschau“.
+- **Bilder:** mit Strg+V einfügen, hineinziehen oder über „Bild“ auswählen (PNG, JPG, WebP). Jedes Bild wird sofort als eigener Eintrag im Bereich der Notiz abgelegt, wie mit „Speichern unter“, und zählt zum Kontingent. In der Notiz steht nur ein Verweis (`![Beschreibung](/eintrag/5)`), der so auch von Hand geht. Gezeigt wird die neu kodierte Vorschau ohne Metadaten, ein Klick führt zum Eintrag. Der Verweis gibt keine Rechte: Wer den Eintrag nicht lesen darf, sieht nur die Beschreibung. Der Eintrag nennt unter „Verwendet in“ die Notizen. **Wird die Notiz gelöscht oder nie gespeichert, bleibt das Bild in der Ablage** und muss dort gelöscht werden.
 - **Was im Verlauf bleibt:** die neuesten 200 Versionen je Notiz, ältere fallen beim Speichern weg. Wer die Notiz lesen darf, sieht auch den Verlauf. **Etwas Vertrauliches, das aus dem Text gelöscht wurde, steht also weiter in alten Versionen**; dafür gibt es das Löschen einzelner Versionen (nächster Punkt). Die Suche findet nur den aktuellen Text. Notizen von vor dem Update beginnen mit ihrem damaligen Stand als Version 1.
 - **Einzelne Versionen löschen:** auf der Seite einer alten Version, mit Häkchen (Rolle „Schreiben“, wie beim Löschen der ganzen Notiz). Das lässt sich nicht rückgängig machen; im Verlauf fehlt danach die Nummer, im Protokoll steht, wer sie gelöscht hat (ohne Titel und Text). Die aktuelle Version lässt sich so nicht löschen. Jede Version enthält den ganzen Text, Vertrauliches kann also in mehreren stehen. In Backups, die vorher entstanden sind (auch den automatischen unter `/data/db/backups/`), bleibt die Version enthalten.
-- **Schutz gegen eingeschleusten Code:** Markdown wird mit `pulldown-cmark` zerlegt und nur über eine feste Erlaubnisliste zu HTML: Überschriften, Absätze, Listen, Aufgaben (als ☑/☐), Zitate, Code, Tabellen, Hervorhebung, Links. Rohes HTML aus der Notiz erscheint als Text. Links nur mit `http`, `https`, `mailto` oder relativ; Adressen mit Leer- oder Steuerzeichen fallen weg (der Text bleibt). Bilder werden zu Links, damit nichts von außen nachgeladen wird. Keine `style`-, `class`- oder `id`-Attribute. Die Ausgabe steht in einem Bereich mit `hx-disable`; dazu gilt die strenge CSP. Wiki-Links, Bilder aus der Ablage und der Editor folgen.
+- **Schutz gegen eingeschleusten Code:** Markdown wird mit `pulldown-cmark` zerlegt und nur über eine feste Erlaubnisliste zu HTML: Überschriften, Absätze, Listen, Aufgaben (als ☑/☐), Zitate, Code, Tabellen, Hervorhebung, Links. Rohes HTML aus der Notiz erscheint als Text. Links nur mit `http`, `https`, `mailto` oder relativ; Adressen mit Leer- oder Steuerzeichen fallen weg (der Text bleibt). Bilder erscheinen nur in Notizen und nur, wenn die Adresse genau `/eintrag/<Nummer>` lautet; alle anderen werden zu Links, damit nichts von außen nachgeladen wird. Keine `style`-, `class`- oder `id`-Attribute. Die Ausgabe steht in einem Bereich mit `hx-disable`; dazu gilt die strenge CSP. Der Editor (CodeMirror, fest eingebaut und per Prüfsumme gesichert) ändert daran nichts: Auch die Vorschau daneben rendert der Server. Wiki-Links folgen.
 
 ## Boards
 
@@ -332,7 +334,13 @@ In einer Testumgebung mit simuliertem Heimnetz-Client (`192.168.77.2`) und Inter
 
 ## Versionen und Releases
 
-Die Version steht in `Cargo.toml` und unten auf jeder Seite. Vorabversionen heißen `0.1.0-alpha.1` oder `0.1.0-beta.1`, danach folgt `0.1.0`.
+Die Version steht in `Cargo.toml` und unten auf jeder Seite. Gezählt wird so:
+
+- **Neue Funktionen:** die mittlere Zahl steigt, `0.2.0-beta`, `0.3.0-beta` und so weiter.
+- **Nur Fehlerbehebungen:** die letzte Zahl steigt, `0.2.1-beta`.
+- **Fertig:** `1.0.0`, dann ohne Zusatz.
+
+Bis `0.1.0-beta.4` stieg dagegen nur die Zahl am Ende. `0.2.0-beta` ist neuer als alle davor.
 
 **Release machen**
 
@@ -346,9 +354,9 @@ Der Ablauf prüft alles wie die CI, lädt genau das geprüfte Image hoch, signie
 
 | Tag | Bedeutung |
 | --- | --- |
-| Versionsnummer, z. B. `0.1.0` | genau diese Version; empfohlen |
+| Versionsnummer, z. B. `0.2.0-beta` | genau diese Version; empfohlen |
 | `alpha`, `beta` | neueste Vorabversion dieser Art |
-| `latest` | neueste fertige Version, ab `0.1.0` |
+| `latest` | neueste fertige Version, ab `1.0.0` |
 
 Die Versionen bis `0.1.0-beta.3` liegen weiter unter dem früheren Namen `ghcr.io/kaerichris/pupiknows`, neue kommen dort nicht mehr dazu ([Umstieg](installation.md#von-knowledgebase-zu-katzalog)).
 

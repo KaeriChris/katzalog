@@ -21,7 +21,7 @@
   {%- endif %}
 </section>
 {%- endif %}
-<form method="post" action="{% if let Some(i) = id %}/notiz/{{ i }}/bearbeiten{% else %}/notiz/neu{% endif %}" class="card stack">
+<form method="post" action="{% if let Some(i) = id %}/notiz/{{ i }}/bearbeiten{% else %}/notiz/neu{% endif %}" class="card stack" data-note-editor data-space="{{ space }}"{% if error.is_some() || preview.is_some() || conflict.is_some() %} data-unsaved{% endif %}>
   <input type="hidden" name="csrf" value="{{ csrf }}">
   {%- if id.is_some() %}
   <input type="hidden" name="stand" value="{{ stand }}">
@@ -41,7 +41,7 @@
     <textarea name="body" rows="18" maxlength="{{ max }}" class="note-editor">
 {# Der Browser verwirft den ersten Zeilenumbruch im Feld. #}{{ body }}</textarea>
   </label>
-  <span class="hint">Überschriften mit #, Listen mit -, Links als [Text](https://…). HTML wird als Text gezeigt, Bilder als Link.</span>
+  <span class="hint" data-markdown-hint>Überschriften mit #, Listen mit -, Links als [Text](https://…), Bilder aus der Ablage als ![Text](/eintrag/Nummer). HTML wird als Text gezeigt.</span>
   <div class="button-row">
     <button type="submit" name="action" value="speichern" class="btn">Speichern</button>
     <button type="submit" name="action" value="vorschau" class="btn-quiet" formnovalidate>Vorschau</button>
@@ -54,4 +54,5 @@
   <p class="hint">Noch nicht gespeichert.</p>
 </section>
 {%- endif %}
+<script type="module" src="{{ layout.static_base }}/editor.mjs"></script>
 {% endblock %}

@@ -7,3 +7,4 @@
 *.pem
 *.key
 .env
+/crates/kb-server/assets/vendor/codemirror/node_modules/

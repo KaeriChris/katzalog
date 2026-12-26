@@ -220,7 +220,7 @@ async fn show(
     let Some((info, content)) = found else {
         return no_version(state, current);
     };
-    let html = markdown::render(&content.body);
+    let html = markdown::render_note(&content.body);
     let pair = if with_current {
         let now = Content {
             title: note.entry.title,

@@ -67,6 +67,8 @@
 /* ---- Grundlagen ---- */
 
 *, *::before, *::after { box-sizing: border-box; }
+/* Gilt auch, wo ein Baustein selbst `display` setzt. */
+[hidden] { display: none !important; }
 
 html, body { margin: 0; }
 
@@ -288,6 +290,7 @@ fieldset.stack > legend .hint { font-size: var(--t-small); }
   .table.props { display: table; }
   main { padding: var(--s5) var(--s4); }
   .card, fieldset.stack.card { padding: var(--s4); }
+  .editor .editor-bar button { padding: .2rem .5rem; }
   .btn, .btn-quiet, .btn-danger { white-space: normal; }
   .facts { grid-template-columns: minmax(0, 1fr); gap: 0; }
   .facts dd { margin-bottom: .6rem; }
@@ -352,7 +355,6 @@ details.menu[open] > .menu-body {
 
 /* Eigener Ausschnitt fürs Profilbild */
 .cropper { display: grid; gap: .5rem; justify-items: start; }
-.cropper[hidden] { display: none; }
 .crop-view { position: relative; width: 240px; height: 240px; overflow: hidden; border-radius: var(--radius-s); background: var(--accent-soft); cursor: grab; touch-action: none; user-select: none; }
 .crop-view:active { cursor: grabbing; }
 .crop-view:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
@@ -367,7 +369,6 @@ details.menu[open] > .menu-body {
 .stack .drop > input { margin: 0; width: auto; max-width: 100%; border: 0; background: none; }
 .drop-title { font-weight: 600; font-size: 1.05rem; }
 .upload-list { list-style: none; margin: 0 0 1rem; padding: 0; display: grid; gap: .35rem; }
-.upload-list[hidden] { display: none; }
 .upload-list li { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem; padding: .45rem .7rem; border: 1px solid var(--line); border-radius: var(--radius-s); }
 .upload-list .name { font-weight: 600; overflow-wrap: anywhere; }
 .upload-list .msg { color: var(--fg-muted); }
@@ -426,8 +427,31 @@ details.menu[open] > .menu-body {
 .note-body pre { background: var(--bg-soft); border-radius: var(--radius-s); padding: .7rem .9rem; overflow-x: auto; }
 .note-body code { font-family: var(--mono); font-size: .9em; }
 .note-body blockquote { margin: 0 0 1rem; padding-left: .9rem; border-left: 3px solid var(--line); color: var(--fg-muted); }
+.note-body img { display: block; max-width: 100%; max-height: 80vh; width: auto; height: auto; border: 1px solid var(--line); border-radius: var(--radius-s); }
 .note-body table { border-collapse: collapse; }
 .note-body th, .note-body td { border: 1px solid var(--line); padding: .3rem .6rem; }
+
+/* Editor: Leiste, darunter Text und Vorschau nebeneinander, schmal untereinander */
+main:has(.editor.with-preview) { width: min(1500px, 100%); }
+.editor { display: grid; grid-template-columns: minmax(0, 1fr); border: 1px solid var(--line-strong); border-radius: var(--radius-s); }
+.editor:has(.editor-text:focus-within) { outline: 3px solid var(--focus); outline-offset: 1px; }
+.editor-bar { display: flex; flex-wrap: wrap; gap: var(--s1); padding: var(--s2); background: var(--bg-soft); border-bottom: 1px solid var(--line); border-radius: var(--radius-s) var(--radius-s) 0 0; }
+.editor-bar button { font: inherit; font-size: var(--t-small); min-height: 2.1rem; min-width: 2.1rem; padding: .2rem .7rem; color: var(--fg); background: none; border: 1px solid transparent; border-radius: 4px; cursor: pointer; white-space: nowrap; }
+.editor-bar button:hover { background: var(--surface); border-color: var(--line-strong); }
+.editor-bar .is-bold { font-weight: 700; }
+.editor-bar .is-italic { font-style: italic; }
+.editor-bar .editor-toggle { margin-left: auto; border-color: var(--line-strong); background: var(--surface); }
+.editor-bar .editor-toggle[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); }
+.editor-panes { display: grid; grid-template-columns: minmax(0, 1fr); }
+.editor-text { height: clamp(18rem, 62vh, 60rem); min-width: 0; }
+.editor-preview { overflow: auto; max-height: 62vh; padding: var(--s3) var(--s4); border-top: 1px solid var(--line); }
+.editor-preview.is-stale { opacity: .5; }
+.editor-status { margin: 0; padding: var(--s2) var(--s3); border-top: 1px solid var(--line); }
+.editor-status.is-error { color: var(--danger); }
+@media (min-width: 1000px) {
+  .editor.with-preview .editor-panes { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .editor-preview { height: clamp(18rem, 62vh, 60rem); max-height: none; border-top: 0; border-left: 1px solid var(--line); }
+}
 
 /* Boards: Listen nebeneinander, seitlich rollbar */
 main:has(> .board) { width: 100%; }

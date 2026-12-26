@@ -7,3 +7,4 @@ secrets/
 *.key
 docs/
 rust-toolchain.toml
+**/node_modules/

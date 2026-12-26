@@ -238,6 +238,9 @@
     {%- endif %}
     <form method="post" action="/eintrag/{{ e.id }}/loeschen" class="stack narrow-form">
       <input type="hidden" name="csrf" value="{{ csrf }}">
+      {%- if !used_by.notes.is_empty() %}
+      <p class="hint">Dieses Bild steht in {% if used_by.notes.len() == 1 %}einer Notiz{% else %}mehreren Notizen{% endif %} (siehe „Verwendet in“). Dort bleibt nach dem Löschen nur die Beschreibung.</p>
+      {%- endif %}
       <label class="check"><input type="checkbox" name="confirm" value="ja" required> Ja, diesen Eintrag löschen</label>
       <button type="submit" class="btn-danger">Löschen</button>
     </form>

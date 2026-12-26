@@ -989,7 +989,7 @@ dependencies = [
 
 [[package]]
 name = "kb-extract"
-version = "0.1.0-beta.4"
+version = "0.2.0-beta"
 dependencies = [
  "cfb",
  "encoding_rs",
@@ -1007,7 +1007,7 @@ dependencies = [
 
 [[package]]
 name = "kb-server"
-version = "0.1.0-beta.4"
+version = "0.2.0-beta"
 dependencies = [
  "argon2",
  "askama",

@@ -183,6 +183,21 @@
     reset();
   }
 
+  function pad(n) { return (n < 10 ? "0" : "") + n; }
+  function shotName(type, n) {
+    var d = new Date();
+    var ext = type === "image/jpeg" ? "jpg" : type === "image/webp" ? "webp" : "png";
+    return "Screenshot " + d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate()) +
+      " " + pad(d.getHours()) + "-" + pad(d.getMinutes()) + "-" + pad(d.getSeconds()) +
+      (n > 1 ? " (" + n + ")" : "") + "." + ext;
+  }
+
+  // Browser nennen Bilder aus der Zwischenablage oft nur „image.png“.
+  function unnamed(name) { return !name || /^image\.(png|jpe?g|gif|webp)$/i.test(name); }
+
+  // Auch für den Editor der Notizen (editor.mjs).
+  window.Katzalog = { shotName: shotName, unnamed: unnamed };
+
   // Ablagefeld: Ziehen, Auswählen oder Einfügen (Strg+V). Jede Datei geht einzeln
   // an den Server, mit Fortschritt; ohne JavaScript schickt das Formular alle auf
   // einmal. Meldungen kommen als Text vom Server und landen nur in textContent.
@@ -206,15 +221,6 @@
     submit.remove();
     input.required = false;
 
-    function pad(n) { return (n < 10 ? "0" : "") + n; }
-    function shotName(type, n) {
-      var d = new Date();
-      var ext = type === "image/jpeg" ? "jpg" : type === "image/webp" ? "webp" : "png";
-      return "Screenshot " + d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate()) +
-        " " + pad(d.getHours()) + "-" + pad(d.getMinutes()) + "-" + pad(d.getSeconds()) +
-        (n > 1 ? " (" + n + ")" : "") + "." + ext;
-    }
-
     function row(name) {
       var li = document.createElement("li");
       var n = document.createElement("span");
@@ -234,9 +240,6 @@
       return { li: li, name: n, bar: bar, msg: msg };
     }
 
-    // Browser nennen Bilder aus der Zwischenablage oft nur „image.png“.
-    function generic(name) { return !name || /^image\.(png|jpe?g|gif|webp)$/i.test(name); }
-
     function add(files, pasted) {
       // Ziel und Angaben merken, wenn die Datei dazukommt, nicht erst beim Hochladen.
       var target = meta();
@@ -244,7 +247,7 @@
       for (var i = 0; i < files.length; i++) {
         var f = files[i];
         var name = f.name;
-        if (pasted && generic(name)) {
+        if (pasted && unnamed(name)) {
           shots++;
           name = shotName(f.type, shots);
         }

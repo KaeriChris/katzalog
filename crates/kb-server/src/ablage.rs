@@ -616,7 +616,11 @@ pub async fn upload(
         texts::fill_later(db, state.extractor.clone());
     }
     if single {
-        return reply_text(&outcomes, abort);
+        let mut res = reply_text(&outcomes, abort);
+        if headers.contains_key("x-kb-picture") {
+            picture_ready(&state, outcomes.first().and_then(|o| o.entry), &mut res).await;
+        }
+        return res;
     }
     match abort {
         Some(Abort::Csrf) => pages::csrf_failed(&state),
@@ -641,6 +645,25 @@ pub async fn upload(
             show(&state, &current, INBOX, prefill, outcomes, None, status).await
         }
     }
+}
+
+/// Für Bilder, die gleich in einer Notiz stehen sollen (`X-KB-Picture`): wartet,
+/// bis die Vorschau da ist, und nennt in derselben Kopfzeile, ob es sie gibt.
+async fn picture_ready(state: &AppState, entry: Option<i64>, res: &mut Response) {
+    let (Some(id), Some(db)) = (entry, state.store.db()) else {
+        return;
+    };
+    let word = match previews::wait(&db, id).await {
+        Ok(previews::Outcome::Ready) => "fertig",
+        Ok(previews::Outcome::Impossible) => "geht-nicht",
+        Ok(previews::Outcome::Pending) => "dauert",
+        Err(e) => {
+            tracing::error!(error = %e, "Ablage: DB-Fehler");
+            "dauert"
+        }
+    };
+    res.headers_mut()
+        .insert("x-kb-picture", HeaderValue::from_static(word));
 }
 
 /// Hochladen-Seite ohne Weiterblättern, nach einem Upload ohne JavaScript.

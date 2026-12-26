@@ -230,6 +230,10 @@ pub fn router(state: Arc<AppState>) -> Router {
             get(notiz::new_page)
                 .merge(post(notiz::create).layer(DefaultBodyLimit::max(NOTE_LIMIT))),
         )
+        .route(
+            "/notiz/vorschau",
+            post(notiz::preview).layer(DefaultBodyLimit::max(NOTE_LIMIT)),
+        )
         .route("/notiz/{id}", get(notiz::page))
         .route(
             "/notiz/{id}/bearbeiten",

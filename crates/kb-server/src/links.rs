@@ -1,4 +1,5 @@
-//! Verknüpfungen von Karten zu Notizen und Dateien.
+//! Verknüpfungen von Karten zu Notizen und Dateien, dazu die Frage, wo eine
+//! Notiz oder Datei verwendet wird.
 //!
 //! Eine Verknüpfung gibt keine Rechte. Karte und Ziel können in verschiedenen
 //! Bereichen liegen; jede Seite zeigt die andere nur, wenn das Konto sie lesen
@@ -17,8 +18,8 @@ use crate::{
 
 /// Höchstzahl Verknüpfungen je Karte, die ein Konto sehen kann.
 pub const MAX_LINKS: usize = 50;
-/// So viele Karten zeigt eine Notiz oder Datei höchstens.
-pub const MAX_CARDS: usize = 100;
+/// So viele Karten und so viele Notizen zeigt „Verwendet in“ höchstens.
+pub const MAX_USES: usize = 100;
 
 pub const TOO_MANY: &str = "Mehr als 50 Verknüpfungen je Karte gehen nicht.";
 pub const TARGET_GONE: &str =
@@ -52,6 +53,40 @@ pub struct CardRef {
     pub done: bool,
 }
 
+/// Notiz, die eine Datei als Bild zeigt.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NoteRef {
+    /// Notiz.
+    pub id: i64,
+    /// Titel.
+    pub title: String,
+}
+
+/// Wo eine Notiz oder Datei verwendet wird.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct UsedBy {
+    /// Karten.
+    pub cards: Vec<CardRef>,
+    /// Notizen, die sie als Bild zeigen.
+    pub notes: Vec<NoteRef>,
+}
+
+impl UsedBy {
+    /// Zeigt die Seite vielleicht nicht alles?
+    pub fn cut(&self) -> bool {
+        self.cards.len() >= MAX_USES || self.notes.len() >= MAX_USES
+    }
+}
+
+/// Karten und Notizen, die den Eintrag verwenden und die `user` lesen darf.
+/// Rechte am Eintrag prüft der Aufrufer.
+pub fn used_by(c: &Connection, user: i64, entry: i64) -> Result<UsedBy, DbError> {
+    Ok(UsedBy {
+        cards: cards_of(c, user, entry)?,
+        notes: notes_of(c, user, entry)?,
+    })
+}
+
 /// Was an der Karte hängt und `user` lesen darf, nach Titel. Rechte an der
 /// Karte prüft der Aufrufer mit [`cards::get`].
 pub fn of_card(c: &Connection, user: i64, card: i64) -> Result<Vec<Target>, DbError> {
@@ -73,10 +108,27 @@ pub fn of_card(c: &Connection, user: i64, card: i64) -> Result<Vec<Target>, DbEr
     Ok(rows.collect::<Result<_, _>>()?)
 }
 
-/// Karten, die den Eintrag verwenden und die `user` lesen darf: offene zuerst,
-/// darin die neuesten, höchstens [`MAX_CARDS`]. Rechte am Eintrag prüft der
-/// Aufrufer.
-pub fn cards_of(c: &Connection, user: i64, entry: i64) -> Result<Vec<CardRef>, DbError> {
+/// Notizen, die den Eintrag als Bild zeigen, neueste zuerst, höchstens
+/// [`MAX_USES`].
+fn notes_of(c: &Connection, user: i64, entry: i64) -> Result<Vec<NoteRef>, DbError> {
+    let mut stmt = c.prepare(&format!(
+        "SELECT e.id, e.title FROM note_images x JOIN entries e ON e.id = x.note_id \
+         WHERE x.entry_id = ?2 AND e.space_id IN ({}) ORDER BY e.id DESC LIMIT ?3",
+        spaces::READABLE_IDS_SQL
+    ))?;
+    let max = i64::try_from(MAX_USES).unwrap_or(i64::MAX);
+    let rows = stmt.query_map([user, entry, max], |r| {
+        Ok(NoteRef {
+            id: r.get(0)?,
+            title: r.get(1)?,
+        })
+    })?;
+    Ok(rows.collect::<Result<_, _>>()?)
+}
+
+/// Karten, die den Eintrag verwenden: offene zuerst, darin die neuesten,
+/// höchstens [`MAX_USES`].
+fn cards_of(c: &Connection, user: i64, entry: i64) -> Result<Vec<CardRef>, DbError> {
     let mut stmt = c.prepare(&format!(
         "SELECT e.id, e.title, b.title, k.done_at IS NOT NULL AS done \
          FROM card_links x JOIN cards k ON k.entry_id = x.card_id JOIN entries e ON e.id = x.card_id \
@@ -84,7 +136,7 @@ pub fn cards_of(c: &Connection, user: i64, entry: i64) -> Result<Vec<CardRef>, D
          WHERE x.entry_id = ?2 AND e.space_id IN ({}) ORDER BY done, e.id DESC LIMIT ?3",
         spaces::READABLE_IDS_SQL
     ))?;
-    let max = i64::try_from(MAX_CARDS).unwrap_or(i64::MAX);
+    let max = i64::try_from(MAX_USES).unwrap_or(i64::MAX);
     let rows = stmt.query_map([user, entry, max], |r| {
         Ok(CardRef {
             id: r.get(0)?,
@@ -205,6 +257,54 @@ mod tests {
             // Wer den Bereich verlässt, sieht auch die Karte nicht mehr.
             spaces::change_member(c, w.space, Change::Remove(w.bob))?.unwrap();
             assert!(using(c, w.bob, shared).is_empty());
+            Ok(())
+        })
+        .await;
+    }
+
+    #[tokio::test]
+    async fn pictures_show_the_notes_that_use_them() {
+        with_board(|c, w| {
+            let own = private(c, w.anna);
+            let now = crate::token::now();
+            let file = |c: &Connection, id: i64| {
+                c.execute(
+                    "INSERT INTO entries (id, space_id, kind, title, created_by, created_at, updated_at) \
+                     VALUES ((SELECT id + 1 FROM last_ids WHERE name = 'entries'), ?1, 'file', 'Bild', ?2, ?3, ?3)",
+                    [w.space, w.anna, now],
+                )
+                .unwrap();
+                assert!(c.last_insert_rowid() > id);
+                c.last_insert_rowid()
+            };
+            let (a, b) = (file(c, 0), file(c, 1));
+            let at = |c: &Connection, who, id| -> Vec<i64> {
+                let used = used_by(c, who, id).unwrap();
+                used.notes.iter().map(|n| n.id).collect()
+            };
+            let text = format!("![x](/eintrag/{a}) ![x](/eintrag/{a}) ![x](/eintrag/9999)");
+            let n = notes::create(c, w.anna, w.space, "Notiz", &text)?.unwrap();
+            let hidden = notes::create(c, w.anna, own, "Privat", &text)?.unwrap();
+            assert_eq!(at(c, w.anna, a), [hidden, n]);
+            // Bob erfährt nichts von Annas privater Notiz.
+            assert_eq!(at(c, w.bob, a), [n]);
+            assert!(at(c, w.eve, a).is_empty());
+
+            // Speichern und Zurücksetzen halten den Stand nach.
+            notes::update(c, w.anna, n, 1, "Notiz", &format!("![x](/eintrag/{b})"))?.unwrap();
+            assert_eq!((at(c, w.bob, a), at(c, w.bob, b)), (vec![], vec![n]));
+            notes::restore(c, w.anna, n, 2, 1)?.unwrap();
+            assert_eq!((at(c, w.bob, a), at(c, w.bob, b)), (vec![n], vec![]));
+            // Eine Notiz ist kein Bild.
+            notes::update(c, w.anna, n, 3, "Notiz", &format!("![x](/eintrag/{hidden})"))?.unwrap();
+            assert!(at(c, w.anna, hidden).is_empty());
+
+            // Beide Seiten lassen sich löschen.
+            notes::update(c, w.anna, n, 4, "Notiz", &text)?.unwrap();
+            notes::delete(c, w.anna, hidden)?.unwrap();
+            assert_eq!(at(c, w.anna, a), [n]);
+            c.execute("DELETE FROM entries WHERE id = ?1", [a])?;
+            assert_eq!(notes::get(c, w.bob, n, Role::Read)?.unwrap().body, text);
             Ok(())
         })
         .await;

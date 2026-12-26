@@ -29,6 +29,9 @@
     <form method="post" action="/notiz/{{ id }}/loeschen" class="stack narrow-form">
       <input type="hidden" name="csrf" value="{{ csrf }}">
       <label class="check"><input type="checkbox" name="confirm" value="ja" required> Ja, diese Notiz löschen</label>
+      {%- if has_images %}
+      <span class="hint">Ihre Bilder bleiben als eigene Einträge in der Ablage.</span>
+      {%- endif %}
       <button type="submit" class="btn-danger">Löschen</button>
     </form>
   </div>

@@ -103,9 +103,26 @@ jobs:
         run: command -v cargo-audit || cargo install --locked cargo-audit@0.23.0
       - run: cargo audit --deny warnings
 
+  editor:
+    name: CodeMirror nachbauen
+    needs: sha256
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: crates/kb-server/assets/vendor/codemirror
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Die eingecheckte Datei muss genau aus den festgelegten Paketen entstehen.
+      - run: npm ci --ignore-scripts
+      - run: npm run build
+      - run: git diff --exit-code
+
   image:
     name: Container-Image
-    needs: [rust, deny, audit]
+    needs: [rust, deny, audit, editor]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -190,7 +207,7 @@ jobs:
   build-and-test:
     name: build-and-test
     if: always()
-    needs: [sha256, rust, deny, audit, image]
+    needs: [sha256, rust, deny, audit, editor, image]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:

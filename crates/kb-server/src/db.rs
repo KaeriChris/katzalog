@@ -101,6 +101,10 @@ const MIGRATIONS: &[(&str, &str)] = &[
         include_str!("../migrations/0028_card_links.sql"),
     ),
     ("similar", include_str!("../migrations/0029_similar.sql")),
+    (
+        "note_images",
+        include_str!("../migrations/0030_note_images.sql"),
+    ),
 ];
 
 /// Anzahl aufbewahrter Backups vor Migrationen.
