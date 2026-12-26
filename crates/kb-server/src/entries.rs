@@ -20,6 +20,7 @@ use crate::{
     db::{Db, DbError},
     folders::{self, Refusal},
     quota::{self, Full, Quota, Usage},
+    sorting,
     spaces::{self, Denied, Role},
     token,
 };
@@ -371,7 +372,7 @@ pub struct Added {
     /// Gleiche Dateien, die das Konto schon sehen konnte (ohne den neuen Eintrag).
     pub duplicates: Vec<Duplicate>,
     /// Einordnung gewünscht, aber nicht mehr möglich (z. B. Ordner inzwischen
-    /// gelöscht): der Eintrag liegt dann unter „noch nicht eingeordnet“.
+    /// gelöscht): der Eintrag steht dann unter „Später sortieren“.
     pub unfiled: bool,
 }
 
@@ -678,8 +679,10 @@ pub struct Listed {
 /// Auswahl für Listen.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Filter {
-    /// Nur Einträge, die noch nicht eingeordnet sind.
-    Unfiled,
+    /// „Später sortieren“: Dateien, denen Angaben fehlen (siehe [`sorting`]).
+    Unsorted,
+    /// Davon die mit „passt so“ ausgeblendeten.
+    Accepted,
     /// Nur Bilder.
     Images,
 }
@@ -687,7 +690,8 @@ pub enum Filter {
 /// Bildarten, die eine Vorschau bekommen.
 pub const PREVIEW_TYPES: [&str; 3] = ["image/png", "image/jpeg", "image/webp"];
 
-/// Einträge aus allen Bereichen, die `user` lesen darf, neueste zuerst.
+/// Einträge aus allen Bereichen, die `user` lesen darf, neueste zuerst. Was zu
+/// sortieren ist, kommt nur aus Bereichen mit „Schreiben“.
 /// `before`: nur Einträge mit kleinerer ID (zum Weiterblättern).
 pub fn query(
     c: &Connection,
@@ -696,17 +700,21 @@ pub fn query(
     before: Option<i64>,
     limit: i64,
 ) -> Result<Vec<Listed>, DbError> {
-    let cond = match filter {
-        Filter::Unfiled => "e.filed_at IS NULL",
-        Filter::Images => "e.media_type LIKE 'image/%'",
+    let (cond, spaces) = match filter {
+        Filter::Unsorted => (sorting::condition(false), spaces::WRITABLE_IDS_SQL),
+        Filter::Accepted => (sorting::condition(true), spaces::WRITABLE_IDS_SQL),
+        Filter::Images => (
+            "e.media_type LIKE 'image/%'".into(),
+            spaces::READABLE_IDS_SQL,
+        ),
     };
     let mut stmt = c.prepare(&format!(
         "SELECT {ENTRY_COLS}, s.name, s.kind, \
          CASE WHEN p.blob_id IS NULL THEN NULL ELSE p.thumb IS NOT NULL END \
          FROM {ENTRY_FROM} JOIN spaces s ON s.id = e.space_id \
          LEFT JOIN previews p ON p.blob_id = e.blob_id \
-         WHERE {cond} AND e.id < ?2 AND e.space_id IN ({}) ORDER BY e.id DESC LIMIT ?3",
-        spaces::READABLE_IDS_SQL
+         WHERE {cond} AND e.id < ?2 AND e.space_id IN ({spaces}) \
+         ORDER BY e.id DESC LIMIT ?3"
     ))?;
     let rows = stmt.query_map(params![user, before.unwrap_or(i64::MAX), limit], |r| {
         let space_name: String = r.get(AFTER_ENTRY)?;
@@ -921,15 +929,27 @@ pub fn move_to_fixed(
         Ok(e) => e,
         Err(d) => return Ok(Err(d)),
     };
-    let year = folders::filing_year(&tx, e.doc_date.as_deref(), e.folder_id, e.created_at)?;
-    let leaf = folders::fixed_leaf(&tx, e.space_id, e.doc_type_id, year, user)?;
-    tx.execute(
-        "UPDATE entries SET folder_id = ?2, updated_at = ?3, \
-         filed_at = coalesce(filed_at, ?3) WHERE id = ?1",
-        params![id, leaf, token::now()],
-    )?;
+    put_fixed(&tx, user, &e, e.doc_type_id)?;
     tx.commit()?;
     Ok(Ok(Ok(())))
+}
+
+/// Setzt die Dokumentart und legt den Eintrag in den festen Ordner dazu. Rechte und
+/// Dokumentart prüft der Aufrufer, in derselben Transaktion.
+pub fn put_fixed(
+    c: &Connection,
+    user: i64,
+    e: &Entry,
+    doc_type: Option<i64>,
+) -> Result<(), DbError> {
+    let year = folders::filing_year(c, e.doc_date.as_deref(), e.folder_id, e.created_at)?;
+    let leaf = folders::fixed_leaf(c, e.space_id, doc_type, year, user)?;
+    c.execute(
+        "UPDATE entries SET doc_type_id = ?2, folder_id = ?3, updated_at = ?4, \
+         filed_at = coalesce(filed_at, ?4) WHERE id = ?1",
+        params![e.id, doc_type, leaf, token::now()],
+    )?;
+    Ok(())
 }
 
 /// Einträge direkt in einem Ordner (`None`: direkt im Bereich), eingeordnete
@@ -1701,7 +1721,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn unfiled_lists_only_readable() {
+    async fn unsorted_lists_only_writable() {
         let (_d, db) = setup();
         let w = world(&db).await;
         let mut ids = Vec::new();
@@ -1712,10 +1732,10 @@ mod tests {
                 .unwrap();
             ids.push(a.id);
         }
-        let unfiled = |user| {
+        let unsorted = |user| {
             let db = db.clone();
             async move {
-                db.call(move |c| query(c, user, Filter::Unfiled, None, 10))
+                db.call(move |c| query(c, user, Filter::Unsorted, None, 10))
                     .await
                     .unwrap()
                     .into_iter()
@@ -1723,14 +1743,14 @@ mod tests {
                     .collect::<Vec<_>>()
             }
         };
-        let anna = unfiled(w.anna).await;
+        let anna = unsorted(w.anna).await;
         assert_eq!(anna, [("Privat".into(), true), ("Geteilt".into(), false)]);
-        assert_eq!(unfiled(w.bob).await.len(), 1);
-        assert!(unfiled(w.eve).await.is_empty());
+        assert!(unsorted(w.bob).await.is_empty(), "darf nur lesen");
+        assert!(unsorted(w.eve).await.is_empty());
         let (shared_id, private_id) = (ids[0], ids[1]);
         // Weiterblättern.
         let older = db
-            .call(move |c| query(c, w.anna, Filter::Unfiled, Some(private_id), 10))
+            .call(move |c| query(c, w.anna, Filter::Unsorted, Some(private_id), 10))
             .await
             .unwrap();
         assert_eq!(older.len(), 1);
@@ -1761,13 +1781,13 @@ mod tests {
             .await
             .unwrap()
             .unwrap();
-        assert_eq!(unfiled(w.anna).await.len(), 2);
-        db.call(move |c| classify(c, w.anna, shared_id, &Details::default()))
+        assert_eq!(unsorted(w.anna).await.len(), 2);
+        db.call(move |c| classify(c, w.anna, shared_id, &det(Some(type_id(c, "Brief")), None)))
             .await
             .unwrap()
             .unwrap()
             .unwrap();
-        assert_eq!(unfiled(w.anna).await.len(), 1);
+        assert_eq!(unsorted(w.anna).await.len(), 1);
         let e = db
             .call(move |c| get(c, w.bob, private_id, Role::Read))
             .await

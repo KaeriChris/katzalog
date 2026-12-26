@@ -50,7 +50,7 @@ struct Sample {
     secret: bool,
     sender: Option<&'static str>,
     note: Option<&'static str>,
-    /// Ohne Einordnung (erscheint unter „Noch nicht eingeordnet“).
+    /// Ohne Einordnung (erscheint unter „Später sortieren“).
     unfiled: bool,
 }
 
@@ -455,7 +455,7 @@ mod tests {
             .await
             .unwrap();
         let unfiled = db
-            .call(move |c| query(c, anna, Filter::Unfiled, None, 50))
+            .call(move |c| query(c, anna, Filter::Unsorted, None, 50))
             .await
             .unwrap();
         assert_eq!(unfiled.len(), 1);

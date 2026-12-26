@@ -18,7 +18,7 @@ use crate::{
     config::APP_NAME,
     password,
     session::Current,
-    setup, vault,
+    setup, sorting, vault,
 };
 
 /// Ein Eintrag der Hauptnavigation.
@@ -27,6 +27,17 @@ pub struct NavItem {
     pub(crate) href: &'static str,
     pub(crate) label: &'static str,
     pub(crate) active: bool,
+    /// Offene Aufgaben dahinter, z. B. „5“ oder „99+“.
+    pub(crate) count: Option<String>,
+}
+
+/// Zahl für Menü und Reiter; ohne Offenes keine.
+fn open_count(n: u32) -> Option<String> {
+    match n {
+        0 => None,
+        n if n >= sorting::MAX_COUNT => Some(format!("{}+", sorting::MAX_COUNT - 1)),
+        n => Some(n.to_string()),
+    }
 }
 
 /// Angemeldeter Benutzer in der Kopfzeile.
@@ -64,6 +75,8 @@ pub struct Layout {
     pub(crate) back: Option<String>,
     /// Gibt es „Ähnliche Einträge“?
     pub(crate) similar: bool,
+    /// Zahl unter „Später sortieren“.
+    pub(crate) unsorted: Option<String>,
 }
 
 /// Bereiche der Oberfläche.
@@ -86,12 +99,14 @@ impl Layout {
     /// Layout für angemeldete Benutzer mit Navigation.
     pub fn new(state: &AppState, active: Option<Section>, current: &Current) -> Self {
         let mut l = Self::bare(state);
+        l.unsorted = open_count(current.unsorted);
         l.nav = SECTIONS
             .iter()
             .map(|(s, href, label)| NavItem {
                 href,
                 label,
                 active: Some(*s) == active,
+                count: l.unsorted.clone().filter(|_| *s == Section::Ablage),
             })
             .collect();
         l.user = Some(UserBar {
@@ -118,6 +133,7 @@ impl Layout {
             logo: state.store.logo_version(),
             back: None,
             similar: false,
+            unsorted: None,
         }
     }
 

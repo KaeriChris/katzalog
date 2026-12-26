@@ -1,0 +1,96 @@
+{% extends "base.html" %}
+{% block title %}Später sortieren{% endblock %}
+{% block content %}
+<h1>Ablage</h1>
+{% include "ablage_tabs.html" %}
+{%- if let Some(n) = notice %}
+<p class="ok" role="status">{{ n }}</p>
+{%- endif %}
+{%- if let Some(e) = error %}
+<p class="alert" role="alert">{{ e }}</p>
+{%- endif %}
+
+<section class="card">
+  {%- if accepted %}
+  <h2>Mit „passt so“ ausgeblendet</h2>
+  <p class="hint">Diese Dateien bleiben absichtlich ohne Dokumentart. <a href="/ablage/sortieren">Zur Liste</a></p>
+  {%- else %}
+  <h2>Später sortieren</h2>
+  <div class="with-info"><span class="hint">Dateien, denen die Dokumentart oder der Ort fehlt. Hak an, was zusammengehört, und trag es unten nach.</span>
+    <details class="info"><summary aria-label="Was hier steht">?</summary>
+      <span>Hier steht, was keine Regel einordnen konnte, aus allen Bereichen, in denen du schreiben darfst. Nicht dabei: Dateien in selbst angelegten Ordnern, Bilder in Notizen und Mail-Anhänge, die noch bei ihrer Nachricht liegen (sie ziehen mit ihr um). Fehlende Tags, Datum oder Absender zählen nicht. „Ohne Auslesen“ steht mit in der Liste, gelesen wird dabei nichts.</span>
+    </details>
+  </div>
+  {%- endif %}
+  {%- if rows.is_empty() %}
+  <div class="empty" role="status">{% if accepted %}Nichts ausgeblendet.{% else %}Alles sortiert.{% endif %}</div>
+  {%- else %}
+  <form method="post" action="/ablage/sortieren" data-picker>
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    {%- if let Some(b) = before %}
+    <input type="hidden" name="vor" value="{{ b }}">
+    {%- endif %}
+    <label class="check pick-all" data-pick-all hidden><input type="checkbox"> Alle auf dieser Seite</label>
+    <ul class="pick-list">
+      {%- for r in rows %}
+      <li>
+        <input type="checkbox" name="id" value="{{ r.id }}" id="wahl-{{ r.id }}" aria-label="{{ r.title }} auswählen"{% if r.picked %} checked{% endif %}>
+        <label for="wahl-{{ r.id }}" class="pick-thumb" aria-hidden="true">
+          {%- if r.thumb %}<img src="/eintrag/{{ r.id }}/vorschau/klein" alt="" loading="lazy">{% else %}<span class="tile-type">{{ r.label }}</span>{% endif -%}
+        </label>
+        <div>
+          <a href="/eintrag/{{ r.id }}" class="pick-title">{{ r.title }}</a>
+          <span class="tile-meta">{{ r.space }} · {{ r.size }} · {{ r.when }}</span>
+          <span class="tile-meta">{% if !accepted %}Es fehlt: {{ r.missing }}{% endif %}
+            {%- if !r.tags.is_empty() %}{% if !accepted %} · {% endif %}Tags: {{ r.tags.join(", ") }}{% endif %}</span>
+          {%- if r.secret || r.pending || r.question %}
+          <span class="button-row">
+            {%- if r.secret %}<span class="badge">ohne Auslesen</span>{% endif %}
+            {%- if r.pending %}<span class="badge">Regeln laufen noch</span>{% endif %}
+            {%- if r.question %}<span class="badge">Regeln widersprechen sich</span>{% endif %}
+          </span>
+          {%- endif %}
+        </div>
+      </li>
+      {%- endfor %}
+    </ul>
+    {%- if accepted %}
+    <div class="pick-bar">
+      <button type="submit" name="aktion" value="wieder" class="btn-quiet">Wieder in die Liste</button>
+      <span class="hint" data-pick-count aria-live="polite"></span>
+    </div>
+    {%- else %}
+    <div class="pick-bar">
+      <label>Dokumentart
+        <select name="doc_type">
+          <option value="">Nicht ändern</option>
+          {%- for t in types %}
+          <option value="{{ t.id }}"{% if draft.is_type(t.id) %} selected{% endif %}>{{ t.name }}</option>
+          {%- endfor %}
+        </select>
+      </label>
+      <label>Tags hinzufügen
+        <input name="tags" value="{{ draft.tags }}" list="tag-vorschlaege" maxlength="1600" autocomplete="off" placeholder="z. B. Strom, Vertrag">
+      </label>
+      <datalist id="tag-vorschlaege">
+        {%- for s in suggestions %}
+        <option value="{{ s }}">
+        {%- endfor %}
+      </datalist>
+      <div class="button-row">
+        <button type="submit" name="aktion" value="speichern" class="btn">Speichern</button>
+        <button type="submit" name="aktion" value="passt" class="btn-quiet" title="Bleibt ohne Dokumentart und verschwindet aus der Liste">Passt so</button>
+        <span class="hint" data-pick-count aria-live="polite"></span>
+      </div>
+    </div>
+    {%- endif %}
+  </form>
+  {%- if let Some(m) = more %}
+  <p><a href="{{ m }}">Ältere anzeigen</a></p>
+  {%- endif %}
+  {%- endif %}
+  {%- if any_accepted && !accepted %}
+  <p class="hint"><a href="/ablage/sortieren?ansicht=passt">Mit „passt so“ ausgeblendete zeigen</a></p>
+  {%- endif %}
+</section>
+{% endblock %}

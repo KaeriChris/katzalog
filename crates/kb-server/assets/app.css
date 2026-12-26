@@ -140,6 +140,11 @@ main { width: min(1120px, 100%); margin: 0 auto; padding: var(--s6) var(--s5); }
 }
 .nav a:hover { background: var(--bg-soft); }
 .nav a[aria-current="page"] { background: var(--accent-soft); color: var(--accent); }
+/* Offenes hinter einem Menüpunkt oder Reiter */
+.count {
+  position: relative; display: inline-block; min-width: 1.35rem; padding: 0 .4rem; border-radius: var(--pill);
+  background: var(--accent); color: var(--accent-fg); font-size: .78rem; font-weight: 600; line-height: 1.35rem; text-align: center;
+}
 
 .topbar-end { margin-left: auto; }
 .theme-toggle {
@@ -284,7 +289,7 @@ fieldset.stack > legend .hint { font-size: var(--t-small); }
 @media (max-width: 640px) {
   .topbar { padding: var(--s2) var(--s4); }
   .nav { order: 3; width: 100%; justify-content: space-between; flex-wrap: wrap; gap: 0; }
-  .nav a { padding: .4rem .5rem; font-size: .95rem; }
+  .nav a { padding: .4rem .3rem; font-size: .92rem; }
   .account-name { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .table { display: block; overflow-x: auto; }
   .table.props { display: table; }
@@ -388,6 +393,22 @@ details.menu[open] > .menu-body {
 .entry-image { margin: 0 0 1rem; }
 .entry-image img { max-width: 100%; max-height: 70vh; width: auto; height: auto; border-radius: var(--radius); border: 1px solid var(--line); display: block; }
 .text-excerpt { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 24rem; overflow: auto; background: var(--bg-soft); border-radius: var(--radius-s); padding: .8rem; font-size: .88rem; margin: 0 0 .5rem; }
+
+/* Später sortieren: Dateien zum Anhaken, darunter die Leiste für alle gewählten */
+.pick-all { display: flex; align-items: baseline; gap: var(--s2); padding: 0 0 var(--s2); }
+.pick-list { list-style: none; margin: 0; padding: 0; border-bottom: 1px solid var(--line); }
+.pick-list > li { display: grid; grid-template-columns: auto 4.5rem minmax(0, 1fr); align-items: center; gap: var(--s3); padding: var(--s2) 0; border-top: 1px solid var(--line); }
+.pick-list > li:has(input:checked) { background: var(--accent-soft); }
+.pick-list > li > input { translate: none; margin-left: var(--s1); }
+.pick-list > li > div { display: grid; gap: .1rem; overflow-wrap: anywhere; }
+.pick-thumb { cursor: pointer; }
+.pick-thumb > * { display: grid; width: 100%; aspect-ratio: 4 / 3; object-fit: cover; font-size: .8rem; border-radius: var(--radius-s); }
+.pick-title { font-weight: 600; justify-self: start; }
+.pick-bar { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--s3); padding: var(--s3) 0; background: var(--surface); }
+.pick-bar > label { display: grid; gap: .35rem; font-weight: 500; flex: 1 1 12rem; }
+.pick-bar > .hint { align-self: center; }
+/* Bei langen Listen bleibt die Leiste im Blick; auf dem Handy nähme sie zu viel Platz. */
+@media (min-width: 641px) { .pick-bar { position: sticky; bottom: 0; } }
 
 /* Ansichten für PDF und JSON */
 .viewer { min-height: 3rem; }

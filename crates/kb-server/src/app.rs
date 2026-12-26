@@ -29,7 +29,7 @@ use crate::{
     net::{AccessPolicy, SharedPolicy, Verdict},
     notiz, notiz_verlauf, ordner, pages,
     recent::Recent,
-    regel_konflikte, regeln, setup,
+    regel_konflikte, regeln, setup, sortieren,
     store::{Phase, Store},
     suche, tagseite,
     throttle::Throttle,
@@ -197,6 +197,10 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/", get(pages::index))
         .route("/ablage", get(ablage::page))
         .route("/ablage/galerie", get(ablage::gallery))
+        .route(
+            "/ablage/sortieren",
+            get(sortieren::page).post(sortieren::save),
+        )
         .route("/eintrag/{id}", get(eintrag::page))
         .route("/eintrag/{id}/titel", post(eintrag::rename))
         .route("/eintrag/{id}/bereich", post(eintrag::move_to))

@@ -41,6 +41,9 @@ pub struct Current {
     pub must_change_password: bool,
     /// Letzte Eingabe des Passworts in dieser Sitzung (Unix-Sekunden).
     pub confirmed_at: i64,
+    /// Dateien unter „Später sortieren“, für das Menü. Nur gezählt, wenn die Anfrage
+    /// eine Seite öffnet.
+    pub unsorted: u32,
 }
 
 impl Current {
@@ -207,6 +210,7 @@ pub fn lookup(
         token_hash: hash,
         must_change_password,
         confirmed_at,
+        unsorted: 0,
     }))
 }
 

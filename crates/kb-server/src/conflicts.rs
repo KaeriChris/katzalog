@@ -191,6 +191,11 @@ fn settle(c: &Connection, entry: i64, doc_type: Option<i64>) -> Result<bool, DbE
     }
 }
 
+/// Lässt eine offene Frage mit „keine davon“ fallen, falls es eine gibt.
+pub fn dismiss(c: &Connection, entry: i64) -> Result<(), DbError> {
+    settle(c, entry, None).map(drop)
+}
+
 /// Entscheidet die Frage zu einem Eintrag (braucht „Schreiben“).
 pub fn resolve(
     c: &mut Connection,

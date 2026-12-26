@@ -32,7 +32,7 @@
     {%- if !layout.nav.is_empty() %}
     <nav class="nav" aria-label="Hauptnavigation">
       {%- for item in layout.nav %}
-      <a href="{{ item.href }}"{% if item.active %} aria-current="page"{% endif %}>{{ item.label }}</a>
+      <a href="{{ item.href }}"{% if item.active %} aria-current="page"{% endif %}>{{ item.label }}{% if let Some(n) = item.count %} <span class="count" title="Später sortieren">{{ n }}<span class="sr-only"> später zu sortieren</span></span>{% endif %}</a>
       {%- endfor %}
     </nav>
     {%- endif %}

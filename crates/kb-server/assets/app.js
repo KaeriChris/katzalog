@@ -350,6 +350,31 @@
     });
   }
 
+  // Liste mit Haken: alle auf einmal wählen und mitzählen.
+  function picker(form) {
+    var boxes = Array.from(form.querySelectorAll("input[name=id]"));
+    var row = form.querySelector("[data-pick-all]");
+    var all = row.querySelector("input");
+    var count = form.querySelector("[data-pick-count]");
+
+    function sync() {
+      var n = boxes.filter(function (b) { return b.checked; }).length;
+      all.checked = n === boxes.length;
+      all.indeterminate = n > 0 && n < boxes.length;
+      count.textContent = n + " von " + boxes.length + " gewählt";
+    }
+
+    row.hidden = false;
+    all.addEventListener("change", function () {
+      boxes.forEach(function (b) { b.checked = all.checked; });
+      sync();
+    });
+    form.addEventListener("change", sync);
+    // Kommt die Seite aus dem Verlauf zurück, stellt der Browser die Haken wieder her.
+    window.addEventListener("pageshow", sync);
+    sync();
+  }
+
   // Aufgeklappte Menüs schließen: Klick daneben oder Escape (Fokus zurück auf den Knopf).
   function menus() {
     var OPEN = "details.menu[open], details.account[open]";
@@ -369,6 +394,8 @@
     menus();
     var zones = document.querySelectorAll("form[data-dropzone]");
     for (var z = 0; z < zones.length; z++) dropzone(zones[z]);
+    var pickers = document.querySelectorAll("form[data-picker]");
+    for (var k = 0; k < pickers.length; k++) picker(pickers[k]);
     var croppers = document.querySelectorAll("form [data-cropper]");
     for (var c = 0; c < croppers.length; c++) cropper(croppers[c].closest("form"));
     var inputs = document.querySelectorAll("input[data-strength]");
