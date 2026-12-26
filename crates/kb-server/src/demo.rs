@@ -454,11 +454,14 @@ mod tests {
             })
             .await
             .unwrap();
-        let unfiled = db
+        // Einkaufsliste ohne Ort, die beiden Dateien im Garten ohne Dokumentart.
+        let unsorted = db
             .call(move |c| query(c, anna, Filter::Unsorted, None, 50))
             .await
             .unwrap();
-        assert_eq!(unfiled.len(), 1);
+        let mut titles: Vec<_> = unsorted.iter().map(|e| &*e.entry.title).collect();
+        titles.sort_unstable();
+        assert_eq!(titles, ["Beet im Sommer", "Einkaufsliste", "Pflanzplan"]);
         // Ben sieht seine Katze, Familie und Garten, aber nicht Annas Privates.
         let images = db
             .call(move |c| query(c, ben, Filter::Images, None, 50))
