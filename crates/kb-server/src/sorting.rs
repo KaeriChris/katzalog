@@ -201,7 +201,10 @@ pub fn apply(
                 if !e.filed {
                     file(&tx, user, &e, e.doc_type_id)?;
                 }
-                tx.execute("UPDATE entries SET sort_accepted = 1 WHERE id = ?1", [id])?;
+                tx.execute(
+                    "UPDATE entries SET sort_accepted = 1 WHERE id = ?1 AND doc_type_id IS NULL",
+                    [id],
+                )?;
             }
             Action::Reopen => {
                 tx.execute("UPDATE entries SET sort_accepted = 0 WHERE id = ?1", [id])?;
@@ -473,9 +476,58 @@ mod tests {
         assert!(e.filed && p.filed && e.doc_type_id.is_none());
         assert_eq!(e.folder_id, p.folder_id);
 
+        // Regeln lassen die Entscheidung stehen.
+        let invoice = w.invoice;
+        let moved =
+            w.db.call(move |c| crate::rules::file_as(c, a, invoice))
+                .await;
+        assert!(!moved.unwrap());
+
         w.act(w.anna, &[a], Action::Reopen).await.unwrap();
         assert_eq!(w.open().await, [a]);
         assert!(w.list(Filter::Accepted).await.is_empty());
+    }
+
+    #[tokio::test]
+    async fn accepting_ends_with_a_new_type_or_space() {
+        let w = world().await;
+        let (anna, private, invoice) = (w.anna, w.private, w.invoice);
+        let (a, b) = (w.plain("a.txt").await, w.plain("b.txt").await);
+        w.act(anna, &[a, b], Action::Accept).await.unwrap();
+        let set = |doc_type| Details {
+            doc_type,
+            ..Details::default()
+        };
+        w.db.call(move |c| {
+            entries::classify(c, anna, a, &set(Some(invoice)))?
+                .unwrap()
+                .unwrap();
+            entries::classify(c, anna, a, &set(None))?.unwrap().unwrap();
+            entries::move_to(c, anna, b, private)?.unwrap();
+            Ok(())
+        })
+        .await
+        .unwrap();
+        assert_eq!(w.open().await, [b, a]);
+
+        // Fehlte nur der Ort, bleibt nichts vermerkt.
+        let c = w.store("c.txt", None, None).await;
+        w.db.call(move |x| {
+            Ok(x.execute(
+                "UPDATE entries SET doc_type_id = ?2 WHERE id = ?1",
+                [c, invoice],
+            )?)
+        })
+        .await
+        .unwrap();
+        assert_eq!(w.open().await, [c, b, a]);
+        w.act(anna, &[c], Action::Accept).await.unwrap();
+        w.db.call(move |x| entries::classify(x, anna, c, &set(None)))
+            .await
+            .unwrap()
+            .unwrap()
+            .unwrap();
+        assert_eq!(w.open().await, [c, b, a]);
     }
 
     #[tokio::test]

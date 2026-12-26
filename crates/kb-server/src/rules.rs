@@ -1146,12 +1146,14 @@ struct AppPlace {
 }
 
 /// Ort des Eintrags, wenn ihn die App bestimmt: keine Dokumentart gewählt und
-/// kein freier Ordner („Speichern unter“). `None` auch bei „Ohne Auslesen“.
+/// kein freier Ordner („Speichern unter“). `None` auch bei „Ohne Auslesen“ und
+/// „passt so“.
 fn place_by_app(c: &Connection, id: i64) -> Result<Option<AppPlace>, DbError> {
     let row = c
         .query_row(
             "SELECT space_id, folder_id, filed_at IS NOT NULL, doc_date, created_at, created_by \
-             FROM entries WHERE id = ?1 AND kind = 'file' AND secret = 0 AND doc_type_id IS NULL",
+             FROM entries WHERE id = ?1 AND kind = 'file' AND secret = 0 AND doc_type_id IS NULL \
+             AND sort_accepted = 0",
             [id],
             |r| {
                 Ok((
