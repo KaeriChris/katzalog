@@ -9,8 +9,11 @@
 //!
 //! Der Index entsteht nur durch Trigger (Migration 0017) mit [`fold`].
 
+use std::collections::HashSet;
+
 use rusqlite::{
-    Connection, OptionalExtension, functions::FunctionFlags, params, params_from_iter, types::Value,
+    Connection, OptionalExtension, Row, functions::FunctionFlags, params, params_from_iter,
+    types::Value,
 };
 
 use crate::{
@@ -194,7 +197,7 @@ impl Filter {
     }
 
     /// Bedingungen für SQL; Werte kommen nur über `bind` hinein.
-    fn conditions(&self, bind: &mut impl FnMut(Value) -> String) -> Vec<String> {
+    pub(crate) fn conditions(&self, bind: &mut impl FnMut(Value) -> String) -> Vec<String> {
         // Dasselbe Datum wie im Index (Migration 0017).
         const DATE: &str = "coalesce(e.doc_date, date(e.created_at, 'unixepoch'))";
         let mut out = Vec::new();
@@ -274,6 +277,114 @@ pub fn choices(c: &Connection, user: i64) -> Result<Choices, DbError> {
     })
 }
 
+/// Bausteine der Abfrage: Welche Einträge enthalten alle Wörter?
+struct Matching {
+    /// Hilfstabellen vor dem `SELECT`.
+    with: String,
+    /// Bedingung für `entries e`, einschließlich Leserecht.
+    conds: String,
+    /// Steht ein Wort im Inhalt?
+    in_content: String,
+    /// Rang; `m` ist die Zeile in `search_entries`.
+    score: String,
+    /// Werte zu `?1`, `?2` …
+    args: Vec<Value>,
+}
+
+impl Matching {
+    fn new(user: i64, words: &[String], filter: &Filter) -> Self {
+        let mut args = vec![Value::Integer(user)];
+        let mut bind = |v: Value| {
+            args.push(v);
+            format!("?{}", args.len())
+        };
+        // Im SQL-Text stehen nur feste Teile und Nummern, nie die Eingabe.
+        let mut with = Vec::new();
+        let mut conds = filter.conditions(&mut bind);
+        let mut bind = |v: String| bind(Value::Text(v));
+        let mut scores = vec!["0".to_owned()];
+        let mut in_content = vec!["0".to_owned()];
+        for (i, w) in words.iter().enumerate() {
+            let part = w.chars().count() >= MIN_PART;
+            let word = bind(w.clone());
+            // Gefaltete Wörter enthalten keine Anführungszeichen.
+            let start = bind(if part {
+                format!("\"{w}\" *")
+            } else {
+                format!("\"{w}\"")
+            });
+            let phrase = part.then(|| bind(format!("\"{w}\"")));
+            let has = |col: &str| {
+                if part && fold::starts_word(w) {
+                    format!("instr(' ' || {col}, ' ' || {word}) > 0")
+                } else if part {
+                    format!("instr({col}, {word}) > 0")
+                } else {
+                    format!("instr(' ' || {col} || ' ', ' ' || {word} || ' ') > 0")
+                }
+            };
+            let anywhere = ["title", "tags", "details", "note"].map(has).join(" OR ");
+            let entries = match &phrase {
+                // Das Trigramm grenzt ein, die Wortgrenze prüft `instr`.
+                Some(p) if fold::starts_word(w) => {
+                    format!("search_entries MATCH {p} AND ({anywhere})")
+                }
+                Some(p) => format!("search_entries MATCH {p}"),
+                // Unter drei Zeichen gibt es keine Trigramme.
+                None => anywhere,
+            };
+            with.push(format!(
+                "e{i}(id) AS MATERIALIZED (SELECT rowid FROM search_entries WHERE {entries}), \
+                 b{i}(id) AS MATERIALIZED (SELECT rowid FROM search_texts WHERE search_texts MATCH {start}), \
+                 n{i}(id) AS MATERIALIZED (SELECT rowid FROM search_notes WHERE search_notes MATCH {start}), \
+                 d{i}(id) AS MATERIALIZED (SELECT id FROM doc_types WHERE kb_contains(name, {word})), \
+                 f{i}(id) AS (SELECT id FROM folders WHERE kb_contains(name, {word}) \
+                     OR (fixed = 'year' AND CAST(fixed_ref AS TEXT) = {word}) \
+                     UNION SELECT k.id FROM folders k JOIN f{i} ON k.parent_id = f{i}.id)"
+            ));
+            let content = format!(
+                "((e.secret = 0 AND e.content_search = 1 AND e.blob_id IN b{i}) OR e.id IN n{i})"
+            );
+            conds.push(format!(
+                "(e.id IN e{i} OR e.doc_type_id IN d{i} OR e.folder_id IN f{i} OR {content})"
+            ));
+            scores.push(format!(
+                "CASE WHEN {} THEN 3 WHEN {} THEN 2 ELSE 0 END",
+                has("m.title"),
+                has("m.tags")
+            ));
+            in_content.push(content);
+        }
+        let with = if with.is_empty() {
+            String::new()
+        } else {
+            format!("WITH RECURSIVE {} ", with.join(", "))
+        };
+        conds.push(format!("e.space_id IN ({})", spaces::READABLE_IDS_SQL));
+        Self {
+            with,
+            conds: conds.join(" AND "),
+            in_content: in_content.join(" OR "),
+            score: scores.join(" + "),
+            args,
+        }
+    }
+}
+
+/// Nummern aller lesbaren Einträge, die [`run`] über alle Seiten fände.
+pub fn ids(
+    c: &Connection,
+    user: i64,
+    words: &[String],
+    filter: &Filter,
+) -> Result<HashSet<i64>, DbError> {
+    let m = Matching::new(user, words, filter);
+    let sql = format!("{}SELECT e.id FROM entries e WHERE {}", m.with, m.conds);
+    let mut stmt = c.prepare(&sql)?;
+    let rows = stmt.query_map(params_from_iter(m.args), |r| r.get(0))?;
+    Ok(rows.collect::<Result<_, _>>()?)
+}
+
 /// Sucht Einträge in lesbaren Bereichen, die **alle** Wörter (aus [`parse`])
 /// enthalten und zum Filter passen. Jedes Wort darf an einer
 /// anderen Stelle stehen. `page` zählt ab 0. Treffer im Titel kommen zuerst,
@@ -289,115 +400,27 @@ pub fn run(
         return Ok(Found::default());
     }
     let int = |n: usize| Value::Integer(i64::try_from(n).unwrap_or(i64::MAX));
-    let mut args = vec![
-        Value::Integer(user),
-        int(PAGE + 1),
-        int(page.saturating_mul(PAGE)),
-    ];
-    let mut bind = |v: Value| {
-        args.push(v);
-        format!("?{}", args.len())
-    };
-    // Im SQL-Text stehen nur feste Teile und Nummern, nie die Eingabe.
-    let mut with = Vec::new();
-    let mut conds = filter.conditions(&mut bind);
-    let mut bind = |v: String| bind(Value::Text(v));
-    let mut scores = vec!["0".to_owned()];
-    let mut in_content = vec!["0".to_owned()];
-    for (i, w) in words.iter().enumerate() {
-        let part = w.chars().count() >= MIN_PART;
-        let word = bind(w.clone());
-        // Gefaltete Wörter enthalten keine Anführungszeichen.
-        let start = bind(if part {
-            format!("\"{w}\" *")
-        } else {
-            format!("\"{w}\"")
-        });
-        let phrase = part.then(|| bind(format!("\"{w}\"")));
-        let has = |col: &str| {
-            if part && fold::starts_word(w) {
-                format!("instr(' ' || {col}, ' ' || {word}) > 0")
-            } else if part {
-                format!("instr({col}, {word}) > 0")
-            } else {
-                format!("instr(' ' || {col} || ' ', ' ' || {word} || ' ') > 0")
-            }
-        };
-        let anywhere = ["title", "tags", "details", "note"].map(has).join(" OR ");
-        let entries = match &phrase {
-            // Das Trigramm grenzt ein, die Wortgrenze prüft `instr`.
-            Some(p) if fold::starts_word(w) => format!("search_entries MATCH {p} AND ({anywhere})"),
-            Some(p) => format!("search_entries MATCH {p}"),
-            // Unter drei Zeichen gibt es keine Trigramme.
-            None => anywhere,
-        };
-        with.push(format!(
-            "e{i}(id) AS MATERIALIZED (SELECT rowid FROM search_entries WHERE {entries}), \
-             b{i}(id) AS MATERIALIZED (SELECT rowid FROM search_texts WHERE search_texts MATCH {start}), \
-             n{i}(id) AS MATERIALIZED (SELECT rowid FROM search_notes WHERE search_notes MATCH {start}), \
-             d{i}(id) AS MATERIALIZED (SELECT id FROM doc_types WHERE kb_contains(name, {word})), \
-             f{i}(id) AS (SELECT id FROM folders WHERE kb_contains(name, {word}) \
-                 OR (fixed = 'year' AND CAST(fixed_ref AS TEXT) = {word}) \
-                 UNION SELECT k.id FROM folders k JOIN f{i} ON k.parent_id = f{i}.id)"
-        ));
-        let content = format!(
-            "((e.secret = 0 AND e.content_search = 1 AND e.blob_id IN b{i}) OR e.id IN n{i})"
-        );
-        conds.push(format!(
-            "(e.id IN e{i} OR e.doc_type_id IN d{i} OR e.folder_id IN f{i} OR {content})"
-        ));
-        scores.push(format!(
-            "CASE WHEN {} THEN 3 WHEN {} THEN 2 ELSE 0 END",
-            has("m.title"),
-            has("m.tags")
-        ));
-        in_content.push(content);
-    }
-    let with = if with.is_empty() {
-        String::new()
-    } else {
-        format!("WITH RECURSIVE {} ", with.join(", "))
-    };
+    let Matching {
+        with,
+        conds,
+        in_content,
+        score,
+        mut args,
+    } = Matching::new(user, words, filter);
+    args.push(int(PAGE + 1));
+    args.push(int(page.saturating_mul(PAGE)));
+    let (limit, offset) = (args.len() - 1, args.len());
     let mut stmt = c.prepare(&format!(
-        "{with}SELECT e.id, e.kind, e.title, e.file_name, e.sender, e.note, d.name, e.doc_date, \
-                s.name, s.kind = 'private', e.updated_at, coalesce({in_content}, 0), \
+        "{with}SELECT {HIT_COLS}, coalesce({in_content}, 0), \
                 (SELECT {score} FROM search_entries m WHERE m.rowid = e.id) AS score \
-         FROM entries e JOIN spaces s ON s.id = e.space_id \
-         LEFT JOIN doc_types d ON d.id = e.doc_type_id \
-         WHERE e.space_id IN ({readable}) AND {conds} \
-         ORDER BY score DESC, e.updated_at DESC, e.id DESC LIMIT ?2 OFFSET ?3",
-        in_content = in_content.join(" OR "),
-        score = scores.join(" + "),
-        readable = spaces::READABLE_IDS_SQL,
-        conds = conds.join(" AND "),
+         FROM {HIT_FROM} \
+         WHERE {conds} \
+         ORDER BY score DESC, e.updated_at DESC, e.id DESC LIMIT ?{limit} OFFSET ?{offset}",
     ))?;
-    let rows = stmt.query_map(params_from_iter(args), |r| {
-        let kind: String = r.get(1)?;
-        Ok((
-            Kind::parse(&kind),
-            Hit {
-                id: r.get(0)?,
-                kind: Kind::File,
-                title: r.get(2)?,
-                file_name: r.get(3)?,
-                sender: r.get(4)?,
-                note: r.get(5)?,
-                doc_type: r.get(6)?,
-                doc_date: r.get(7)?,
-                space_name: r.get(8)?,
-                private: r.get(9)?,
-                updated_at: r.get(10)?,
-                in_content: r.get(11)?,
-                tags: Vec::new(),
-                body: None,
-            },
-        ))
-    })?;
+    let rows = stmt.query_map(params_from_iter(args), |r| read_hit(r, r.get(HIT_AFTER)?))?;
     let mut hits = Vec::new();
     for row in rows {
-        if let (Some(kind), h) = row? {
-            hits.push(Hit { kind, ..h });
-        }
+        hits.extend(row?);
     }
     let more = hits.len() > PAGE;
     hits.truncate(PAGE);
@@ -409,6 +432,56 @@ pub fn run(
         }
     }
     Ok(Found { hits, more })
+}
+
+const HIT_COLS: &str = "e.id, e.kind, e.title, e.file_name, e.sender, e.note, d.name, \
+     e.doc_date, s.name, s.kind = 'private', e.updated_at";
+/// Spalten nach `HIT_COLS` beginnen bei diesem Index.
+const HIT_AFTER: usize = 11;
+const HIT_FROM: &str = "entries e JOIN spaces s ON s.id = e.space_id \
+     LEFT JOIN doc_types d ON d.id = e.doc_type_id";
+
+/// Liest `HIT_COLS`, noch ohne Tags und Inhalt.
+fn read_hit(r: &Row<'_>, in_content: bool) -> rusqlite::Result<Option<Hit>> {
+    let Some(kind) = Kind::parse(&r.get::<_, String>(1)?) else {
+        return Ok(None);
+    };
+    Ok(Some(Hit {
+        id: r.get(0)?,
+        kind,
+        title: r.get(2)?,
+        file_name: r.get(3)?,
+        sender: r.get(4)?,
+        note: r.get(5)?,
+        doc_type: r.get(6)?,
+        doc_date: r.get(7)?,
+        space_name: r.get(8)?,
+        private: r.get(9)?,
+        updated_at: r.get(10)?,
+        in_content,
+        tags: Vec::new(),
+        body: None,
+    }))
+}
+
+/// Ein einzelner Eintrag als Treffer, wenn `user` ihn lesen darf.
+pub fn hit(c: &Connection, user: i64, id: i64) -> Result<Option<Hit>, DbError> {
+    let found = c
+        .query_row(
+            &format!(
+                "SELECT {HIT_COLS} FROM {HIT_FROM} WHERE e.id = ?2 AND e.space_id IN ({})",
+                spaces::READABLE_IDS_SQL
+            ),
+            [user, id],
+            |r| read_hit(r, false),
+        )
+        .optional()?
+        .flatten();
+    let Some(mut hit) = found else {
+        return Ok(None);
+    };
+    hit.tags = tags::of_entry(c, id)?;
+    Ok(Some(hit))
 }
 
 /// Lädt den Inhalt eines Treffers, solange `budget` reicht. Nur für Einträge,
