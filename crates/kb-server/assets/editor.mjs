@@ -10,7 +10,7 @@
 import {
   Compartment, Decoration, EditorSelection, EditorState, EditorView, HighlightStyle, StateEffect, StateField,
   WidgetType, defaultKeymap, deleteMarkupBackward, drawSelection, highlightSelectionMatches, history, historyKeymap,
-  indentLess, indentMore, indentUnit, insertNewlineContinueMarkup, keymap, markdownLanguage, redo, search,
+  insertNewlineContinueMarkup, keymap, markdownLanguage, redo, search,
   searchKeymap, syntaxHighlighting, tags, undo,
 } from "./codemirror.min.mjs";
 
@@ -80,36 +80,62 @@ const german = EditorState.phrases.of({
 
 // ------------------------------------------------------------ Formatieren
 
-/** Setzt Zeichen wie `**` um die Auswahl oder das Wort am Cursor, oder nimmt sie wieder weg. */
+const ITEM = /^(\s*)([-*+] \[[ xX]\] |[-*+] |\d+[.)] )?/;
+const START = /^\s*(?:> ?)*(?:[-*+] \[[ xX]\] |[-*+] |\d+[.)] |#{1,6} )?/;
+
+/** Setzt Zeichen wie `**` um die Auswahl oder das Wort am Cursor, oder nimmt sie
+ * wieder weg. Je Zeile einzeln und hinter Listenpunkt oder Überschrift, denn über
+ * Zeilen hinweg ist es kein Markdown. */
 function wrap(mark) {
+  const sign = mark[0], size = mark.length;
+  // Sterne neben dem Text: einer ist kursiv, zwei sind fett, drei beides.
+  const has = (n) => (sign === "*" ? n < 4 && !!(n & size) : n >= size);
+
+  /** Teile der Auswahl, ohne Leerzeichen und ohne schon ausgewählte Zeichen am Rand. */
+  function parts(state, range) {
+    const out = [];
+    for (let pos = range.from; pos <= range.to;) {
+      const line = state.doc.lineAt(pos);
+      let from = Math.max(range.from, line.from + START.exec(line.text)[0].length);
+      let to = Math.min(range.to, line.to);
+      pos = line.to + 1;
+      if (from >= to) continue;
+      const text = state.sliceDoc(from, to);
+      if (!text.trim()) continue;
+      from += text.length - text.trimStart().length;
+      to -= text.length - text.trimEnd().length;
+      const [, open, inner, close] = new RegExp(`^(\\${sign}*)(.*?)(\\${sign}*)$`).exec(state.sliceDoc(from, to));
+      if (open && open === close && inner && !inner.includes(sign)) {
+        from += open.length;
+        to -= close.length;
+      }
+      out.push({ from, to });
+    }
+    return out;
+  }
+
   return (view) => {
     const { state } = view;
-    const size = mark.length;
-    const text = (from, to) => state.sliceDoc(Math.max(0, from), Math.min(state.doc.length, to));
-    // Ein einzelner Stern neben einem zweiten gehört zu Fett, nicht zu Kursiv.
-    const marked = (from, to) => text(from - size, from) === mark && text(to, to + size) === mark &&
-      (size > 1 || (text(from - 2, from) !== mark + mark && text(to, to + 2) !== mark + mark) ||
-        (text(from - 3, from) === mark.repeat(3) && text(to, to + 3) === mark.repeat(3)));
+    const around = ({ from, to }) => {
+      const line = state.doc.lineAt(from);
+      let left = 0, right = 0;
+      while (from - left > line.from && state.sliceDoc(from - left - 1, from - left) === sign) left++;
+      while (to + right < line.to && state.sliceDoc(to + right, to + right + 1) === sign) right++;
+      return Math.min(left, right);
+    };
     view.dispatch(state.changeByRange((range) => {
-      let { from, to } = range.empty ? state.wordAt(range.head) || range : range;
-      // Leerzeichen am Rand müssen draußen bleiben, sonst ist es kein Markdown.
-      const picked = text(from, to);
-      if (picked.trim()) {
-        from += picked.length - picked.trimStart().length;
-        to -= picked.length - picked.trimEnd().length;
+      const found = range.empty ? [state.wordAt(range.head) || { from: range.head, to: range.head }] : parts(state, range);
+      if (!found.length) return { range };
+      const off = found.every((p) => has(around(p)));
+      const changes = found.filter((p) => off || !has(around(p))).flatMap(({ from, to }) => (off
+        ? [{ from: from - size, to: from }, { from: to, to: to + size }]
+        : [{ from, insert: mark }, { from: to, insert: mark }]));
+      const set = state.changes(changes);
+      if (range.empty) {
+        // Auch am Wortende bleibt der Cursor innerhalb der Zeichen.
+        return { changes: set, range: EditorSelection.cursor(range.head + (off ? -size : size)) };
       }
-      if (marked(from, to)) {
-        return {
-          changes: [{ from: from - size, to: from }, { from: to, to: to + size }],
-          range: range.empty
-            ? EditorSelection.cursor(range.head - size)
-            : EditorSelection.range(from - size, to - size),
-        };
-      }
-      return {
-        changes: [{ from, insert: mark }, { from: to, insert: mark }],
-        range: range.empty ? EditorSelection.cursor(range.head + size) : EditorSelection.range(from + size, to + size),
-      };
+      return { changes: set, range: EditorSelection.range(set.mapPos(found[0].from, 1), set.mapPos(found.at(-1).to, -1)) };
     }), { userEvent: "input", scrollIntoView: true });
     return true;
   };
@@ -129,7 +155,6 @@ function lines(state) {
   return [...out.values()];
 }
 
-const ITEM = /^(\s*)([-*+] \[[ xX]\] |[-*+] |\d+[.)] )?/;
 const IS = { list: /^[-*+] (?!\[[ xX]\] )/, numbers: /^\d/, tasks: /\[/ };
 
 /** Macht aus Zeilen eine Liste (Art aus `IS`), wechselt die Art oder nimmt sie weg. */
@@ -230,9 +255,48 @@ function link(view) {
   return true;
 }
 
-/** Tab rückt nur in Listen ein. Sonst führt er wie überall zum nächsten Feld. */
-function inList(command) {
-  return (view) => lines(view.state).every((l) => ITEM.exec(l.text)[2]) && command(view);
+/** Rückt Listenpunkte unter den Punkt davor (`deeper`) oder eine Stufe heraus.
+ * Tab gilt nur in Listen, sonst führt er wie überall zum nächsten Feld. */
+function shift(deeper) {
+  return (view) => {
+    const { doc } = view.state;
+    const all = lines(view.state);
+    const item = (text) => {
+      const [, indent, mark] = ITEM.exec(text);
+      // Bei Aufgaben gehört das Kästchen schon zum Text.
+      return mark && { indent: indent.length, mark, inner: indent.length + mark.replace(/\[.\] $/, "").length };
+    };
+    const items = all.map((l) => item(l.text));
+    if (!items.every(Boolean)) return false;
+    const now = items[0].indent;
+
+    // Punkte darüber, bis die Liste endet: der gleichrangige davor und der übergeordnete.
+    const above = [];
+    for (let n = all[0].number - 1; n > 0; n--) {
+      const { text } = doc.line(n);
+      const found = item(text);
+      if (found) above.push(found);
+      else if (text.trim() && !/^\s/.test(text)) break;
+    }
+    const parent = above.find((p) => (deeper ? p.indent <= now : p.indent < now));
+    // Unter dem ersten Punkt einer Liste wäre es kein Listenpunkt mehr, sondern Code.
+    const to = deeper ? (parent ? Math.max(now, parent.inner) : now) : (parent ? parent.indent : 0);
+    if (to === now) return true;
+
+    // Nummern gehen dort weiter, wo der Punkt jetzt steht, sonst beginnen sie bei 1.
+    const end = above.findIndex((p) => p.indent < to);
+    const before = end < 0 ? above : above.slice(0, end);
+    let number = Number(/^\d+/.exec(before.find((p) => p.indent === to)?.mark ?? "")?.[0] ?? 0);
+    return apply(view, items.map(({ indent, mark }, i) => {
+      const target = Math.max(0, indent + to - now);
+      const counted = target === to && /^\d/.test(mark);
+      return {
+        from: all[i].from,
+        to: all[i].from + indent + mark.length,
+        insert: " ".repeat(target) + (counted ? mark.replace(/^\d+/, ++number) : mark),
+      };
+    }));
+  };
 }
 
 // ------------------------------------------------------------ Bilder
@@ -277,6 +341,20 @@ function placeOf(state, id) {
   return pos;
 }
 
+/** Bilder, deren Vorschau beim Hochladen noch nicht fertig war. */
+const unfinished = new Set();
+const tries = new WeakMap();
+
+/** Lädt ein solches Bild später noch einmal, etwa fünf Minuten lang. */
+function tryAgain(img) {
+  const src = img.getAttribute("src");
+  const n = tries.get(img) || 0;
+  if (!unfinished.has(src.split("/")[2]) || n >= 60) return false;
+  tries.set(img, n + 1);
+  setTimeout(() => { if (img.isConnected) img.src = src; }, 5000);
+  return true;
+}
+
 class PictureWidget extends WidgetType {
   constructor(id) { super(); this.id = id; }
   eq(other) { return other.id === this.id; }
@@ -287,7 +365,11 @@ class PictureWidget extends WidgetType {
     const img = box.appendChild(document.createElement("img"));
     img.alt = "";
     img.addEventListener("load", () => view.requestMeasure());
-    img.addEventListener("error", () => { box.replaceChildren(); view.requestMeasure(); });
+    img.addEventListener("error", () => {
+      if (tryAgain(img)) return;
+      box.replaceChildren();
+      view.requestMeasure();
+    });
     img.src = `/eintrag/${this.id}/vorschau/gross`;
     return box;
   }
@@ -395,7 +477,7 @@ function setUp(form) {
       extensions: [
         german, look, history(), drawSelection(), EditorView.lineWrapping,
         search({ top: true }), highlightSelectionMatches(),
-        markdownLanguage, syntaxHighlighting(colors), indentUnit.of("    "),
+        markdownLanguage, syntaxHighlighting(colors),
         uploads, inline.of([]),
         EditorView.contentAttributes.of({
           "aria-label": "Text der Notiz", "spellcheck": "true", "autocorrect": "on", "autocapitalize": "sentences",
@@ -407,7 +489,7 @@ function setUp(form) {
           { key: "Mod-k", run: link, preventDefault: true },
           { key: "Enter", run: insertNewlineContinueMarkup },
           { key: "Backspace", run: deleteMarkupBackward },
-          { key: "Tab", run: inList(indentMore), shift: inList(indentLess) },
+          { key: "Tab", run: shift(true), shift: shift(false) },
           ...searchKeymap, ...historyKeymap, ...defaultKeymap,
         ]),
         // Wie `maxlength` am Textfeld: Kürzen geht immer.
@@ -476,6 +558,9 @@ function setUp(form) {
   }
   view.scrollDOM.addEventListener("scroll", follow, { passive: true });
 
+  // Ladefehler steigen nicht auf, deshalb in der Fangphase.
+  shown.addEventListener("error", (e) => { if (e.target.tagName === "IMG") tryAgain(e.target); }, true);
+
   // Ein Link in der Vorschau darf den Editor nicht verlassen.
   side.addEventListener("click", (e) => {
     const a = e.target.closest("a[href]");
@@ -500,7 +585,7 @@ function setUp(form) {
   }
 
   // ---- Bilder hochladen, eins nach dem anderen, damit die Reihenfolge stimmt
-  let queue = Promise.resolve(), busy = 0, count = 0, sent = 0, used = null;
+  let queue = Promise.resolve(), busy = 0, count = 0, sent = 0, used = null, notes = [];
 
   function target() {
     return spaces ? spaces.value : form.dataset.space;
@@ -542,36 +627,44 @@ function setUp(form) {
     } catch {
       trouble = "Der Server ist nicht erreichbar, oder du bist abgemeldet.";
     }
-    busy--;
     const pos = placeOf(view.state, id);
-    const effects = dropUpload.of(id);
-    if (!entry || pos === null) {
-      view.dispatch({ effects });
-      say("„" + name + "“ wurde nicht eingefügt. " + trouble, true);
-      return;
-    }
     const picture = state !== "geht-nicht";
+    if (!entry) notes.push(`„${name}“ wurde nicht eingefügt. ${trouble}`);
+    else if (pos === null) notes.push(`Die Stelle für „${name}“ gibt es nicht mehr. Das Bild liegt in der Ablage.`);
+    else if (!insert(pos, name, entry, picture)) notes.push(`Die Notiz ist voll. „${name}“ liegt in der Ablage.`);
+    else {
+      sent++;
+      used = space;
+      if (!picture) notes.push(`„${name}“ lässt sich nicht als Bild zeigen. In der Notiz steht ein Link.`);
+      if (state === "dauert") {
+        unfinished.add(entry);
+        notes.push(`„${name}“ erscheint, sobald die Vorschau fertig ist.`);
+      }
+    }
+    view.dispatch({ effects: dropUpload.of(id) });
+    if (--busy) return;
+    // Erst am Ende melden, sonst überschreibt das nächste Bild den Fehler davor.
+    const done = sent === 1 ? "Bild eingefügt, es liegt auch in der Ablage."
+      : sent ? sent + " Bilder eingefügt, sie liegen auch in der Ablage." : "";
+    say([...notes, notes.length && sent === 1 ? "" : done].filter(Boolean).join(" "), notes.length > 0);
+    sent = 0;
+    notes = [];
+  }
+
+  /** Setzt den Verweis in den Text; `false`, wenn er nicht mehr hineinpasst. */
+  function insert(pos, name, entry, picture) {
     // Jedes Bild bekommt seine Zeile, solange danach nichts steht.
     const rest = view.state.doc.lineAt(pos).to === pos ? "\n" : "";
-    const insert = `${picture ? "!" : ""}[${altText(name)}](/eintrag/${entry})${rest}`;
+    const text = `${picture ? "!" : ""}[${altText(name)}](/eintrag/${entry})${rest}`;
     const { main } = view.state.selection;
-    const change = view.state.changes({ from: pos, insert });
-    if (change.newLength > max) {
-      view.dispatch({ effects });
-      say("Das Bild liegt in der Ablage, aber die Notiz ist voll.", true);
-      return;
-    }
+    const changes = view.state.changes({ from: pos, insert: text });
+    if (changes.newLength > max) return false;
     view.dispatch({
-      changes: change,
-      effects,
-      selection: main.empty && main.head === pos ? { anchor: pos + insert.length } : undefined,
+      changes,
+      selection: main.empty && main.head === pos ? { anchor: pos + text.length } : undefined,
       userEvent: "input.paste",
     });
-    used = space;
-    sent++;
-    if (!picture) say("„" + name + "“ lässt sich nicht als Bild zeigen. In der Notiz steht ein Link.", true);
-    else if (!busy) say((sent === 1 ? "Bild eingefügt." : sent + " Bilder eingefügt.") + " Es liegt auch in der Ablage.");
-    if (!busy) sent = 0;
+    return true;
   }
 
   function paste(e) {

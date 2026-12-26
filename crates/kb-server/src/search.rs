@@ -20,6 +20,7 @@ use crate::{
     db::DbError,
     entries::Kind,
     fold::{self, MIN_PART, Piece, Place, fold},
+    markdown,
     rules::FileType,
     spaces, tags,
 };
@@ -51,6 +52,11 @@ pub fn register(c: &Connection) -> Result<(), DbError> {
             x.get_raw(1).as_str()?,
             Place::Anywhere,
         ))
+    })?;
+    c.create_scalar_function("kb_images", 1, flags, |x| {
+        let ids = markdown::images(x.get_raw(0).as_str()?);
+        let ids: Vec<String> = ids.iter().map(i64::to_string).collect();
+        Ok(format!("[{}]", ids.join(",")))
     })?;
     c.create_scalar_function("kb_file_type", 2, flags, |x| {
         let kind = FileType::of(

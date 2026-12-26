@@ -13,7 +13,6 @@ use rusqlite::{Connection, OptionalExtension, params};
 use crate::{
     db::{self, DbError},
     entries::{self, Entry, Kind},
-    markdown,
     spaces::{self, Denied, Role},
     token,
 };
@@ -82,20 +81,6 @@ pub fn record(
     Ok(())
 }
 
-/// Hält fest, welche Dateien die Notiz als Bild zeigt. Gehört in dieselbe
-/// Transaktion wie die Änderung am Text.
-fn record_images(c: &Connection, id: i64, body: &str) -> Result<(), DbError> {
-    c.execute("DELETE FROM note_images WHERE note_id = ?1", [id])?;
-    let mut add = c.prepare(
-        "INSERT INTO note_images (note_id, entry_id) \
-         SELECT ?1, id FROM entries WHERE id = ?2 AND kind = 'file'",
-    )?;
-    for image in markdown::images(body) {
-        add.execute([id, image])?;
-    }
-    Ok(())
-}
-
 /// Legt eine Notiz an (braucht „Schreiben“ im Bereich).
 pub fn create(
     c: &mut Connection,
@@ -120,7 +105,6 @@ pub fn create(
         "INSERT INTO notes (entry_id, body) VALUES (?1, ?2)",
         params![id, body],
     )?;
-    record_images(&tx, id, body)?;
     record(&tx, user, id, None)?;
     tx.commit()?;
     Ok(Ok(id))
@@ -237,7 +221,6 @@ fn replace(
          ON CONFLICT (entry_id) DO UPDATE SET body = excluded.body",
         params![id, body],
     )?;
-    record_images(c, id, body)?;
     record(c, user, id, restored_from)?;
     Ok(Saved::Done)
 }

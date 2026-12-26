@@ -266,15 +266,21 @@ mod tests {
     async fn pictures_show_the_notes_that_use_them() {
         with_board(|c, w| {
             let own = private(c, w.anna);
-            let now = crate::token::now();
-            let file = |c: &Connection, id: i64| {
+            let file = |c: &Connection, n: u8| {
+                let name = [n; 32];
                 c.execute(
-                    "INSERT INTO entries (id, space_id, kind, title, created_by, created_at, updated_at) \
-                     VALUES ((SELECT id + 1 FROM last_ids WHERE name = 'entries'), ?1, 'file', 'Bild', ?2, ?3, ?3)",
-                    [w.space, w.anna, now],
+                    "INSERT INTO blobs (id, name, sha256, size, created_at) \
+                     VALUES ((SELECT id + 1 FROM last_ids WHERE name = 'blobs'), ?1, ?1, 1, 1)",
+                    [name],
                 )
                 .unwrap();
-                assert!(c.last_insert_rowid() > id);
+                let blob = c.last_insert_rowid();
+                c.execute(
+                    "INSERT INTO entries (id, space_id, kind, title, blob_id, created_at, updated_at) \
+                     VALUES ((SELECT id + 1 FROM last_ids WHERE name = 'entries'), ?1, 'file', 'Bild', ?2, 1, 1)",
+                    [w.space, blob],
+                )
+                .unwrap();
                 c.last_insert_rowid()
             };
             let (a, b) = (file(c, 0), file(c, 1));

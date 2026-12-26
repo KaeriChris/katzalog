@@ -264,6 +264,12 @@ mod tests {
                     .filter(|a| !a.is_empty() && *a != "/")
                 {
                     let (key, value) = attr.split_once('=').unwrap_or((attr, ""));
+                    // Nummerierte Listen, die nicht bei 1 beginnen.
+                    if name == "ol" && key == "start" {
+                        let n = value.trim_matches('"');
+                        assert!(n.bytes().all(|b| b.is_ascii_digit()), "{attr}: {html}");
+                        continue;
+                    }
                     assert!(matches!(key, "href" | "title"), "{attr}: {html}");
                     if key == "href" {
                         let url = value.trim_matches('"');

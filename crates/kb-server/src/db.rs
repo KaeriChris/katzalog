@@ -602,6 +602,35 @@ mod tests {
     }
 
     #[test]
+    fn existing_notes_know_their_pictures() {
+        let dir = tempfile::tempdir().unwrap();
+        let k = key(1).derive(Purpose::Database);
+        let mut c = open_keyed(&dir.path().join("alt.db"), &k).unwrap();
+        for (_, sql) in &MIGRATIONS[..29] {
+            c.execute_batch(sql).unwrap();
+        }
+        c.pragma_update(None, "user_version", 29).unwrap();
+        c.execute_batch(
+            "INSERT INTO spaces (id, kind, name, created_at) VALUES (1, 'shared', 'T', 0);
+             INSERT INTO blobs VALUES (1, zeroblob(32), zeroblob(32), 1, 0);
+             INSERT INTO entries (id, space_id, kind, title, blob_id, created_at, updated_at)
+             VALUES (1, 1, 'file', 'Bild', 1, 0, 0), (2, 1, 'note', 'Mit', NULL, 0, 0),
+                    (3, 1, 'note', 'Ohne', NULL, 0, 0);
+             INSERT INTO notes VALUES (2, '![x](/eintrag/1) ![x](/eintrag/3)'), (3, '`![x](/eintrag/1)`');",
+        )
+        .unwrap();
+        migrate(&mut c, &k, &dir.path().join("b")).unwrap();
+        let rows: Vec<(i64, i64)> = c
+            .prepare("SELECT note_id, entry_id FROM note_images")
+            .unwrap()
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        assert_eq!(rows, [(2, 1)]);
+    }
+
+    #[test]
     fn existing_notes_become_version_one() {
         let dir = tempfile::tempdir().unwrap();
         let k = key(1).derive(Purpose::Database);

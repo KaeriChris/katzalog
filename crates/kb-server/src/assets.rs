@@ -182,7 +182,7 @@ mod tests {
         ),
         (
             "codemirror.min.mjs",
-            "1ef33541fdb16cba560d691ac0e8222d358869cfa44be386c10870627d42cb14",
+            "1b57618f58b1996222e0764d61061ce46fee9388403e8f1317f484f4f603ce45",
         ),
         (
             "pdf.min.mjs",

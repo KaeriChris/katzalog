@@ -305,7 +305,7 @@ pub struct NoteForm {
     csrf: String,
     title: String,
     body: String,
-    /// Nur beim Anlegen.
+    /// Beim Anlegen gewählt; beim Bearbeiten gilt der Bereich der Notiz.
     space: Option<i64>,
     /// Nur beim Bearbeiten: Version, die das Formular gezeigt hat.
     stand: Option<i64>,
@@ -662,14 +662,16 @@ pub async fn save(
     State(state): State<Arc<AppState>>,
     Extension(current): Extension<Current>,
     Path(id): Path<i64>,
-    Form(form): Form<NoteForm>,
+    Form(mut form): Form<NoteForm>,
 ) -> Response {
     if !current.csrf_ok(&form.csrf) {
         return pages::csrf_failed(&state);
     }
     // Erst das Recht prüfen, damit niemand ohne Schreibrecht Vorschauen erzeugt.
-    if let Err(r) = load(&state, &current, id, Role::Write).await {
-        return r;
+    match load(&state, &current, id, Role::Write).await {
+        // Dorthin legt der Editor Bilder, wenn das Formular noch einmal kommt.
+        Ok((_, space)) => form.space = Some(space.id),
+        Err(r) => return r,
     }
     let (title, body) = match check(&form) {
         Ok(v) => v,
