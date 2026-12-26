@@ -21,6 +21,7 @@ use crate::{
     password::{self, Verified},
     recent,
     session::{self, Current, Origin},
+    sorting,
     store::Phase,
     throttle::{self, Key},
     token, users,
@@ -150,10 +151,17 @@ pub async fn gate(State(state): State<Arc<AppState>>, mut req: Request, next: Ne
     };
     let life = state.config.session;
     let origin = request_origin(path, req.headers());
+    let page = opens_page(req.headers());
     // Eigenes Zeitlimit: die Prüfung liegt außerhalb des Anfrage-Zeitlimits der Routen.
     let lookup = tokio::time::timeout(
         SESSION_LOOKUP_TIMEOUT,
-        db.call(move |c| session::lookup(c, &cookie, life, origin)),
+        db.call(move |c| {
+            let mut found = session::lookup(c, &cookie, life, origin)?;
+            if let Some(current) = found.as_mut().filter(|_| page) {
+                current.unsorted = sorting::count(c, current.user.id)?;
+            }
+            Ok(found)
+        }),
     )
     .await;
     let Ok(lookup) = lookup else {
@@ -174,7 +182,7 @@ pub async fn gate(State(state): State<Arc<AppState>>, mut req: Request, next: Ne
                 }
                 return redirect_or(get, PASSWORD_PATH, StatusCode::FORBIDDEN);
             }
-            if get && opens_page(req.headers()) {
+            if get && page {
                 if !recent::on_the_way(path) {
                     state.recent.forget(&current.token_hash);
                 } else if let Ok(Query(f)) = Query::<OpenedFrom>::try_from_uri(req.uri()) {

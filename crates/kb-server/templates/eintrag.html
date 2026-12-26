@@ -4,7 +4,7 @@
 {%- if let Some(url) = layout.back %}
 <p class="crumbs"><a href="{{ url }}">← Zurück zur Suche</a></p>
 {%- endif %}
-<p class="crumbs"><a href="/ablage">Ablage</a></p>
+<p class="crumbs"><a href="/ablage">Ablage</a>{% if layout.unsorted.is_some() %} · <a href="/ablage/sortieren">Später sortieren</a>{% endif %}</p>
 <h1 class="entry-title">{{ e.title }}</h1>
 <p class="lead">{{ e.space_name }}
   {%- if let Some((pid, ptitle)) = related.parent %} · Anhang von <a href="/eintrag/{{ pid }}">{{ ptitle }}</a>{% endif %}{% if layout.similar %} · <a href="/eintrag/{{ e.id }}/aehnlich">Ähnliche Einträge</a>{% endif %}</p>
@@ -164,7 +164,7 @@
   {%- if place.paused %}
   <p class="hint">Bei dieser Datei war „Ohne Auslesen“ gesetzt. Sie wird nicht automatisch gelesen oder sortiert, bis du „Regeln erneut anwenden“ drückst.</p>
   {%- else if !place.by_rules %}
-  <p class="hint">Regeln setzen hier nur noch Tags, denn Dokumentart oder Ordner stehen schon fest.</p>
+  <p class="hint">Regeln setzen hier nur noch Tags, denn Dokumentart oder Ordner stehen schon fest (auch durch „Passt so“).</p>
   {%- endif %}
   {%- endif %}
   {%- if !can_write %}

@@ -18,7 +18,7 @@ Was drin ist:
 
 - Bereiche **Familie** (Ben darf nur lesen) und **Garten** (Ben darf mitschreiben), dazu je ein privater Bereich.
 - Familie: Stromrechnung (PDF) im freien Ordner *Rechnung › 2025 › Strom*, Mietvertrag mit Beschreibung, ein Kontoauszug mit Haken **Ohne Auslesen** (kein Textauszug).
-- Garten: Pflanzplan (JSON-Ansicht), ein Bild und das Board *Gartenjahr*. Anna privat: eine Einkaufsliste unter „Noch nicht eingeordnet“. Ben privat: ein Bild.
+- Garten: Pflanzplan (JSON-Ansicht), ein Bild und das Board *Gartenjahr*. Anna privat: eine Einkaufsliste unter „Später sortieren“. Ben privat: ein Bild.
 
 Zum Ausprobieren: hochladen mit „Speichern unter“, als Ben in *Familie* nichts ändern können, PDF- und JSON-Ansicht, Ordner anlegen, unter *Verwaltung › Ablage* die Grundstruktur ändern.
 
@@ -95,7 +95,7 @@ Unter **Verwaltung** (nur für Admins, auch serverseitig geprüft):
 
 Unter **Ablage** gibt es ein großes Feld: Dateien hineinziehen, anklicken und auswählen oder einen Screenshot mit **Strg+V** einfügen. Mehrere Dateien auf einmal gehen, jede bis **100 MB**. Eingefügte Screenshots ohne eigenen Namen heißen „Screenshot Datum Uhrzeit“; eingefügte Dateien behalten ihren Namen.
 
-- **Speichern unter** ist Pflicht: ein Bereich mit Recht „Schreiben“ (dann automatisch: Regeln wählen die Dokumentart, die Datei kommt in deren festen Ordner) oder ein freier Ordner darin. Dazu optional Dokumentart und Datum; ein freier Ordner gibt seine Dokumentart und sein Jahr vor (ohne Datum gilt sein Jahr, ein Datum aus einem anderen Jahr wird abgewiesen). Wird ein Upload ohne JavaScript abgewiesen, bleiben die Angaben samt Haken stehen. Die Angaben gelten für alle Dateien des Uploads. Ist der Ordner inzwischen gelöscht, landet die Datei unter „Noch nicht eingeordnet“; Dokumentart und Datum bleiben erhalten.
+- **Speichern unter** ist Pflicht: ein Bereich mit Recht „Schreiben“ (dann automatisch: Regeln wählen die Dokumentart, die Datei kommt in deren festen Ordner) oder ein freier Ordner darin. Dazu optional Dokumentart und Datum; ein freier Ordner gibt seine Dokumentart und sein Jahr vor (ohne Datum gilt sein Jahr, ein Datum aus einem anderen Jahr wird abgewiesen). Wird ein Upload ohne JavaScript abgewiesen, bleiben die Angaben samt Haken stehen. Die Angaben gelten für alle Dateien des Uploads. Ist der Ordner inzwischen gelöscht, landet die Datei unter „Später sortieren“; Dokumentart und Datum bleiben erhalten.
 - **Ohne Auslesen:** Haken beim Hochladen oder auf der Eintragsseite. Die Datei wird normal abgelegt, aber nie maschinell gelesen: kein Textauszug, keine Volltextsuche, kein OCR, keine Inhaltsregeln. Ein schon gelesener Text wird gelöscht, sobald nur noch solche Einträge die Datei nutzen. Vorschaubilder von Bildern entstehen weiter (das ist kein Lesen von Text). Gefunden wird sie über Titel, Ordner, Dokumentart, Datum, Absender (bis 200 Zeichen) und Beschreibung (bis 2000 Zeichen).
 - Nach dem Hochladen führt der Name jeder Datei direkt zu ihrem Eintrag.
 - Ohne JavaScript funktioniert das normale Formular (bis 20 Dateien, zusammen bis 512 MB je Anfrage).
@@ -103,9 +103,19 @@ Unter **Ablage** gibt es ein großes Feld: Dateien hineinziehen, anklicken und a
 - Gleiche Dateien meldet die App als Hinweis, aber nur, wenn der vorhandene Eintrag in einem Bereich liegt, den man lesen darf.
 - Eine Upload-Anfrage darf 30 Minuten dauern, alle anderen 30 Sekunden.
 
-## Noch nicht eingeordnet, Galerie und Ansicht
+## Später sortieren
 
-- **Noch nicht eingeordnet:** ältere Einträge ohne Ort und Uploads, deren Ordner beim Speichern weg war. Auf der Eintragsseite einordnen. Setzt eine Regel eine Dokumentart, ordnet sie auch solche Dateien ein.
+**Ablage › Später sortieren** sammelt Dateien, denen noch Angaben fehlen. Die Zahl steht im Menü neben „Ablage“ (ab 100 als „99+“); gezählt und gezeigt wird nur, was in Bereichen mit Recht „Schreiben“ liegt.
+
+- **Was in der Liste steht:** Dateien ohne Dokumentart und Dateien ohne Ort (deren Ordner beim Speichern schon gelöscht war). Fehlende Tags, Datum, Absender oder Beschreibung zählen nicht, sie sind freiwillig.
+- **Was nicht:** Notizen und Karten; Dateien in einem freien Ordner, denn dort hat sie jemand bewusst abgelegt; Bilder, die in einer Notiz desselben Bereichs stehen; Mail-Anhänge, solange sie bei ihrer ebenfalls unsortierten Nachricht liegen. Gibt es gar keine Dokumentarten, stehen nur Dateien ohne Ort da.
+- **Mehrere auf einmal:** Dateien anhaken (bis 48 je Seite), Dokumentart wählen oder Tags eingeben, speichern. Mit einer Dokumentart kommt jede Datei in deren festen Ordner und verschwindet aus der Liste, Mail-Anhänge am selben Ort ziehen mit. Nur mit Tags bleibt sie stehen. Vorhandene Tags bleiben immer erhalten.
+- **Passt so:** blendet Dateien aus, die absichtlich ohne Dokumentart bleiben, für alle im Bereich. Fehlt der Ort, kommt die Datei in den festen Ordner ohne Dokumentart. Eine offene Frage zu Regeln gilt damit als „Keine davon“ beantwortet. Unter „Mit ‚passt so‘ ausgeblendete zeigen“ lässt sich das zurücknehmen. Regeln setzen dort nur noch Tags. „Passt so“ endet von selbst, wenn die Datei eine Dokumentart bekommt oder in einen anderen Bereich umzieht.
+- **Ohne Auslesen:** Auch diese Dateien stehen in der Liste. Gelesen wird dabei nichts, Dokumentart und Tags kommen nur von Hand.
+- **Gleichzeitig:** Hat jemand anders eine Datei inzwischen sortiert, überspringt die App sie und nennt die Zahl. Kurz nach dem Hochladen stehen Dateien in der Liste, bis die Regeln durch sind („Regeln laufen noch“).
+
+## Galerie und Ansicht
+
 - **Galerie:** alle Bilder aus Bereichen, die man lesen darf. Die Seite eines Bereichs listet seine Einträge.
 - **Vorschaubilder:** Für PNG, JPG und WebP erzeugt der isolierte Hilfsprozess im Hintergrund zwei neu kodierte PNGs ohne Metadaten (bis 320 und bis 1600 Pixel). Sie liegen in der verschlüsselten DB und gehören zur Datei, nicht zum Eintrag. Ist eine Datei kein lesbares Bild, wird das vermerkt und nicht erneut versucht. Das Original wird nie im Browser angezeigt.
 - **Herunterladen:** Dateien kommen immer als Download (`application/octet-stream`, `Content-Disposition: attachment` mit sauber kodiertem Namen), nie mit dem gespeicherten Typ. Datei- und Vorschau-Antworten haben eine eigene CSP mit `sandbox`. Eine Datei wird vor dem Senden vollständig geprüft und dann blockweise entschlüsselt, sie liegt nie ganz im Speicher. Gleichzeitig laufen höchstens 32 Downloads, je Konto höchstens 6; weitere warten bis zu 10 Sekunden und bekommen dann eine Meldung. Holt der Browser 60 Sekunden lang nichts ab oder lädt er im Mittel langsamer als 16 KB pro Sekunde, endet der Download.

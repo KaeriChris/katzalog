@@ -46,6 +46,7 @@ use crate::{
     pages::{self, Layout, Section},
     previews, regel_konflikte,
     session::Current,
+    sorting,
     spaces::{self, Denied, Role},
     texts, token,
 };
@@ -56,7 +57,7 @@ pub const MAX_FILE: u64 = 100 * 1024 * 1024;
 const MAX_FILES: usize = 20;
 /// Höchstgröße einer Upload-Anfrage samt Formular-Rahmen.
 pub const BODY_LIMIT: usize = 512 * 1024 * 1024;
-/// So viele Einträge zeigt eine Seite von „noch nicht eingeordnet“ oder Galerie.
+/// So viele Einträge zeigt eine Seite der Galerie.
 const PAGE: i64 = 48;
 /// Bytes für die Typ-Erkennung.
 const SNIFF_LEN: usize = 16;
@@ -78,7 +79,7 @@ pub struct Tile {
 }
 
 /// Kurzer Typ für eine Kachel: aus dem erkannten Typ, sonst aus der Endung.
-fn type_label(media_type: Option<&str>, file_name: Option<&str>) -> String {
+pub(crate) fn type_label(media_type: Option<&str>, file_name: Option<&str>) -> String {
     let known = match media_type {
         Some("image/png") => Some("PNG"),
         Some("image/jpeg") => Some("JPG"),
@@ -126,7 +127,7 @@ const MAX_TARGET_FOLDERS: usize = 300;
 /// Welche Liste die Seite zeigt.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum View {
-    /// Hochladen und noch nicht Eingeordnetes.
+    /// Hochladen.
     Upload,
     /// Alle Bilder.
     Gallery,
@@ -138,6 +139,8 @@ struct AblagePage {
     layout: Layout,
     csrf: String,
     view: View,
+    /// Aktiver Reiter.
+    tab: &'static str,
     targets: Vec<SaveGroup>,
     /// Vorbelegung des Formulars (nach einem abgewiesenen Upload ohne JavaScript).
     prefill: Prefill,
@@ -158,7 +161,7 @@ struct AblagePage {
     max_mb: u64,
 }
 
-/// Abfrage-Parameter der Listen.
+/// Abfrage-Parameter der Ablage.
 #[derive(Debug, Deserialize)]
 pub struct ListQuery {
     /// Nur Einträge mit kleinerer ID (Weiterblättern).
@@ -167,7 +170,7 @@ pub struct ListQuery {
     ok: Option<String>,
 }
 
-/// Hochladen und noch nicht Eingeordnetes.
+/// Hochladen.
 pub async fn page(
     State(state): State<Arc<AppState>>,
     Extension(current): Extension<Current>,
@@ -180,7 +183,7 @@ pub async fn page(
     };
     let list = Listing {
         view: View::Upload,
-        before: q.vor,
+        before: None,
         notice,
     };
     show(
@@ -239,17 +242,16 @@ async fn show(
         return StatusCode::SERVICE_UNAVAILABLE.into_response();
     };
     let uid = current.user.id;
-    let filter = match list.view {
-        View::Upload => Filter::Unfiled,
-        View::Gallery => Filter::Images,
-    };
     let before = list.before;
     let with_questions = list.view == View::Upload;
     let data = db
         .call(move |c| {
             Ok((
                 save_groups(c, uid)?,
-                entries::query(c, uid, filter, before, PAGE + 1)?,
+                match list.view {
+                    View::Upload => Vec::new(),
+                    View::Gallery => entries::query(c, uid, Filter::Images, before, PAGE + 1)?,
+                },
                 folders::doc_types(c)?,
                 crate::tags::suggestions(c, uid)?,
                 if with_questions {
@@ -271,13 +273,8 @@ async fn show(
     let more = (rows.len() > usize::try_from(PAGE).unwrap_or(usize::MAX))
         .then(|| {
             rows.truncate(usize::try_from(PAGE).unwrap_or(usize::MAX));
-            rows.last().map(|l| {
-                let base = match list.view {
-                    View::Upload => "/ablage",
-                    View::Gallery => "/ablage/galerie",
-                };
-                format!("{base}?vor={}", l.entry.id)
-            })
+            rows.last()
+                .map(|l| format!("/ablage/galerie?vor={}", l.entry.id))
         })
         .flatten();
     // Vorauswahl: das zuletzt gewählte Ziel, sonst der private Bereich (steht vorn).
@@ -319,6 +316,10 @@ async fn show(
             layout: Layout::new(state, Some(Section::Ablage), current),
             csrf: current.csrf.clone(),
             view: list.view,
+            tab: match list.view {
+                View::Upload => "hochladen",
+                View::Gallery => "galerie",
+            },
             targets,
             prefill,
             types,
@@ -588,8 +589,8 @@ async fn check_meta(db: &Db, user: i64, raw: RawMeta) -> Result<(i64, Details), 
     }
 }
 
-/// Liest eine Bereichs-ID: nur Dezimalziffern.
-fn parse_id(v: &str) -> Option<i64> {
+/// Liest eine ID: nur Dezimalziffern.
+pub(crate) fn parse_id(v: &str) -> Option<i64> {
     let v = v.trim();
     (!v.is_empty() && v.len() <= 18 && v.bytes().all(|b| b.is_ascii_digit()))
         .then(|| v.parse().ok())
@@ -599,7 +600,7 @@ fn parse_id(v: &str) -> Option<i64> {
 /// Nimmt Dateien entgegen und legt sie als Einträge ab.
 pub async fn upload(
     State(state): State<Arc<AppState>>,
-    Extension(current): Extension<Current>,
+    Extension(mut current): Extension<Current>,
     headers: HeaderMap,
     mp: Multipart,
 ) -> Response {
@@ -621,6 +622,13 @@ pub async fn upload(
             picture_ready(&state, outcomes.first().and_then(|o| o.entry), &mut res).await;
         }
         return res;
+    }
+    // Die Zahl im Menü stammt noch von vor dem Upload.
+    let uid = current.user.id;
+    if let Some(db) = state.store.db()
+        && let Ok(n) = db.call(move |c| sorting::count(c, uid)).await
+    {
+        current.unsorted = n;
     }
     match abort {
         Some(Abort::Csrf) => pages::csrf_failed(&state),
@@ -904,7 +912,7 @@ async fn store_one(
             ok: true,
             entry: Some(id),
             message: if unfiled {
-                "Abgelegt, aber nicht eingeordnet: der Ordner passt nicht mehr. Bitte auf der Eintragsseite einordnen.".into()
+                "Abgelegt, aber nicht eingeordnet: der Ordner passt nicht mehr. Die Datei steht jetzt unter „Später sortieren“.".into()
             } else if duplicates.is_empty() {
                 "Abgelegt.".into()
             } else {

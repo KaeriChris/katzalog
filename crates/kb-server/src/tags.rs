@@ -147,6 +147,16 @@ pub enum Change {
     TooMany,
 }
 
+/// Passen diese Tags noch alle an den Eintrag?
+pub fn fits(c: &Connection, entry: i64, tags: &[String]) -> Result<bool, DbError> {
+    let have = of_entry(c, entry)?;
+    let new = tags
+        .iter()
+        .filter(|t| !have.iter().any(|h| key(h) == key(t)))
+        .count();
+    Ok(have.len() + new <= MAX_PER_ENTRY)
+}
+
 /// Fügt einem Eintrag Tags hinzu (braucht „Schreiben“).
 pub fn add(
     c: &mut Connection,
@@ -158,12 +168,7 @@ pub fn add(
     if let Err(d) = entries::get(&tx, user, entry, Role::Write)? {
         return Ok(Err(d));
     }
-    let have = of_entry(&tx, entry)?;
-    let new = tags
-        .iter()
-        .filter(|t| !have.iter().any(|h| key(h) == key(t)))
-        .count();
-    if have.len() + new > MAX_PER_ENTRY {
+    if !fits(&tx, entry, tags)? {
         return Ok(Ok(Change::TooMany));
     }
     add_all(&tx, entry, tags)?;

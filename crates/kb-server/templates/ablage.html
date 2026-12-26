@@ -2,10 +2,7 @@
 {% block title %}{% if view == View::Upload %}Ablage{% else %}Galerie{% endif %}{% endblock %}
 {% block content %}
 <h1>Ablage</h1>
-<nav class="tabs" aria-label="Ansicht">
-  <a href="/ablage"{% if view == View::Upload %} aria-current="page"{% endif %}>Hochladen</a>
-  <a href="/ablage/galerie"{% if view == View::Gallery %} aria-current="page"{% endif %}>Galerie</a>
-</nav>
+{% include "ablage_tabs.html" %}
 {%- if let Some(n) = notice %}
 <p class="ok" role="status">{{ n }}</p>
 {%- endif %}
@@ -107,17 +104,11 @@
   </form>
   {%- endif %}
 </section>
-{%- endif %}
-
+{%- else %}
 <section class="card">
-  {%- if view == View::Upload %}
-  <h2>Noch nicht eingeordnet</h2>
-  <p class="hint">Hier stehen Einträge ohne Ort, zum Beispiel weil der gewählte Ordner beim Hochladen schon gelöscht war. Auf ihrer Seite lassen sie sich einordnen.</p>
-  {%- else %}
   <h2>Alle Bilder</h2>
-  {%- endif %}
   {%- if tiles.is_empty() %}
-  <div class="empty" role="status">{% if view == View::Upload %}Alles ist eingeordnet.{% else %}Noch keine Bilder.{% endif %}</div>
+  <div class="empty" role="status">Noch keine Bilder.</div>
   {%- else %}
   <ul class="tiles">
     {%- for t in tiles %}
@@ -142,4 +133,5 @@
   {%- endif %}
   {%- endif %}
 </section>
+{%- endif %}
 {% endblock %}
