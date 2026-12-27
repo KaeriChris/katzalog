@@ -33,6 +33,7 @@ use std::{
 use chacha20poly1305::{KeyInit, XChaCha20Poly1305};
 use hmac::{Hmac, Mac};
 use rusqlite::Connection;
+use rustix::fs::{AtFlags, StatxAttributes, StatxFlags};
 use sha2::Sha256;
 use zeroize::Zeroizing;
 
@@ -472,8 +473,11 @@ pub fn create(
             .ok_or(BackupError::NotABackup)?;
         fs::rename(&part, dir(data_dir).join(&name))?;
         sync_dir(&dir(data_dir))?;
-        if report.damaged == 0 {
-            prune(data_dir, &name)?;
+        // Das neue Backup ist fertig; bleibt ein altes liegen, ändert das daran nichts.
+        if report.damaged == 0
+            && let Err(e) = prune(data_dir, &name)
+        {
+            tracing::error!(error = %e, "Alte Backups nicht entfernt; sie belegen weiter Platz");
         }
         Ok((name, report))
     })
@@ -751,6 +755,9 @@ fn is_intact(from: impl Read, s: &Stored, keys: &Keys) -> Result<bool, BackupErr
 
 // ------------------------------------------------------------ Einspielen
 
+/// Diese Ordner tauscht das Einspielen aus.
+const SWAPPED: [&str; 2] = ["db", "blobs"];
+
 /// Fertig ausgepackt, aber noch nicht an seinem Platz.
 fn ready_dir(data_dir: &Path) -> PathBuf {
     data_dir.join("restore")
@@ -774,6 +781,7 @@ pub fn restore(
     if let Some(old) = finish_restore(data_dir)? {
         tracing::warn!(alt = %old.display(), "Früheres Einspielen abgeschlossen");
     }
+    check_swappable(data_dir)?;
     let part = part_dir(data_dir);
     remove_dir(&part)?;
     private_dir(&part.join("db"))?;
@@ -827,13 +835,46 @@ fn sync_tree(dir: &Path) -> io::Result<()> {
     sync_dir(dir)
 }
 
+/// Ist `path` ein eigenes Laufwerk oder extra eingebunden?
+fn is_mount(path: &Path) -> io::Result<bool> {
+    let s = rustix::fs::statx(
+        rustix::fs::CWD,
+        path,
+        AtFlags::SYMLINK_NOFOLLOW,
+        StatxFlags::empty(),
+    );
+    match s {
+        Ok(s) => Ok(s.stx_attributes.contains(StatxAttributes::MOUNT_ROOT)),
+        Err(rustix::io::Errno::NOENT) => Ok(false),
+        Err(e) => Err(e.into()),
+    }
+}
+
+/// Der Tausch benennt die Ordner nur um. Das geht nicht, wenn einer davon ein
+/// eigenes Laufwerk ist; dann gar nicht erst anfangen.
+fn check_swappable(data_dir: &Path) -> io::Result<()> {
+    for sub in SWAPPED {
+        let path = data_dir.join(sub);
+        if is_mount(&path)? {
+            return Err(io::Error::other(format!(
+                "{} ist extra eingebunden und lässt sich nicht austauschen. Die Einbindung für \
+                 das Einspielen entfernen, sodass der Ordner mit in {} liegt",
+                path.display(),
+                data_dir.display()
+            )));
+        }
+    }
+    Ok(())
+}
+
 /// Bringt ausgepackte Daten an ihren Platz und hebt die alten auf. Nach einem
 /// Abbruch an jeder Stelle einfach noch einmal aufrufen; ohne ausgepackte
 /// Daten passiert nichts.
 pub fn finish_restore(data_dir: &Path) -> io::Result<Option<PathBuf>> {
     let (ready, aside) = (ready_dir(data_dir), aside_dir(data_dir));
     if ready.exists() {
-        for sub in ["db", "blobs"] {
+        check_swappable(data_dir)?;
+        for sub in SWAPPED {
             let (from, to) = (ready.join(sub), data_dir.join(sub));
             if !from.exists() {
                 continue;
@@ -1012,6 +1053,14 @@ mod tests {
         let db = Db::open(w.dir.path(), &master(3)).unwrap();
         assert!(db.blobs().read_all(&a).await.is_ok());
         assert!(db.blobs().read_all(&later).await.is_err());
+    }
+
+    #[test]
+    fn mounts_are_recognized() {
+        let dir = tempfile::tempdir().unwrap();
+        assert!(is_mount(Path::new("/proc")).unwrap());
+        assert!(!is_mount(dir.path()).unwrap());
+        assert!(!is_mount(&dir.path().join("fehlt")).unwrap());
     }
 
     #[tokio::test]

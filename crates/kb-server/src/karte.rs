@@ -14,8 +14,11 @@ use serde::Deserialize;
 
 use crate::{
     app::AppState,
+    auth::CsrfForm,
     boards::{self, List, Refused},
-    boardseite::{CONFIRM, Cost, change, db_error, done, from_script, parse_before, refused},
+    boardseite::{
+        Cost, change, db_error, delete_confirmed, done, from_script, parse_before, refused,
+    },
     cards::{self, Card, Check, CheckChange, Person, Place},
     comments::{self, Comment},
     eintrag::space_label,
@@ -490,18 +493,12 @@ pub async fn set_check(
     back(id, res.await, "#checkliste")
 }
 
-/// Formular nur mit Token.
-#[derive(Debug, Deserialize)]
-pub struct PlainForm {
-    csrf: String,
-}
-
 /// Punkt löschen.
 pub async fn delete_check(
     State(state): State<Arc<AppState>>,
     Extension(current): Extension<Current>,
     Path((id, check)): Path<(i64, i64)>,
-    Form(f): Form<PlainForm>,
+    Form(f): Form<CsrfForm>,
 ) -> Response {
     let res = change(&state, &current, &f.csrf, false, None, move |c, uid| {
         cards::change_check(c, uid, id, check, CheckChange::Delete)
@@ -598,11 +595,7 @@ pub async fn delete_comment(
     Path((id, comment)): Path<(i64, i64)>,
     Form(f): Form<DeleteForm>,
 ) -> Response {
-    let confirmed = f.confirmed();
-    let res = change(&state, &current, &f.csrf, false, None, move |c, uid| {
-        if !confirmed {
-            return Ok(Err(Refused::No(CONFIRM)));
-        }
+    let res = delete_confirmed(&state, &current, &f, move |c, uid| {
         comments::delete(c, uid, id, comment)
     })
     .await;
@@ -619,11 +612,7 @@ pub async fn delete(
     Path(id): Path<i64>,
     Form(f): Form<DeleteForm>,
 ) -> Response {
-    let confirmed = f.confirmed();
-    let res = change(&state, &current, &f.csrf, false, None, move |c, uid| {
-        if !confirmed {
-            return Ok(Err(Refused::No(CONFIRM)));
-        }
+    let res = delete_confirmed(&state, &current, &f, move |c, uid| {
         cards::delete(c, uid, id)
     });
     match res.await {

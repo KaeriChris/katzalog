@@ -16,8 +16,8 @@
 {%- let l = live %}
 {% include "live.html" %}
 <section class="card">
-  {#- Nur Bausteine aus der Erlaubnisliste (markdown.rs); htmx bleibt hier aus. -#}
-  <div class="note-body" hx-disable>{{ html|safe }}</div>
+  {#- Nur Bausteine aus der Erlaubnisliste (markdown.rs). -#}
+  <div class="note-body">{{ html|safe }}</div>
 </section>
 {%- if let Some(b) = in_book %}
 <nav class="card" aria-label="Kapitel in „{{ b.title }}“">

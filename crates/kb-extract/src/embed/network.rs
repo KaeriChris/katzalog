@@ -84,7 +84,7 @@ impl Network {
     /// Vektor eines Textes: Mittel über alle Wortteile, noch nicht auf Länge 1.
     pub fn run(&self, ids: &[u32]) -> Vec<f32> {
         let mut x = vec![0f32; ids.len() * WIDTH];
-        for (position, (id, row)) in ids.iter().zip(x.chunks_exact_mut(WIDTH)).enumerate() {
+        for (position, (id, row)) in ids.iter().zip(x.as_chunks_mut::<WIDTH>().0).enumerate() {
             self.tensors.add_row(&self.words, *id as usize, row);
             self.tensors.add_row(&self.positions, position, row);
             self.tensors.add_row(&self.segments, 0, row);
@@ -94,7 +94,7 @@ impl Network {
             layer.apply(&mut x);
         }
         let mut mean = vec![0f32; WIDTH];
-        for row in x.chunks_exact(WIDTH) {
+        for row in x.as_chunks::<WIDTH>().0 {
             add(&mut mean, row);
         }
         let count = ids.len().max(1) as f32;
@@ -247,7 +247,7 @@ impl Norm {
     }
 
     fn apply(&self, x: &mut [f32]) {
-        for row in x.chunks_exact_mut(WIDTH) {
+        for row in x.as_chunks_mut::<WIDTH>().0 {
             let mean = row.iter().sum::<f32>() / WIDTH as f32;
             let variance = row.iter().map(|v| (v - mean).powi(2)).sum::<f32>() / WIDTH as f32;
             let spread = (variance + EPSILON).sqrt();

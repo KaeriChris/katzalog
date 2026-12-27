@@ -531,7 +531,6 @@ function setUp(form) {
   side.tabIndex = 0;
   const shown = side.appendChild(document.createElement("div"));
   shown.className = "note-body";
-  shown.setAttribute("hx-disable", "");
   const status = root.appendChild(document.createElement("p"));
   status.className = "editor-status hint";
   status.setAttribute("role", "status");

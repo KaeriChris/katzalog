@@ -33,8 +33,7 @@ pub fn unhex32(s: &str) -> Option<[u8; 32]> {
         return None;
     }
     let mut out = [0u8; 32];
-    for (o, pair) in out.iter_mut().zip(raw.chunks_exact(2)) {
-        let [hi, lo] = pair else { return None };
+    for (o, [hi, lo]) in out.iter_mut().zip(raw.as_chunks::<2>().0) {
         let hi = char::from(*hi).to_digit(16)?;
         let lo = char::from(*lo).to_digit(16)?;
         *o = u8::try_from(hi * 16 + lo).ok()?;

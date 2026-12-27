@@ -58,7 +58,7 @@
 {%- if let Some(p) = preview %}
 <section class="card">
   <h2>Vorschau</h2>
-  <div class="note-body" hx-disable>{{ p|safe }}</div>
+  <div class="note-body">{{ p|safe }}</div>
   <p class="hint">Noch nicht gespeichert.</p>
 </section>
 {%- endif %}

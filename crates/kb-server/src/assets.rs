@@ -29,11 +29,6 @@ const ASSETS: &[Asset] = &[
         body: include_bytes!("../assets/app.js"),
     },
     Asset {
-        name: "htmx.min.js",
-        mime: "text/javascript; charset=utf-8",
-        body: include_bytes!("../assets/vendor/htmx-2.0.11.min.js"),
-    },
-    Asset {
         name: "viewer.mjs",
         mime: "text/javascript; charset=utf-8",
         body: include_bytes!("../assets/viewer.mjs"),
@@ -192,10 +187,6 @@ mod tests {
 
     /// Prüfsummen der Fremd-Bibliotheken, siehe `assets/vendor/README.md`.
     const VENDOR_SHA256: &[(&str, &str)] = &[
-        (
-            "htmx.min.js",
-            "d6fdc75f204e6bdefa99b69bf1e6d4ac69b8a364f77929f45c13476b4000f717",
-        ),
         (
             "sortable.min.js",
             "bf4241bc73fef7f11c59a283a69fe8051cdd31c6d8ff5a2b9ba219e7831fcf76",

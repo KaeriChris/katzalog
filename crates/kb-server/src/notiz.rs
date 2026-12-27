@@ -207,22 +207,13 @@ pub fn db_error(e: &DbError) -> Response {
 }
 
 pub fn denied(state: &AppState, current: &Current, d: Denied) -> Response {
-    match d {
-        Denied::NotFound => pages::error_page(
-            state,
-            current,
-            StatusCode::NOT_FOUND,
-            "Nicht gefunden",
-            "Diese Notiz gibt es nicht, oder du hast keinen Zugriff.",
-        ),
-        Denied::Forbidden => pages::error_page(
-            state,
-            current,
-            StatusCode::FORBIDDEN,
-            "Kein Zugriff",
-            "Dafür brauchst du in diesem Bereich die Rolle „Schreiben“.",
-        ),
-    }
+    pages::denied(
+        state,
+        current,
+        d,
+        "Diese Notiz gibt es nicht, oder du hast keinen Zugriff.",
+        pages::NEEDS_WRITE,
+    )
 }
 
 pub fn layout(state: &AppState, current: &Current) -> Layout {

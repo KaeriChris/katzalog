@@ -34,6 +34,7 @@ use crate::{
     fields,
     folders::{self, Refusal},
     links::{self, UsedBy},
+    notiz::DeleteForm,
     pages::{self, Layout, Section},
     parts::{self, Why},
     previews,
@@ -197,22 +198,13 @@ fn notice_text(key: Option<&str>) -> Option<&'static str> {
 }
 
 fn denied(state: &AppState, current: &Current, d: Denied) -> Response {
-    match d {
-        Denied::NotFound => pages::error_page(
-            state,
-            current,
-            StatusCode::NOT_FOUND,
-            "Nicht gefunden",
-            "Diesen Eintrag gibt es nicht, oder du hast keinen Zugriff.",
-        ),
-        Denied::Forbidden => pages::error_page(
-            state,
-            current,
-            StatusCode::FORBIDDEN,
-            "Kein Zugriff",
-            "Dafür brauchst du in diesem Bereich die Rolle „Schreiben“.",
-        ),
-    }
+    pages::denied(
+        state,
+        current,
+        d,
+        "Diesen Eintrag gibt es nicht, oder du hast keinen Zugriff.",
+        pages::NEEDS_WRITE,
+    )
 }
 
 fn db_error(e: &DbError) -> Response {
@@ -598,13 +590,6 @@ pub struct MoveForm {
     space: i64,
 }
 
-/// Formular: Löschen mit Bestätigung.
-#[derive(Debug, Deserialize)]
-pub struct DeleteForm {
-    csrf: String,
-    confirm: Option<String>,
-}
-
 /// Ergebnis einer Änderung als Antwort.
 fn after_change(
     state: &AppState,
@@ -883,7 +868,7 @@ pub async fn delete(
     if !current.csrf_ok(&form.csrf) {
         return pages::csrf_failed(&state);
     }
-    if form.confirm.as_deref() != Some("ja") {
+    if !form.confirmed() {
         return show(
             &state,
             &current,

@@ -18,7 +18,9 @@ use crate::{
     config::APP_NAME,
     password,
     session::Current,
-    setup, sorting, vault,
+    setup, sorting,
+    spaces::Denied,
+    vault,
 };
 
 /// Ein Eintrag der Hauptnavigation.
@@ -280,6 +282,25 @@ pub fn error_page(
         status,
     )
 }
+
+/// Seite, wenn das Recht fehlt. `missing` nennt, was es nicht gibt, `need`,
+/// welche Rolle gebraucht wird.
+pub fn denied(
+    state: &AppState,
+    current: &Current,
+    d: Denied,
+    missing: &str,
+    need: &str,
+) -> Response {
+    let (status, heading, message) = match d {
+        Denied::NotFound => (StatusCode::NOT_FOUND, "Nicht gefunden", missing),
+        Denied::Forbidden => (StatusCode::FORBIDDEN, "Kein Zugriff", need),
+    };
+    error_page(state, current, status, heading, message)
+}
+
+/// Meldung für [`denied`], wenn „Schreiben“ fehlt.
+pub const NEEDS_WRITE: &str = "Dafür brauchst du in diesem Bereich die Rolle „Schreiben“.";
 
 /// Anmeldeseite.
 pub fn login(layout: Layout, username: &str, error: Option<&str>, status: StatusCode) -> Response {
