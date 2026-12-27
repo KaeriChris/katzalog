@@ -23,6 +23,7 @@ use crate::{
     eintrag,
     embedder::Embedder,
     extract::Extractor,
+    felder,
     headers::{HeaderPolicy, security_headers},
     karte,
     live::{self, Live},
@@ -170,6 +171,11 @@ fn admin_routes(state: &Arc<AppState>) -> Router<Arc<AppState>> {
         .route("/admin/ablage/struktur", post(ablage_admin::save_structure))
         .route("/admin/ablage/arten", post(ablage_admin::add_type))
         .route("/admin/ablage/arten/{id}", post(ablage_admin::change_type))
+        .route(
+            "/admin/ablage/arten/{id}/felder",
+            get(felder::page).post(felder::add),
+        )
+        .route("/admin/ablage/felder/{id}", post(felder::change))
         .route_layer(middleware::from_fn_with_state(
             state.clone(),
             bestaetigen::require,

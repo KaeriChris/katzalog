@@ -20,14 +20,15 @@
 
 <section class="card">
   <h2>Dokumentarten</h2>
-  <p class="hint">Nur Admins pflegen diese Liste. Umbenennen ändert auch die Namen der festen Ordner. Löschen geht nur, solange nichts die Dokumentart nutzt.</p>
+  <p class="hint">Nur Admins pflegen diese Liste. Umbenennen ändert auch die Namen der festen Ordner. Löschen geht nur, solange nichts die Dokumentart nutzt. „Eigene Felder“ sind die Eingabemaske einer Dokumentart, zum Beispiel Betrag und Firma bei Rechnungen.</p>
   <table class="table">
-    <thead><tr><th>Name</th><th>Genutzt</th><th><span class="sr-only">Aktion</span></th></tr></thead>
+    <thead><tr><th>Name</th><th>Genutzt</th><th>Eigene Felder</th><th><span class="sr-only">Aktion</span></th></tr></thead>
     <tbody>
     {%- for t in v.types %}
       <tr>
         <td>{{ t.name }}</td>
         <td>{{ t.uses }}</td>
+        <td><a href="/admin/ablage/arten/{{ t.id }}/felder">{% if t.fields == 0 %}Felder anlegen{% else %}{{ t.fields }} {% if t.fields == 1 %}Feld{% else %}Felder{% endif %}{% endif %}<span class="sr-only"> für {{ t.name }}</span></a></td>
         <td>
           <details class="menu">
             <summary class="btn-quiet">Bearbeiten</summary>

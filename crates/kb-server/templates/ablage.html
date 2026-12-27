@@ -24,7 +24,7 @@
   {%- if targets.is_empty() %}
   <p class="hint">Du hast in keinem Bereich Schreibrechte.</p>
   {%- else %}
-  <form method="post" action="/ablage/hochladen" enctype="multipart/form-data" class="stack" data-dropzone>
+  <form method="post" action="/ablage/hochladen" enctype="multipart/form-data" class="stack" data-dropzone data-masks>
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <fieldset class="stack">
       <legend>Speichern unter</legend>
@@ -54,9 +54,10 @@
           <input type="date" name="doc_date" value="{{ prefill.doc_date }}" min="0001-01-01" max="9999-12-31">
         </label>
       </div>
+      {% include "masken.html" %}
       <div class="with-info"><span class="hint">Automatisch: Regeln wählen die Dokumentart und damit den Ordner. Wählst du selbst, bleibt der Ort so.</span>
         <details class="info"><summary aria-label="Mehr zum Einsortieren">?</summary>
-          <span>Trifft keine Regel zu, bleibt die Datei ohne Dokumentart. Wählst du selbst einen Ordner oder eine Dokumentart, setzen Regeln nur noch Tags. Ein freier Ordner gibt Dokumentart und Jahr vor. Ohne Datum zählt das Jahr der Ablage.</span>
+          <span>Trifft keine Regel zu, bleibt die Datei ohne Dokumentart. Wählst du selbst einen Ordner oder eine Dokumentart, setzen Regeln nur noch Tags. Ein freier Ordner gibt Dokumentart und Jahr vor. Ohne Datum zählt das Jahr der Ablage. Hat die gewählte Dokumentart eigene Felder, erscheinen sie hier; sonst lassen sie sich später am Eintrag ausfüllen.</span>
         </details>
       </div>
       <label>Tags <span class="hint">(optional, durch Kommas getrennt)</span>

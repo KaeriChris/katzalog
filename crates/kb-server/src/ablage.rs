@@ -42,6 +42,7 @@ use crate::{
     db::Db,
     eintrag::{human_size, space_label},
     entries::{self, Added, Details, Filter, Listed, NewFile, PREVIEW_TYPES, StoreError},
+    fields,
     folders::{self, Refusal},
     pages::{self, Layout, Section},
     previews, regel_konflikte,
@@ -146,6 +147,8 @@ struct AblagePage {
     prefill: Prefill,
     /// Dokumentarten zur Auswahl.
     types: Vec<folders::DocType>,
+    /// Eigene Felder je Dokumentart.
+    masks: Vec<fields::Mask>,
     /// Vorhandene Tags als Vorschläge.
     suggestions: Vec<String>,
     tiles: Vec<Tile>,
@@ -253,6 +256,7 @@ async fn show(
                     View::Gallery => entries::query(c, uid, Filter::Images, before, PAGE + 1)?,
                 },
                 folders::doc_types(c)?,
+                fields::by_type(c)?,
                 crate::tags::suggestions(c, uid)?,
                 if with_questions {
                     conflicts::mine(c, uid)?
@@ -262,7 +266,7 @@ async fn show(
             ))
         })
         .await;
-    let (targets, mut rows, types, suggestions, questions) = match data {
+    let (targets, mut rows, types, own_fields, suggestions, questions) = match data {
         Ok(d) => d,
         Err(e) => {
             tracing::error!(error = %e, "Ablage: DB-Fehler");
@@ -282,6 +286,8 @@ async fn show(
     if prefill.target.is_empty() {
         prefill.target = targets.first().map(|g| g.value.clone()).unwrap_or_default();
     }
+    let mut masks = fields::masks(own_fields, prefill.doc_type, &[]);
+    fields::refill(&mut masks, &prefill.fields);
     let mut missing = false;
     let tiles = rows
         .into_iter()
@@ -321,6 +327,7 @@ async fn show(
                 View::Gallery => "galerie",
             },
             targets,
+            masks,
             prefill,
             types,
             suggestions,
@@ -452,6 +459,7 @@ struct Prefill {
     tags: String,
     sender: String,
     note: String,
+    fields: Vec<(i64, String)>,
 }
 
 impl Prefill {
@@ -469,6 +477,7 @@ impl Prefill {
             tags: r.tags.clone().unwrap_or_default(),
             sender: r.sender.clone().unwrap_or_default(),
             note: r.note.clone().unwrap_or_default(),
+            fields: r.fields.clone(),
         }
     }
 
@@ -488,6 +497,8 @@ struct RawMeta {
     tags: Option<String>,
     sender: Option<String>,
     note: Option<String>,
+    /// Eigene Felder: Nummer und Eingabe.
+    fields: Vec<(i64, String)>,
 }
 
 impl RawMeta {
@@ -508,7 +519,17 @@ impl RawMeta {
             "tags" => &mut self.tags,
             "sender" => &mut self.sender,
             "note" => &mut self.note,
-            _ => return false,
+            _ => {
+                let Some(id) = fields::input_id(name) else {
+                    return false;
+                };
+                let fits = self.fields.len() < fields::MAX_INPUTS
+                    && self.fields.iter().all(|(f, _)| *f != id);
+                if fits {
+                    self.fields.push((id, value));
+                }
+                return fits;
+            }
         };
         if slot.is_some() {
             return false;
@@ -555,6 +576,7 @@ async fn check_meta(db: &Db, user: i64, raw: RawMeta) -> Result<(i64, Details), 
         // „Ohne Auslesen“ geht vor: dann wird nichts gelesen.
         content_search: content_search && !secret,
         tags,
+        fields: Vec::new(),
     };
     let checked = db
         .call(move |c| {
@@ -573,6 +595,10 @@ async fn check_meta(db: &Db, user: i64, raw: RawMeta) -> Result<(i64, Details), 
             }
             if let Err(r) = folders::check_doc_type(c, d.doc_type)? {
                 return Ok(Err(Abort::Place(r)));
+            }
+            match fields::check(c, None, &raw.fields)? {
+                Ok(f) => d.fields = f,
+                Err(r) => return Ok(Err(Abort::Place(r))),
             }
             if let Err(r) = entries::fill_from_folder(c, space, &mut d, token::now())? {
                 return Ok(Err(Abort::Place(r)));

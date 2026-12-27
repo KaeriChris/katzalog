@@ -19,6 +19,7 @@ use rusqlite::{
 use crate::{
     db::DbError,
     entries::Kind,
+    fields::{self, TypeFields},
     fold::{self, MIN_PART, Piece, Place, fold},
     markdown,
     rules::FileType,
@@ -45,6 +46,12 @@ pub fn register(c: &Connection) -> Result<(), DbError> {
     c.create_scalar_function("kb_fold", 1, flags, |x| Ok(fold(x.get_raw(0).as_str()?)))?;
     c.create_scalar_function("kb_date", 1, flags, |x| {
         Ok(fold::fold_date(x.get_raw(0).as_str()?))
+    })?;
+    c.create_scalar_function("kb_field", 2, flags, |x| {
+        Ok(fields::index_text(
+            x.get_raw(0).as_str()?,
+            x.get_raw(1).as_str()?,
+        ))
     })?;
     c.create_scalar_function("kb_contains", 2, flags, |x| {
         Ok(fold::contains(
@@ -155,6 +162,8 @@ pub struct Hit {
     pub tags: Vec<String>,
     /// Im Inhalt gefunden?
     pub in_content: bool,
+    /// Eigene Felder.
+    pub fields: Vec<fields::Value>,
     /// Der Inhalt dazu; fehlt, wenn die Texte der Seite zusammen zu groß sind.
     pub body: Option<String>,
 }
@@ -181,6 +190,92 @@ pub enum Form {
     Type(FileType),
 }
 
+/// Grenze für den Wert eines eigenen Felds.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Bound {
+    /// Zahl oder Betrag, wie gespeichert.
+    Number(String),
+    /// Datum `JJJJ-MM-TT`.
+    Date(String),
+}
+
+impl Bound {
+    /// Liest eine Eingabe; `None`, wenn sie weder Datum noch Zahl ist.
+    pub fn parse(raw: &str) -> Option<Self> {
+        if let Some(d) = fields::date(raw) {
+            return Some(Self::Date(d));
+        }
+        let number = |s: &str| fields::Kind::Number.normalize(s).ok();
+        number(raw)
+            .or_else(|| {
+                // Mit „€“ dahinter; danach ohne überflüssige Nullen wie sonst auch.
+                let amount = fields::Kind::Amount.normalize(raw).ok()?;
+                number(&fields::Kind::Amount.input(&amount))
+            })
+            .map(Self::Number)
+    }
+
+    /// Schreibweise, die [`Self::parse`] wieder gleich liest.
+    pub fn input(&self) -> String {
+        match self {
+            Self::Number(n) => fields::Kind::Number.input(n),
+            Self::Date(d) => d.clone(),
+        }
+    }
+
+    /// Zum Lesen.
+    pub fn display(&self) -> String {
+        match self {
+            Self::Number(n) => fields::Kind::Number.display(n),
+            Self::Date(d) => fields::Kind::Date.display(d),
+        }
+    }
+}
+
+/// Filter nach einem eigenen Feld. Ohne weitere Angaben genügt, dass es
+/// ausgefüllt ist.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FieldFilter {
+    /// Nummer des Felds.
+    pub field: i64,
+    /// Der Wert enthält alle diese Wörter (Eingabe wie im Suchfeld).
+    pub text: Option<String>,
+    /// Mindestens.
+    pub from: Option<Bound>,
+    /// Höchstens.
+    pub to: Option<Bound>,
+}
+
+impl FieldFilter {
+    fn condition(&self, bind: &mut impl FnMut(Value) -> String) -> String {
+        let mut conds = vec![format!("x.field_id = {}", bind(Value::Integer(self.field)))];
+        let words = self.text.as_deref().map(parse);
+        for w in words.and_then(Result::ok).unwrap_or_default() {
+            let p = bind(Value::Text(w));
+            conds.push(format!("kb_contains(kb_field(f.kind, x.value), {p})"));
+        }
+        for (op, bound) in [(">=", &self.from), ("<=", &self.to)] {
+            match bound {
+                None => {}
+                Some(Bound::Number(n)) => conds.push(format!(
+                    "f.kind IN ('amount', 'number') \
+                     AND CAST(x.value AS REAL) {op} CAST({} AS REAL)",
+                    bind(Value::Text(n.clone()))
+                )),
+                Some(Bound::Date(d)) => conds.push(format!(
+                    "f.kind = 'date' AND x.value {op} {}",
+                    bind(Value::Text(d.clone()))
+                )),
+            }
+        }
+        format!(
+            "e.id IN (SELECT x.entry_id FROM entry_fields x \
+             JOIN type_fields f ON f.id = x.field_id WHERE {})",
+            conds.join(" AND ")
+        )
+    }
+}
+
 /// Grenzt eine Suche ein; alle gesetzten Angaben müssen zutreffen. Eine Nummer
 /// ohne Leserecht findet nichts, genau wie eine, die es nicht gibt.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -199,6 +294,8 @@ pub struct Filter {
     pub from: Option<String>,
     /// Spätestes Datum, einschließlich.
     pub to: Option<String>,
+    /// Wert eines eigenen Felds.
+    pub field: Option<FieldFilter>,
     /// Nur Notizen und Dateien, die noch nicht an dieser Karte hängen.
     pub linkable_to: Option<i64>,
     /// Nur Einträge, die in keinem Buch stehen.
@@ -245,6 +342,9 @@ impl Filter {
                 out.push(format!("{column} = {}", bind(Value::Integer(id))));
             }
         }
+        if let Some(f) = &self.field {
+            out.push(f.condition(bind));
+        }
         if let Some(card) = self.linkable_to {
             let p = bind(Value::Integer(card));
             out.push(format!(
@@ -280,6 +380,8 @@ pub struct Choices {
     pub doc_types: Vec<(i64, String)>,
     /// Personen, die in lesbaren Bereichen etwas angelegt haben.
     pub people: Vec<(i64, String)>,
+    /// Eigene Felder nach Dokumentart (für alle gleich).
+    pub fields: Vec<TypeFields>,
 }
 
 /// Lädt die Auswahl. Personen aus fremden Bereichen fehlen.
@@ -303,6 +405,7 @@ pub fn choices(c: &Connection, user: i64) -> Result<Choices, DbError> {
             ),
             &[user],
         )?,
+        fields: fields::by_type(c)?,
     })
 }
 
@@ -429,6 +532,7 @@ pub fn run(
     let mut budget = EXCERPT_BUDGET;
     for h in &mut found.hits {
         h.tags = tags::of_entry(c, h.id)?;
+        h.fields = fields::of_entry(c, h.id)?;
         if h.in_content {
             h.body = body(c, h, &mut budget)?;
         }
@@ -502,6 +606,7 @@ fn read_hit(r: &Row<'_>, in_content: bool) -> rusqlite::Result<Option<Hit>> {
         updated_at: r.get(10)?,
         in_content,
         tags: Vec::new(),
+        fields: Vec::new(),
         body: None,
     }))
 }
@@ -565,33 +670,46 @@ pub struct Shown {
     /// Titel.
     pub title: Vec<Piece>,
     /// Weitere Fundstellen: Beschriftung und Text.
-    pub found: Vec<(&'static str, Vec<Piece>)>,
+    pub found: Vec<(String, Vec<Piece>)>,
     /// Im Inhalt gefunden, aber ohne Auszug.
     pub content_only: bool,
 }
 
-/// Bereitet einen Treffer auf (rechnet, ohne Datenbank).
-pub fn show(h: &Hit, words: &[String]) -> Shown {
+/// Bereitet einen Treffer auf (rechnet, ohne Datenbank). Der Wert von `field`
+/// steht immer dabei: danach wurde gefiltert.
+pub fn show(h: &Hit, words: &[String], field: Option<i64>) -> Shown {
     let mut found = Vec::new();
     for (label, text) in [("Dateiname", &h.file_name), ("Absender", &h.sender)] {
         // Der Titel ist oft der Dateiname; doppelt zeigen hilft nicht.
         if let Some(t) = text.as_deref().filter(|t| *t != h.title) {
             let p = fold::highlight(t, words, Place::Anywhere);
             if p.iter().any(|p| p.hit) {
-                found.push((label, p));
+                found.push((label.to_owned(), p));
             }
+        }
+    }
+    for v in &h.fields {
+        // Gefunden wird jede Schreibweise, hervorgehoben nur die gezeigte.
+        let index = v.kind.indexed(&v.value);
+        let hit = |w: &String| fold::contains(&index, w, Place::Anywhere);
+        if field == Some(v.field) || words.iter().any(hit) {
+            let shown = v.kind.display(&v.value);
+            found.push((
+                v.name.clone(),
+                fold::highlight(&shown, words, Place::Anywhere),
+            ));
         }
     }
     let note = h.note.as_deref();
     if let Some(p) = note.and_then(|t| fold::excerpt(t, words, Place::Anywhere)) {
-        found.push(("Beschreibung", p));
+        found.push(("Beschreibung".to_owned(), p));
     }
     let content = h
         .body
         .as_deref()
         .and_then(|t| fold::excerpt(t, words, Place::WordStart));
     let content_only = h.in_content && content.is_none();
-    found.extend(content.map(|p| ("Inhalt", p)));
+    found.extend(content.map(|p| ("Inhalt".to_owned(), p)));
     Shown {
         title: fold::highlight(&h.title, words, Place::Anywhere),
         found,
@@ -1192,14 +1310,15 @@ mod tests {
             updated_at: 0,
             tags: vec![],
             in_content: true,
+            fields: vec![],
             body: Some("viel Strom".into()),
         };
         let words = parse("strom txt").unwrap();
-        let s = show(&h, &words);
-        let labels: Vec<_> = s.found.iter().map(|f| f.0).collect();
+        let s = show(&h, &words, None);
+        let labels: Vec<_> = s.found.iter().map(|f| &*f.0).collect();
         assert_eq!(labels, ["Beschreibung", "Inhalt"]);
         assert!(!s.content_only);
-        let s = show(&Hit { body: None, ..h }, &words);
+        let s = show(&Hit { body: None, ..h }, &words, None);
         assert!(s.content_only);
     }
 }

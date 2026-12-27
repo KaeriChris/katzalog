@@ -1,0 +1,29 @@
+{#- Eigene Felder der Dokumentarten. Erwartet: masks. app.js zeigt die der gewählten
+    Dokumentart; ohne JavaScript erscheinen sie nach dem Speichern. -#}
+{%- for m in masks %}
+<fieldset class="stack mask" data-mask="{{ m.doc_type }}"{% if m.filled %} data-filled{% endif %}{% if !m.current && !m.filled %} hidden disabled{% endif %}>
+  <legend>Felder für „{{ m.name }}“</legend>
+  <div class="field-row">
+    {%- for i in m.inputs %}
+    <label>{{ i.field.name }}{% if i.field.kind == crate::fields::Kind::Amount %} <span class="hint">(€)</span>{% endif %}
+      {%- match i.field.kind %}
+      {%- when crate::fields::Kind::Choice %}
+      <select name="{{ i.field.input_name() }}">
+        <option value="">keine Angabe</option>
+        {%- for o in i.field.options %}
+        <option value="{{ o }}"{% if *o == i.value %} selected{% endif %}>{{ o }}</option>
+        {%- endfor %}
+      </select>
+      {%- when crate::fields::Kind::Date %}
+      <input type="date" name="{{ i.field.input_name() }}" value="{{ i.value }}" min="0001-01-01" max="9999-12-31">
+      {%- when crate::fields::Kind::Amount | crate::fields::Kind::Number %}
+      <input name="{{ i.field.input_name() }}" value="{{ i.value }}" inputmode="decimal" maxlength="24" autocomplete="off"{% if i.bad %} aria-invalid="true"{% endif %}>
+      {%- when crate::fields::Kind::Text %}
+      <input name="{{ i.field.input_name() }}" value="{{ i.value }}" maxlength="200" autocomplete="off"{% if i.bad %} aria-invalid="true"{% endif %}>
+      {%- endmatch %}
+      {%- if i.bad %}<span class="hint">Bitte prüfen.</span>{% endif %}
+    </label>
+    {%- endfor %}
+  </div>
+</fieldset>
+{%- endfor %}

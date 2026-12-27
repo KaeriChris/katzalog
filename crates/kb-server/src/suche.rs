@@ -21,11 +21,12 @@ use crate::{
     db::DbError,
     eintrag::space_label,
     entries::Kind,
+    fields::TypeFields,
     folders,
     pages::{self, Layout, Section},
     recent,
     rules::FileType,
-    search::{self, Choices, Filter, Form as Art, Found, Hit, Shown},
+    search::{self, Bound, Choices, FieldFilter, Filter, Form as Art, Found, Hit, Shown},
     session::Current,
     slots::{Slot, Slots},
     spaces, tags, text, token, views,
@@ -104,6 +105,45 @@ struct Select {
     options: Vec<(String, String, bool)>,
 }
 
+/// Filter nach eigenen Feldern im Formular.
+#[derive(Debug)]
+struct OwnFields {
+    types: Vec<TypeFields>,
+    /// Gewähltes Feld.
+    chosen: Option<i64>,
+    /// Gewählt, aber nicht (mehr) in der Liste.
+    gone: Option<i64>,
+    text: String,
+    from: String,
+    to: String,
+}
+
+impl OwnFields {
+    fn new(search: &Search, types: Vec<TypeFields>) -> Self {
+        let value = |name| {
+            let mut fields = search.fields().into_iter();
+            fields
+                .find(|f| f.0 == name)
+                .map(|f| f.1)
+                .unwrap_or_default()
+        };
+        let chosen = search.filter.field.as_ref().map(|f| f.field);
+        let listed = |id: &i64| types.iter().flat_map(|t| &t.fields).any(|f| f.id == *id);
+        Self {
+            gone: chosen.filter(|id| !listed(id)),
+            chosen,
+            text: value("feld_text"),
+            from: value("feld_ab"),
+            to: value("feld_bis"),
+            types,
+        }
+    }
+
+    fn is_chosen(&self, id: &i64) -> bool {
+        self.chosen == Some(*id)
+    }
+}
+
 /// Gespeicherte Ansicht.
 #[derive(Debug)]
 struct ViewRow {
@@ -118,6 +158,7 @@ struct SearchPage {
     csrf: String,
     search: Search,
     selects: Vec<Select>,
+    own: OwnFields,
     /// Gesetzte Filter: Anzeige und dieselbe Suche ohne ihn.
     active: Vec<(String, Search)>,
     error: Option<&'static str>,
@@ -139,6 +180,11 @@ pub struct SearchQuery {
     /// Suchbegriffe.
     pub(crate) q: Option<String>,
     tag: Option<String>,
+    /// Nummer eines eigenen Felds, dazu Text und Grenzen für seinen Wert.
+    feld: Option<String>,
+    feld_text: Option<String>,
+    feld_ab: Option<String>,
+    feld_bis: Option<String>,
     art: Option<String>,
     typ: Option<String>,
     bereich: Option<String>,
@@ -157,6 +203,10 @@ impl SearchQuery {
         Self {
             q: cut(self.q),
             tag: cut(self.tag),
+            feld: cut(self.feld),
+            feld_text: cut(self.feld_text),
+            feld_ab: cut(self.feld_ab),
+            feld_bis: cut(self.feld_bis),
             art: cut(self.art),
             typ: cut(self.typ),
             bereich: cut(self.bereich),
@@ -174,6 +224,10 @@ impl From<&Search> for SearchQuery {
             let field = match name {
                 "q" => &mut out.q,
                 "tag" => &mut out.tag,
+                "feld" => &mut out.feld,
+                "feld_text" => &mut out.feld_text,
+                "feld_ab" => &mut out.feld_ab,
+                "feld_bis" => &mut out.feld_bis,
                 "art" => &mut out.art,
                 "typ" => &mut out.typ,
                 "bereich" => &mut out.bereich,
@@ -219,6 +273,43 @@ fn arts() -> impl Iterator<Item = Art> {
         .chain(FileType::ALL.into_iter().map(Art::Type))
 }
 
+/// Liest den Filter nach einem eigenen Feld.
+fn field_filter(input: &SearchQuery) -> Result<Option<FieldFilter>, &'static str> {
+    let given = |s: &Option<String>| {
+        let t = s.as_deref().unwrap_or_default().trim();
+        (!t.is_empty()).then(|| t.to_owned())
+    };
+    let bound = |s: &Option<String>| {
+        match given(s) {
+        None => Ok(None),
+        Some(t) => Bound::parse(&t).map(Some).ok_or(
+            "„Wert ab“ und „Wert bis“ brauchen eine Zahl oder ein Datum, z. B. 100 oder 31.12.2025.",
+        ),
+    }
+    };
+    let (text, from, to) = (
+        given(&input.feld_text),
+        bound(&input.feld_ab)?,
+        bound(&input.feld_bis)?,
+    );
+    if let Some(e) = text.as_deref().and_then(|t| search::parse(t).err()) {
+        return Err(e.message());
+    }
+    let Some(field) = input.feld.as_deref().and_then(|s| s.parse().ok()) else {
+        return if text.is_some() || from.is_some() || to.is_some() {
+            Err("Bitte auch wählen, in welchem Feld der Wert stehen soll.")
+        } else {
+            Ok(None)
+        };
+    };
+    Ok(Some(FieldFilter {
+        field,
+        text,
+        from,
+        to,
+    }))
+}
+
 impl Search {
     /// Liest die Eingaben. Unbekannte Werte zählen als nicht gesetzt; ein
     /// falsches Datum ergibt eine Meldung.
@@ -235,6 +326,10 @@ impl Search {
         if from.as_ref().zip(to.as_ref()).is_some_and(|(a, b)| a > b) {
             error = Some("„Von“ liegt nach „Bis“.");
         }
+        let field = field_filter(input).unwrap_or_else(|e| {
+            error = Some(e);
+            None
+        });
         let tag = input.tag.as_deref().filter(|t| !t.trim().is_empty());
         let filter = Filter {
             tag: tag.and_then(tags::normalize),
@@ -247,6 +342,7 @@ impl Search {
             person: id(&input.person),
             from,
             to,
+            field,
             linkable_to: None,
             no_book: false,
             title_word: None,
@@ -268,6 +364,8 @@ impl Search {
     fn fields(&self) -> Vec<(&'static str, String)> {
         let f = &self.filter;
         let id = |i: Option<i64>| i.map(|i| i.to_string());
+        let own = f.field.as_ref();
+        let bound = |b: &Option<Bound>| b.as_ref().map(Bound::input);
         [
             ("q", (!self.q.is_empty()).then(|| self.q.clone())),
             ("tag", f.tag.clone()),
@@ -277,6 +375,10 @@ impl Search {
             ("person", id(f.person)),
             ("von", f.from.clone()),
             ("bis", f.to.clone()),
+            ("feld", id(own.map(|f| f.field))),
+            ("feld_text", own.and_then(|f| f.text.clone())),
+            ("feld_ab", own.and_then(|f| bound(&f.from))),
+            ("feld_bis", own.and_then(|f| bound(&f.to))),
         ]
         .into_iter()
         .filter_map(|(k, v)| Some((k, v?)))
@@ -326,6 +428,9 @@ impl Search {
         if let Some(d) = &f.to {
             add(format!("bis {}", german_date(d)), |f| f.to = None);
         }
+        if let Some(own) = &f.field {
+            add(field_label(own, &choices.fields), |f| f.field = None);
+        }
         out
     }
 
@@ -365,6 +470,28 @@ impl Search {
     }
 }
 
+/// Beschreibt den Filter nach einem eigenen Feld, z. B. „Betrag (Rechnung) ab 100“.
+fn field_label(f: &FieldFilter, types: &[TypeFields]) -> String {
+    let named = types.iter().find_map(|t| {
+        let field = t.fields.iter().find(|x| x.id == f.field)?;
+        Some(format!("{} ({})", field.name, t.name))
+    });
+    let mut out = named.unwrap_or_else(|| "Feld: nicht verfügbar".to_owned());
+    if let Some(t) = &f.text {
+        out.push_str(&format!(" enthält „{t}“"));
+    }
+    if let Some(b) = &f.from {
+        out.push_str(&format!(" ab {}", b.display()));
+    }
+    if let Some(b) = &f.to {
+        out.push_str(&format!(" bis {}", b.display()));
+    }
+    if f.text.is_none() && f.from.is_none() && f.to.is_none() {
+        out.push_str(" ausgefüllt");
+    }
+    out
+}
+
 /// Name zu einer Nummer. Ob es sie nicht (mehr) gibt oder nur das Recht fehlt,
 /// verrät die Antwort nicht.
 fn name_of(list: &[(i64, String)], id: i64) -> String {
@@ -378,7 +505,7 @@ pub fn german_date(d: &str) -> String {
     d.rsplit('-').collect::<Vec<_>>().join(".")
 }
 
-fn results(found: Found, words: &[String], id: &str, page: usize) -> Results {
+fn results(found: Found, words: &[String], field: Option<i64>, id: &str, page: usize) -> Results {
     let last = page + 1 >= search::MAX_PAGE;
     Results {
         first: page * search::PAGE + 1,
@@ -389,7 +516,7 @@ fn results(found: Found, words: &[String], id: &str, page: usize) -> Results {
             .hits
             .into_iter()
             .map(|h| {
-                let shown = search::show(&h, words);
+                let shown = search::show(&h, words, field);
                 Row::new(h, shown, id)
             })
             .collect(),
@@ -530,6 +657,7 @@ async fn show(state: &AppState, current: &Current, open: Option<Open>) -> Respon
     // Nur Filter ohne Suchwort: Da gibt es nichts, dem etwas ähneln könnte.
     let similar = wanted && page == 0 && !words.is_empty() && state.similar();
     let filter = search.filter.clone();
+    let field = filter.field.as_ref().map(|f| f.field);
     let for_links = id.clone();
     let res: Result<_, DbError> = async {
         let (found, loaded, words, slot) = db
@@ -558,7 +686,7 @@ async fn show(state: &AppState, current: &Current, open: Option<Open>) -> Respon
         // Auszüge rechnen, ohne die Datenbank oder andere Anfragen aufzuhalten.
         let results = tokio::task::spawn_blocking(move || {
             let _slot = slot;
-            found.map(|f| results(f, &words, &for_links, page))
+            found.map(|f| results(f, &words, field, &for_links, page))
         })
         .await
         .map_err(|e| DbError::Io(std::io::Error::other(e)))?;
@@ -575,6 +703,7 @@ async fn show(state: &AppState, current: &Current, open: Option<Open>) -> Respon
             csrf: current.csrf.clone(),
             selects: search.selects(&spaces, &choices),
             active: search.active(&spaces, &choices),
+            own: OwnFields::new(&search, choices.fields),
             search,
             error,
             results,
@@ -743,6 +872,10 @@ mod tests {
             person: get("person"),
             von: get("von"),
             bis: get("bis"),
+            feld: get("feld"),
+            feld_text: get("feld_text"),
+            feld_ab: get("feld_ab"),
+            feld_bis: get("feld_bis"),
         }
     }
 
@@ -757,6 +890,10 @@ mod tests {
             ("person", "3"),
             ("von", "2025-01-01"),
             ("bis", "2025-12-31"),
+            ("feld", "4"),
+            ("feld_text", "x & y"),
+            ("feld_ab", "1234,5"),
+            ("feld_bis", "2025-12-31"),
         ];
         let (s, _, error) = Search::parse(&input(&all));
         assert_eq!(error, None);
@@ -764,7 +901,8 @@ mod tests {
         assert_eq!(
             query,
             "q=a%26b%20%C3%A4&tag=x%20y&art=pdf&typ=1&bereich=2&person=3\
-             &von=2025-01-01&bis=2025-12-31"
+             &von=2025-01-01&bis=2025-12-31\
+             &feld=4&feld_text=x%20%26%20y&feld_ab=1234%2C5&feld_bis=2025-12-31"
         );
         let read = stored(&query).unwrap();
         assert_eq!(read, SearchQuery::from(&s));
@@ -790,6 +928,8 @@ mod tests {
             ("von", "2025-02-30"),
             ("bis", "gestern"),
             ("tag", "Rechnung, 2025"),
+            ("feld_ab", "viel"),
+            ("feld_text", "ohne Feld"),
         ] {
             assert!(Search::parse(&input(&[bad])).2.is_some());
         }
@@ -803,6 +943,7 @@ mod tests {
         let choices = Choices {
             doc_types: vec![(1, "Rechnung".into())],
             people: vec![],
+            fields: vec![],
         };
         let want = [
             ("Dokumentart: Rechnung", "q=x&bereich=7"),

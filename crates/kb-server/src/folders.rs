@@ -107,6 +107,8 @@ pub struct DocType {
     pub name: String,
     /// Wie oft benutzt (Einträge, Ordner und Regeln).
     pub uses: i64,
+    /// Zahl der eigenen Felder.
+    pub fields: i64,
 }
 
 /// Alle Dokumentarten, alphabetisch.
@@ -115,7 +117,8 @@ pub fn doc_types(c: &Connection) -> Result<Vec<DocType>, DbError> {
         "SELECT d.id, d.name, \
            (SELECT count(*) FROM entries WHERE doc_type_id = d.id) \
            + (SELECT count(*) FROM folders WHERE fixed = 'type' AND fixed_ref = d.id) \
-           + (SELECT count(*) FROM rules WHERE doc_type_id = d.id) \
+           + (SELECT count(*) FROM rules WHERE doc_type_id = d.id), \
+           (SELECT count(*) FROM type_fields WHERE doc_type_id = d.id) \
          FROM doc_types d ORDER BY d.name COLLATE NOCASE, d.id",
     )?;
     let rows = stmt
@@ -124,6 +127,7 @@ pub fn doc_types(c: &Connection) -> Result<Vec<DocType>, DbError> {
                 id: r.get(0)?,
                 name: r.get(1)?,
                 uses: r.get(2)?,
+                fields: r.get(3)?,
             })
         })?
         .collect::<Result<_, _>>()?;
@@ -157,6 +161,22 @@ pub enum Refusal {
     BadNote,
     /// Datum passt nicht zum Jahr des gewählten Ordners.
     DateNotInFolder,
+    /// Wert eines Textfelds zu lang oder mit versteckten Zeichen.
+    BadValue,
+    /// Keine lesbare Zahl oder zu viele Stellen.
+    BadNumber,
+    /// Kein lesbarer Betrag.
+    BadAmount,
+    /// Nicht unter den Möglichkeiten einer Auswahl.
+    UnknownChoice,
+    /// Das Feld gibt es nicht (mehr).
+    UnknownField,
+    /// Auswahl ohne Möglichkeiten, mit zu vielen oder zu langen.
+    BadOptions,
+    /// Zu viele Felder je Dokumentart.
+    TooManyFields,
+    /// Feld ist bei Einträgen ausgefüllt, Löschen nicht bestätigt.
+    FieldInUse,
 }
 
 impl Refusal {
@@ -168,7 +188,7 @@ impl Refusal {
             }
             Self::Taken => "Diesen Namen gibt es hier schon.",
             Self::InUse => {
-                "Das geht nur, wenn nichts mehr darin liegt bzw. nichts mehr diese Dokumentart nutzt, auch keine Regel."
+                "Das geht nur, wenn nichts mehr darin liegt bzw. nichts mehr diese Dokumentart nutzt, auch keine Regel und kein ausgefülltes Feld."
             }
             Self::FixedLevel => {
                 "Auf dieser Ebene gibt es nur die feste Struktur. Freie Ordner gehen eine Ebene tiefer."
@@ -184,6 +204,26 @@ impl Refusal {
             }
             Self::DateNotInFolder => {
                 "Das Datum passt nicht zum Jahr des gewählten Ordners. Bitte ein Datum aus diesem Jahr angeben."
+            }
+            Self::BadValue => {
+                "Eigene Felder dürfen höchstens 200 Zeichen ohne Steuerzeichen haben."
+            }
+            Self::BadNumber => {
+                "Bitte bei Zahlen nur Ziffern eingeben, höchstens 12 vor und 3 nach dem Komma, z. B. 1234,5."
+            }
+            Self::BadAmount => {
+                "Bitte Beträge mit höchstens zwei Stellen nach dem Komma eingeben, z. B. 1.234,56."
+            }
+            Self::UnknownChoice => "Diese Möglichkeit steht nicht mehr zur Auswahl.",
+            Self::UnknownField => {
+                "Ein Feld gibt es nicht mehr. Bitte die Seite neu laden und noch einmal speichern."
+            }
+            Self::BadOptions => {
+                "Eine Auswahl braucht 1 bis 50 Möglichkeiten, je Zeile eine mit höchstens 64 Zeichen."
+            }
+            Self::TooManyFields => "Mehr als 20 Felder je Dokumentart gehen nicht.",
+            Self::FieldInUse => {
+                "Dieses Feld ist schon ausgefüllt. Bitte das Löschen mit dem Häkchen bestätigen."
             }
         }
     }
@@ -246,7 +286,9 @@ pub fn delete_doc_type(c: &mut Connection, id: i64) -> Result<Result<bool, Refus
     let used: bool = tx.query_row(
         "SELECT EXISTS (SELECT 1 FROM entries WHERE doc_type_id = ?1) \
          OR EXISTS (SELECT 1 FROM folders WHERE fixed = 'type' AND fixed_ref = ?1) \
-         OR EXISTS (SELECT 1 FROM rules WHERE doc_type_id = ?1)",
+         OR EXISTS (SELECT 1 FROM rules WHERE doc_type_id = ?1) \
+         OR EXISTS (SELECT 1 FROM entry_fields v JOIN type_fields f ON f.id = v.field_id \
+                    WHERE f.doc_type_id = ?1)",
         [id],
         |r| r.get(0),
     )?;
