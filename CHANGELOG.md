@@ -7,6 +7,7 @@ Eine Überschrift je Version. Der Abschnitt wird beim Release zur Beschreibung a
 - **Backup erstellen:** Lässt sich ein altes Backup nicht löschen, gilt das neue, fertige nicht mehr als fehlgeschlagen. Das Log meldet, was liegen blieb.
 - **Backup einspielen:** Ist der Ordner für Dateien oder Datenbank extra eingebunden, lehnt die App das Einspielen vorher mit einer klaren Meldung ab. Bisher blieb sie auf halbem Weg stehen.
 - **Schlanker:** Seiten laden eine Bibliothek weniger, die nicht mehr gebraucht wurde. Bibliotheken und Rust sind auf neuem Stand, die Anleitung ist kürzer.
+- **Schneller bei vielen Einträgen:** Ablage, Galerie und Suche öffnen sich bei Zehntausenden Einträgen zwei- bis viermal so schnell. Die App hält dafür bis zu 64 MB der Datenbank im Arbeitsspeicher.
 
 ## 0.4.0-beta
 

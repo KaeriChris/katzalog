@@ -273,7 +273,7 @@ fn next_missing(c: &Connection, skip: &HashSet<Source>) -> Result<Option<Source>
         return Ok(entry);
     }
     find(
-        "SELECT blob_id FROM texts t WHERE body IS NOT NULL AND NOT EXISTS \
+        "SELECT blob_id FROM texts t INDEXED BY texts_read WHERE body IS NOT NULL AND NOT EXISTS \
              (SELECT 1 FROM similar_texts s WHERE s.blob_id = t.blob_id) ORDER BY blob_id DESC",
         Source::Text,
     )
