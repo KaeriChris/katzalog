@@ -11,6 +11,8 @@
   <link rel="stylesheet" href="{{ layout.static_base }}/app.css">
   {%- if let Some(v) = layout.logo %}
   <link rel="icon" type="image/png" href="/logo?v={{ v }}">
+  {%- else %}
+  <link rel="icon" type="image/svg+xml" href="{{ layout.static_base }}/kopf.svg">
   {%- endif %}
   <script src="{{ layout.static_base }}/app.js"></script>
   <script src="{{ layout.static_base }}/htmx.min.js" defer></script>
@@ -32,7 +34,7 @@
     {%- if !layout.nav.is_empty() %}
     <nav class="nav" aria-label="Hauptnavigation">
       {%- for item in layout.nav %}
-      <a href="{{ item.href }}"{% if item.active %} aria-current="page"{% endif %}>{{ item.label }}{% if let Some(n) = item.count %} <span class="count" title="Später sortieren">{{ n }}<span class="sr-only"> später zu sortieren</span></span>{% endif %}</a>
+      <a href="{{ item.href }}"{% if item.active %} aria-current="page"{% endif %}><span class="icon icon-{{ item.icon }}" aria-hidden="true"></span>{{ item.label }}{% if let Some(n) = item.count %} <span class="count" title="Später sortieren">{{ n }}<span class="sr-only"> später zu sortieren</span></span>{% endif %}</a>
       {%- endfor %}
     </nav>
     {%- endif %}
@@ -51,7 +53,7 @@
           <a href="/admin">Verwaltung</a>
           {%- endif %}
           <button type="button" id="theme-toggle">Darstellung</button>
-          <button type="button" id="cat-toggle">Suchkatze</button>
+          <button type="button" id="pixel-toggle">Pixel-Details</button>
           <form method="post" action="/abmelden">
             <input type="hidden" name="csrf" value="{{ u.csrf }}">
             <button type="submit">Abmelden</button>

@@ -14,6 +14,7 @@ use rusqlite::Connection;
 use serde::Deserialize;
 
 use crate::{
+    ablage::entry_icon,
     app::AppState,
     db::DbError,
     eintrag::space_label,
@@ -37,6 +38,8 @@ pub struct EntryRow {
     pub title: String,
     /// Abgelegt.
     pub when: String,
+    /// Pixel-Zeichen, siehe [`entry_icon`].
+    pub icon: &'static str,
 }
 
 /// Unterordner in einer Liste.
@@ -67,6 +70,7 @@ fn rows(list: Vec<entries::Entry>) -> Vec<EntryRow> {
     list.into_iter()
         .map(|e| EntryRow {
             id: e.id,
+            icon: entry_icon(e.kind, e.media_type.as_deref(), e.file_name.as_deref()),
             title: e.title,
             when: token::format_utc(e.created_at),
         })

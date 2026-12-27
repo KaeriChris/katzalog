@@ -17,6 +17,7 @@ use axum::{
 use serde::Deserialize;
 
 use crate::{
+    ablage::entry_icon,
     app::AppState,
     db::DbError,
     eintrag::space_label,
@@ -50,6 +51,8 @@ struct TagRow {
 pub(crate) struct Row {
     pub(crate) href: String,
     pub(crate) kind: &'static str,
+    /// Pixel-Zeichen, siehe [`entry_icon`].
+    pub(crate) icon: &'static str,
     pub(crate) space: String,
     pub(crate) doc_type: Option<String>,
     pub(crate) date: Option<String>,
@@ -67,7 +70,9 @@ impl Row {
             Kind::File => ("eintrag", "Datei"),
             Kind::Mail => ("eintrag", "Mail"),
         };
+        let icon = entry_icon(h.kind, h.media_type.as_deref(), h.file_name.as_deref());
         Self {
+            icon,
             href: if search.is_empty() {
                 format!("/{page}/{}", h.id)
             } else {

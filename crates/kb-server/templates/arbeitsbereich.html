@@ -7,7 +7,7 @@
 <p class="ok" role="status">{{ n }}</p>
 {%- endif %}
 <section class="card">
-  <h2>Boards</h2>
+  <h2><span class="icon icon-arbeit" aria-hidden="true"></span>Boards</h2>
   {%- if boards.is_empty() %}
   <div class="empty" role="status">Noch keine Boards.</div>
   {%- else %}
@@ -28,9 +28,9 @@
   {%- endif %}
 </section>
 <section class="card">
-  <h2>Bücher</h2>
+  <h2><span class="icon icon-buch" aria-hidden="true"></span>Bücher</h2>
   {%- if books.is_empty() %}
-  <div class="empty" role="status">Noch keine Bücher.</div>
+  <div class="empty is-desk" role="status">Noch keine Bücher.</div>
   {%- else %}
   <table class="table">
     <thead><tr><th>Buch</th><th>Bereich</th><th>Kapitel</th></tr></thead>
@@ -49,9 +49,9 @@
   {%- endif %}
 </section>
 <section class="card">
-  <h2>Notizen</h2>
+  <h2><span class="icon icon-notiz" aria-hidden="true"></span>Notizen</h2>
   {%- if notes.is_empty() %}
-  <div class="empty" role="status">Noch keine Notizen.</div>
+  <div class="empty is-desk" role="status">Noch keine Notizen.</div>
   {%- else %}
   <table class="table">
     <thead><tr><th>Notiz</th><th>Bereich</th><th>Geändert</th></tr></thead>

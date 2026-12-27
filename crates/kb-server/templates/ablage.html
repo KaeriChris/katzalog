@@ -97,6 +97,7 @@
       </div>
     </fieldset>
     <label class="drop" data-drop>
+      <span class="icon icon-ablage" aria-hidden="true"></span>
       <span class="drop-title">Dateien hierher ziehen oder klicken</span>
       <span class="hint">Mehrere auf einmal möglich, bis {{ max_mb }} MB je Datei. Screenshots mit Strg+V einfügen.</span>
       <input type="file" name="file" multiple required>
@@ -121,7 +122,7 @@
         {%- else if t.pending %}
         <span class="tile-type" title="Vorschau wird erstellt">…</span>
         {%- else %}
-        <span class="tile-type">{{ t.label }}</span>
+        <span class="tile-type"><span class="icon icon-{{ t.icon }}" aria-hidden="true"></span>{{ t.label }}</span>
         {%- endif %}
         <span class="tile-title">{{ t.title }}</span>
         <span class="tile-meta">{{ t.space }} · {{ t.size }}</span>

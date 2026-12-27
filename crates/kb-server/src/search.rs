@@ -144,6 +144,8 @@ pub struct Hit {
     pub title: String,
     /// Dateiname.
     pub file_name: Option<String>,
+    /// Erkannter Dateityp.
+    pub media_type: Option<String>,
     /// Absender.
     pub sender: Option<String>,
     /// Beschreibung.
@@ -581,9 +583,9 @@ pub fn find(
 }
 
 const HIT_COLS: &str = "e.id, e.kind, e.title, e.file_name, e.sender, e.note, d.name, \
-     e.doc_date, s.name, s.kind = 'private', e.updated_at";
+     e.doc_date, s.name, s.kind = 'private', e.updated_at, e.media_type";
 /// Spalten nach `HIT_COLS` beginnen bei diesem Index.
-const HIT_AFTER: usize = 11;
+const HIT_AFTER: usize = 12;
 const HIT_FROM: &str = "entries e JOIN spaces s ON s.id = e.space_id \
      LEFT JOIN doc_types d ON d.id = e.doc_type_id";
 
@@ -604,6 +606,7 @@ fn read_hit(r: &Row<'_>, in_content: bool) -> rusqlite::Result<Option<Hit>> {
         space_name: r.get(8)?,
         private: r.get(9)?,
         updated_at: r.get(10)?,
+        media_type: r.get(11)?,
         in_content,
         tags: Vec::new(),
         fields: Vec::new(),
@@ -1301,6 +1304,7 @@ mod tests {
             kind: Kind::File,
             title: "a.txt".into(),
             file_name: Some("a.txt".into()),
+            media_type: None,
             sender: Some("Stadtwerke".into()),
             note: Some("Strom <b>".into()),
             doc_type: None,

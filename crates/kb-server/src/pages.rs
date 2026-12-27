@@ -26,6 +26,8 @@ use crate::{
 pub struct NavItem {
     pub(crate) href: &'static str,
     pub(crate) label: &'static str,
+    /// Pixel-Zeichen: Klasse `icon-…` in `app.css`.
+    pub(crate) icon: &'static str,
     pub(crate) active: bool,
     /// Offene Aufgaben dahinter, z. B. „5“ oder „99+“.
     pub(crate) count: Option<String>,
@@ -88,11 +90,16 @@ pub enum Section {
     Bereiche,
 }
 
-const SECTIONS: [(Section, &str, &str); 4] = [
-    (Section::Ablage, "/ablage", "Ablage"),
-    (Section::Suche, "/suche", "Suche"),
-    (Section::Arbeitsbereich, "/arbeitsbereich", "Arbeitsbereich"),
-    (Section::Bereiche, "/bereiche", "Bereiche"),
+const SECTIONS: [(Section, &str, &str, &str); 4] = [
+    (Section::Ablage, "/ablage", "Ablage", "ablage"),
+    (Section::Suche, "/suche", "Suche", "suche"),
+    (
+        Section::Arbeitsbereich,
+        "/arbeitsbereich",
+        "Arbeitsbereich",
+        "arbeit",
+    ),
+    (Section::Bereiche, "/bereiche", "Bereiche", "bereiche"),
 ];
 
 impl Layout {
@@ -102,9 +109,10 @@ impl Layout {
         l.unsorted = open_count(current.unsorted);
         l.nav = SECTIONS
             .iter()
-            .map(|(s, href, label)| NavItem {
+            .map(|(s, href, label, icon)| NavItem {
                 href,
                 label,
+                icon,
                 active: Some(*s) == active,
                 count: l.unsorted.clone().filter(|_| *s == Section::Ablage),
             })

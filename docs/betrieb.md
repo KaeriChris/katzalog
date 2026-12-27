@@ -251,11 +251,11 @@ Boards stehen im **Arbeitsbereich** über den Notizen und auf der Seite ihres Be
 
 ## Oberfläche
 
-- **Kontomenü** (oben rechts, unter dem eigenen Namen): Konto, Verwaltung (nur Admins), Darstellung, Abmelden.
+- **Kontomenü** (oben rechts, unter dem eigenen Namen): Konto, Verwaltung (nur Admins), Darstellung, Pixel-Details, Abmelden.
 - **Darstellung:** „automatisch“ folgt dem System, sonst fest hell oder dunkel. Die Wahl merkt sich nur dieser Browser. Gedruckt wird immer hell.
-- **Suchkatze:** wühlt in den Akten, solange eine Suche läuft. „Suchkatze: an/aus“ im Kontomenü merkt sich nur dieser Browser. Wer im System weniger Bewegung eingestellt hat, sieht sie still sitzen.
+- **Pixel-Details:** Zeichen im Menü und an Dateien, Katzen auf leeren Seiten und die Suchkatze, die in den Akten wühlt, solange eine Suche läuft. „Pixel-Details: an/aus“ im Kontomenü merkt sich nur dieser Browser; aus bleibt nur das Logo. Wer im System weniger Bewegung eingestellt hat, sieht alles still.
 - **Browser:** gebraucht wird eine Version ab Mitte 2024 (Chrome/Edge 123, Firefox 121, Safari 17.5); ältere zeigen die Farben nicht richtig.
-- **Für Änderungen am Aussehen:** Farben, Abstände und Schriftgrößen stehen als Werte am Anfang von `crates/kb-server/assets/app.css`, jede Farbe einmal mit hellem und dunklem Wert. Text hat mindestens 4,5:1 Kontrast, der Rand von Feldern und Knöpfen mindestens 3:1.
+- **Für Änderungen am Aussehen:** Farben, Abstände, Rundungen und Schriftgrößen stehen als Werte am Anfang von `crates/kb-server/assets/app.css`, jede Farbe einmal mit hellem und dunklem Wert. Text hat mindestens 4,5:1 Kontrast, der Rand von Feldern und Knöpfen mindestens 3:1.
 
 ## Ansicht von PDF und JSON
 

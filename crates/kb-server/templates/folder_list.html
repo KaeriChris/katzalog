@@ -5,7 +5,7 @@
 {%- if !list.folders.is_empty() %}
 <ul class="folder-list">
   {%- for f in list.folders %}
-  <li><a href="/ordner/{{ f.id }}"><span class="folder-icon{% if !f.free %} fixed{% endif %}" aria-hidden="true"></span>{{ f.label }}</a>{% if !f.free %} <span class="hint">fest</span>{% endif %}</li>
+  <li><a href="/ordner/{{ f.id }}"><span class="icon icon-ordner{% if !f.free %} is-fixed{% endif %}" aria-hidden="true"></span>{{ f.label }}</a>{% if !f.free %} <span class="hint">fest</span>{% endif %}</li>
   {%- endfor %}
 </ul>
 {%- endif %}
@@ -14,7 +14,7 @@
   <thead><tr><th>Titel</th><th>Abgelegt</th></tr></thead>
   <tbody>
   {%- for r in list.entries %}
-    <tr><td class="wrap"><a href="/eintrag/{{ r.id }}">{{ r.title }}</a></td><td>{{ r.when }}</td></tr>
+    <tr><td class="wrap"><span class="icon icon-{{ r.icon }}" aria-hidden="true"></span><a href="/eintrag/{{ r.id }}">{{ r.title }}</a></td><td>{{ r.when }}</td></tr>
   {%- endfor %}
   </tbody>
 </table>
@@ -24,7 +24,7 @@
   <thead><tr><th>Noch nicht eingeordnet</th><th>Abgelegt</th></tr></thead>
   <tbody>
   {%- for r in list.unsorted %}
-    <tr><td class="wrap"><a href="/eintrag/{{ r.id }}">{{ r.title }}</a></td><td>{{ r.when }}</td></tr>
+    <tr><td class="wrap"><span class="icon icon-{{ r.icon }}" aria-hidden="true"></span><a href="/eintrag/{{ r.id }}">{{ r.title }}</a></td><td>{{ r.when }}</td></tr>
   {%- endfor %}
   </tbody>
 </table>
