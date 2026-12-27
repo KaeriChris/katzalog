@@ -13,7 +13,7 @@ use axum::{
 use serde::Deserialize;
 
 use crate::{
-    ablage::{parse_id, type_label},
+    ablage::{file_icon, parse_id, type_label},
     app::AppState,
     conflicts,
     db::DbError,
@@ -43,6 +43,8 @@ struct Row {
     thumb: bool,
     /// Kurzer Typ, wenn es kein Bild gibt.
     label: String,
+    /// Pixel-Zeichen, siehe [`file_icon`].
+    icon: &'static str,
     /// Was fehlt, z. B. „Dokumentart“.
     missing: &'static str,
     tags: Vec<String>,
@@ -263,6 +265,7 @@ async fn show(
             Row {
                 id: e.id,
                 label: type_label(e.media_type.as_deref(), e.file_name.as_deref()),
+                icon: file_icon(e.media_type.as_deref(), e.file_name.as_deref()),
                 space: space_label(private, &space_name),
                 size: e
                     .blob

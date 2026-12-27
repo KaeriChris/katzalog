@@ -18,7 +18,7 @@
 <section class="card">
   <h2>{% if q.is_empty() %}Zuletzt geändert{% else %}Treffer{% endif %}</h2>
   {%- if offers.is_empty() %}
-  <div class="empty" role="status">Nichts gefunden, was noch nicht verknüpft ist.</div>
+  <div class="empty is-lost" role="status">Nichts gefunden, was noch nicht verknüpft ist.</div>
   {%- else %}
   <ul class="link-list">
     {%- for o in offers %}

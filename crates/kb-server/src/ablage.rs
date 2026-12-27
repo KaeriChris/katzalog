@@ -77,6 +77,8 @@ pub struct Tile {
     pending: bool,
     /// Kurzer Typ für Kacheln ohne Bild, z. B. „PDF“.
     label: String,
+    /// Pixel-Zeichen, siehe [`file_icon`].
+    icon: &'static str,
 }
 
 /// Kurzer Typ für eine Kachel: aus dem erkannten Typ, sonst aus der Endung.
@@ -99,6 +101,39 @@ pub(crate) fn type_label(media_type: Option<&str>, file_name: Option<&str>) -> S
         .map(|(_, ext)| ext)
         .filter(|e| (1..=5).contains(&e.len()) && e.bytes().all(|b| b.is_ascii_alphanumeric()))
         .map_or_else(|| "DATEI".into(), str::to_ascii_uppercase)
+}
+
+/// Pixel-Zeichen für einen Eintrag: Klasse `icon-…` in `app.css`.
+pub(crate) fn entry_icon(
+    kind: entries::Kind,
+    media_type: Option<&str>,
+    file_name: Option<&str>,
+) -> &'static str {
+    match kind {
+        entries::Kind::Note => "notiz",
+        entries::Kind::Card => "karte",
+        entries::Kind::Mail => "mail",
+        entries::Kind::File => file_icon(media_type, file_name),
+    }
+}
+
+/// Pixel-Zeichen für eine Datei, siehe [`entry_icon`].
+pub(crate) fn file_icon(media_type: Option<&str>, file_name: Option<&str>) -> &'static str {
+    if media_type.is_some_and(|t| t.starts_with("image/")) {
+        return "bild";
+    }
+    // Word, Excel und OpenDocument sind ZIP-Dateien, dort zählt die Endung.
+    let zip = media_type == Some("application/zip");
+    match type_label(media_type.filter(|_| !zip), file_name).as_str() {
+        "PDF" => "pdf",
+        "PNG" | "JPG" | "JPEG" | "GIF" | "WEBP" | "SVG" | "BMP" | "TIF" | "TIFF" | "HEIC" => "bild",
+        "MSG" | "EML" => "mail",
+        "TXT" | "MD" | "LOG" | "RTF" | "DOC" | "DOCX" | "ODT" => "text",
+        "JSON" | "CSV" | "XML" | "XLS" | "XLSX" | "ODS" => "daten",
+        "ZIP" | "7Z" | "RAR" | "TAR" | "GZ" => "archiv",
+        _ if zip => "archiv",
+        _ => "datei",
+    }
 }
 
 /// Ergebnis für eine Datei.
@@ -302,6 +337,7 @@ async fn show(
             Tile {
                 id: e.id,
                 label: type_label(e.media_type.as_deref(), e.file_name.as_deref()),
+                icon: file_icon(e.media_type.as_deref(), e.file_name.as_deref()),
                 title: e.title,
                 space: space_label(l.private, &l.space_name),
                 size: e.blob.map(|b| human_size(b.size)).unwrap_or_default(),
@@ -1033,6 +1069,26 @@ mod tests {
         assert_eq!(type_label(None, Some("a.<b>")), "DATEI");
         assert_eq!(type_label(None, Some("ohne")), "DATEI");
         assert_eq!(type_label(None, Some("x.toolong")), "DATEI");
+    }
+
+    #[test]
+    fn every_file_gets_an_icon_that_exists() {
+        assert_eq!(file_icon(Some("application/pdf"), Some("x.txt")), "pdf");
+        assert_eq!(file_icon(Some("image/tiff"), None), "bild");
+        assert_eq!(file_icon(None, Some("Tabelle.xlsx")), "daten");
+        assert_eq!(file_icon(None, Some("unbekannt.xyz")), "datei");
+        assert_eq!(file_icon(None, None), "datei");
+        let zip = Some("application/zip");
+        assert_eq!(file_icon(zip, Some("Vertrag.docx")), "text");
+        assert_eq!(file_icon(zip, Some("Tabelle.xlsx")), "daten");
+        assert_eq!(file_icon(zip, Some("sicherung")), "archiv");
+        assert_eq!(entry_icon(entries::Kind::Note, None, None), "notiz");
+        let css = include_str!("../assets/app.css");
+        for name in [
+            "pdf", "bild", "mail", "text", "daten", "archiv", "datei", "notiz", "karte",
+        ] {
+            assert!(css.contains(&format!(".icon-{name} ")), "{name}");
+        }
     }
 
     #[test]

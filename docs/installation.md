@@ -15,7 +15,7 @@ Schritt für Schritt vom leeren Server bis zum geprobten Backup. Was die App im 
 1. Ordner anlegen und die Compose-Vorlage der gewünschten Version holen. Die Versionen stehen unter [Releases](https://github.com/KaeriChris/katzalog/releases):
 
    ```sh
-   VERSION=0.3.0-beta
+   VERSION=0.4.0-beta
    sudo install -d -o "$USER" /opt/knowledgebase
    cd /opt/knowledgebase
    curl -fLO "https://raw.githubusercontent.com/KaeriChris/katzalog/v$VERSION/compose.yaml"
@@ -61,7 +61,7 @@ Statt Schritt 1 das ganze Repository holen (Git ab 2.30), `KB_IMAGE` weglassen, 
 
 ```sh
 sudo install -d -o "$USER" /opt/knowledgebase
-git clone --branch v0.3.0-beta https://github.com/KaeriChris/katzalog.git /opt/knowledgebase
+git clone --branch v0.4.0-beta https://github.com/KaeriChris/katzalog.git /opt/knowledgebase
 cd /opt/knowledgebase
 docker compose up -d --build   # der erste Bau dauert einige Minuten
 ```

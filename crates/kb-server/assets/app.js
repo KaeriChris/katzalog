@@ -28,20 +28,21 @@
 
   apply(read());
 
-  // Katze beim Suchen, je Browser abschaltbar.
-  var CAT_KEY = "kb-cat";
+  // Pixel-Details (Zeichen, Katzen, kleine Szenen), je Browser abschaltbar. Der
+  // Schlüssel stammt vom früheren Schalter „Suchkatze“, dessen Wahl weiter gilt.
+  var PIXEL_KEY = "kb-cat";
 
-  function catOff() {
-    try { return window.localStorage.getItem(CAT_KEY) === "off"; } catch (e) { return false; }
+  function pixelOff() {
+    try { return window.localStorage.getItem(PIXEL_KEY) === "off"; } catch (e) { return false; }
   }
 
-  function applyCat(off) {
-    document.documentElement.toggleAttribute("data-cat-off", off);
-    var btn = document.getElementById("cat-toggle");
-    if (btn) btn.textContent = off ? "Suchkatze: aus" : "Suchkatze: an";
+  function applyPixel(off) {
+    document.documentElement.toggleAttribute("data-pixel-off", off);
+    var btn = document.getElementById("pixel-toggle");
+    if (btn) btn.textContent = off ? "Pixel-Details: aus" : "Pixel-Details: an";
   }
 
-  applyCat(catOff());
+  applyPixel(pixelOff());
 
   // Stärke-Anzeige: nur ein Hinweis, die Prüfung macht der Server.
   function strength(input) {
@@ -460,13 +461,13 @@
     for (var c = 0; c < croppers.length; c++) cropper(croppers[c].closest("form"));
     var inputs = document.querySelectorAll("input[data-strength]");
     for (var i = 0; i < inputs.length; i++) strength(inputs[i]);
-    var cat = document.getElementById("cat-toggle");
-    if (cat) {
-      applyCat(catOff());
-      cat.addEventListener("click", function () {
-        var off = !document.documentElement.hasAttribute("data-cat-off");
-        try { window.localStorage.setItem(CAT_KEY, off ? "off" : "on"); } catch (e) { /* privat-Modus */ }
-        applyCat(off);
+    var pixel = document.getElementById("pixel-toggle");
+    if (pixel) {
+      applyPixel(pixelOff());
+      pixel.addEventListener("click", function () {
+        var off = !document.documentElement.hasAttribute("data-pixel-off");
+        try { window.localStorage.setItem(PIXEL_KEY, off ? "off" : "on"); } catch (e) { /* privat-Modus */ }
+        applyPixel(off);
       });
     }
 

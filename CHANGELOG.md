@@ -2,10 +2,17 @@
 
 Eine Überschrift je Version. Der Abschnitt wird beim Release zur Beschreibung auf GitHub.
 
-## Noch nicht veröffentlicht
+## 0.4.0-beta
 
+Rundere, verspieltere Oberfläche mit Pixel-Details und eigene Felder je Dokumentart. Vor dem Update ein Backup erstellen und herunterladen.
+
+- **Rundere Oberfläche:** Karten, Felder und Knöpfe sind runder, Knöpfe geben beim Drücken nach. Ein warmes Orange kommt als zweite Farbe dazu, etwa für Zähler und Fundstellen. Auf dem Handy steht das Menü in einer Zeile. Abläufe und Seiten bleiben, wie sie waren.
+- **Pixel-Details:** Kleine Zeichen zeigen auf einen Blick, ob ein Treffer ein PDF, ein Bild, eine Mail, eine Notiz oder eine Karte ist. Leere Listen, Fehlerseite und Anmeldung haben eine Katze bekommen, der Fortschritt beim Hochladen füllt sich in Kästchen, und der Katzenkopf ist das neue Standard-Logo. Ein eigenes Logo bleibt.
+- **Abschaltbar:** „Pixel-Details: an/aus“ im Kontomenü ersetzt „Suchkatze“. Wer die Suchkatze ausgeschaltet hatte, sieht auch die neuen Bilder nicht. Mit reduzierter Bewegung im System steht alles still.
 - **Eigene Felder je Dokumentart:** Eine Dokumentart kann jetzt eine Eingabemaske haben, zum Beispiel Betrag, Firma und Rechnungsnummer bei Rechnungen. Admins legen die Felder unter „Verwaltung › Ablage“ fest: Text, Betrag, Zahl, Datum oder Auswahl aus einer Liste. Beim Hochladen und am Eintrag erscheinen sie, sobald die Dokumentart gewählt ist. Ausfüllen ist nie Pflicht. **Nach dem Update** haben „Rechnung“ und „Vertrag“ schon einige Felder, die sich ändern und löschen lassen.
 - **Nach Feldern suchen und filtern:** Die normale Suche findet die Werte. Der neue Filter „Eigenes Feld“ grenzt ein, etwa auf Rechnungen ab 100 €, und lässt sich als Ansicht speichern.
+
+Noch nicht dabei: zeitgesteuerte Backups, Text in Bildern durchsuchen.
 
 ## 0.3.0-beta
 

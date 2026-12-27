@@ -40,11 +40,11 @@ const look = EditorView.theme({
   ".cm-panel.cm-search [name=close]": { color: "var(--fg)", fontSize: "1.3rem", padding: "0 .4rem" },
   ".cm-textfield": {
     font: "inherit", fontSize: "var(--t-small)", color: "var(--fg)", backgroundColor: "var(--surface)",
-    border: "1px solid var(--line-strong)", borderRadius: "4px", padding: ".25rem .5rem",
+    border: "1px solid var(--line-strong)", borderRadius: "var(--radius-xs)", padding: ".25rem .5rem",
   },
   ".cm-button": {
     font: "inherit", fontSize: "var(--t-small)", color: "var(--fg)", backgroundImage: "none",
-    backgroundColor: "var(--surface)", border: "1px solid var(--line-strong)", borderRadius: "4px", padding: ".25rem .6rem",
+    backgroundColor: "var(--surface)", border: "1px solid var(--line-strong)", borderRadius: "var(--radius-xs)", padding: ".25rem .6rem",
   },
   ".kb-picture": { padding: "var(--s1) var(--s4) var(--s2)" },
   ".kb-picture img": {
@@ -52,10 +52,10 @@ const look = EditorView.theme({
     border: "1px solid var(--line)", borderRadius: "var(--radius-s)",
   },
   ".kb-upload": {
-    backgroundColor: "var(--accent-soft)", borderRadius: "4px", padding: ".1rem .4rem", fontSize: "var(--t-small)",
+    backgroundColor: "var(--accent-soft)", borderRadius: "var(--radius-xs)", padding: ".1rem .4rem", fontSize: "var(--t-small)",
   },
   ".kb-note": {
-    color: "var(--accent)", backgroundColor: "var(--accent-soft)", borderRadius: "4px", padding: ".05rem .35rem",
+    color: "var(--accent)", backgroundColor: "var(--accent-soft)", borderRadius: "var(--radius-xs)", padding: ".05rem .35rem",
   },
   ".kb-note.is-missing": { color: "var(--fg-muted)", backgroundColor: "var(--bg-soft)" },
   ".cm-tooltip.cm-tooltip-autocomplete": {
