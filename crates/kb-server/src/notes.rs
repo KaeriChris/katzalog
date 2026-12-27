@@ -93,21 +93,34 @@ pub fn create(
     if let Err(d) = spaces::require(&tx, user, space, Role::Write)? {
         return Ok(Err(d));
     }
+    let id = insert(&tx, user, space, title, body)?;
+    tx.commit()?;
+    Ok(Ok(id))
+}
+
+/// Legt eine Notiz mit ihrer ersten Version an. Gehört in eine Transaktion;
+/// Rechte prüft der Aufrufer.
+pub fn insert(
+    c: &Connection,
+    user: i64,
+    space: i64,
+    title: &str,
+    body: &str,
+) -> Result<i64, DbError> {
     let now = token::now();
-    tx.execute(
+    c.execute(
         "INSERT INTO entries (id, space_id, kind, title, created_by, created_at, updated_at, filed_at) \
          VALUES ((SELECT id + 1 FROM last_ids WHERE name = 'entries'), \
          ?1, 'note', ?2, ?3, ?4, ?4, ?4)",
         params![space, title, user, now],
     )?;
-    let id = tx.last_insert_rowid();
-    tx.execute(
+    let id = c.last_insert_rowid();
+    c.execute(
         "INSERT INTO notes (entry_id, body) VALUES (?1, ?2)",
         params![id, body],
     )?;
-    record(&tx, user, id, None)?;
-    tx.commit()?;
-    Ok(Ok(id))
+    record(c, user, id, None)?;
+    Ok(id)
 }
 
 /// Liest eine Notiz (braucht mindestens `need`).

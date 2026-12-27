@@ -2,13 +2,18 @@
 
 Eine Überschrift je Version. Der Abschnitt wird beim Release zur Beschreibung auf GitHub.
 
-## Noch nicht veröffentlicht
+## 0.3.0-beta
+
+Gemeinsame Ablage für alle, Links zwischen Notizen und Bücher. Vor dem Update ein Backup erstellen und herunterladen.
 
 - **Gemeinsame Ablage:** Es gibt jetzt immer einen Bereich für alle. Er ist beim Hochladen, für Notizen und Boards voreingestellt. Alle Konten kommen von selbst dazu und dürfen schreiben, Admins verwalten; einzelne Konten lassen sich auf „Lesen“ setzen oder entfernen. **Nach dem Update** ist sie leer: Vorhandene Dateien, Notizen und Bereiche bleiben, wo sie sind, und werden für niemanden neu sichtbar.
 - **Speicher neu aufgeteilt:** 5 GB (bisher 10) gelten jetzt nur noch für den privaten Bereich. Was in geteilten Bereichen liegt, zählt nicht mehr beim einzelnen Konto, dafür haben alle geteilten Bereiche zusammen eine Grenze von 100 GB (`KB_QUOTA_SHARED_GB`). Beides lässt sich in der Verwaltung unter „Einstellungen“ ändern. Eine dort oder in `.env` schon gesetzte Zahl für den Speicher je Konto bleibt und gilt nun für den privaten Bereich. Wer darüber liegt, verliert nichts.
 - **Links zwischen Notizen:** Im Editor öffnet `[[` eine Liste, die beim Tippen Notizen sucht; Enter setzt den Link. Es gehen auch der Knopf „Notiz“ und das Einfügen einer kopierten Notiz-Adresse. Der Link zeigt immer den aktuellen Titel, auch nach dem Umbenennen.
 - **Wo eine Notiz verlinkt ist:** Unter „Verwendet in“ stehen jetzt neben den Karten auch die Notizen, die auf sie verlinken. Von Hand geschriebene Links aus älteren Notizen zählen mit.
 - **Rechte bleiben gewahrt:** Wer eine verlinkte Notiz nicht lesen darf, sieht statt des Titels „Notiz nicht verfügbar“, genau wie bei einer gelöschten. Rückverweise zeigen nur Notizen, die man lesen darf.
+- **Bücher:** Notizen lassen sich als Kapitel in eine feste Reihenfolge stellen, zum Beispiel für ein Handbuch. Kapitel zieht man am Griff an ihren Platz oder verschiebt sie über „Ändern“. Vorhandene Notizen lassen sich gesammelt hinzufügen, beim Lesen geht es zum vorigen und nächsten Kapitel. Bücher stehen im Arbeitsbereich und gelten für alle, die den Bereich lesen dürfen. Wird ein Buch gelöscht, bleiben seine Notizen.
+
+Noch nicht dabei: zeitgesteuerte Backups, Eingabemasken je Dokumentart.
 
 ## 0.2.0-beta
 

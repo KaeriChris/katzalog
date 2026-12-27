@@ -9,7 +9,7 @@ use std::{io::Write as _, os::unix::fs::OpenOptionsExt as _, path::Path};
 use zeroize::Zeroizing;
 
 use crate::{
-    boards, cards, comments,
+    boards, books, cards, comments,
     db::{self, Db, DbError},
     entries::{self, Details, NewFile},
     folders, links, password, spaces, token, users,
@@ -288,6 +288,37 @@ fn seed_board(c: &mut rusqlite::Connection, w: &World) -> Result<Result<(), Seed
     Ok(Ok(()))
 }
 
+/// Kapitel des Buchs im „Garten“: Titel und Text.
+const CHAPTERS: [(&str, &str); 3] = [
+    (
+        "Boden vorbereiten",
+        "Im März lockern, Steine heraussammeln und **Kompost** einarbeiten.\n\n- Grabegabel\n- drei Eimer Kompost je Beet",
+    ),
+    (
+        "Aussäen",
+        "| Was | Ab wann |\n| --- | --- |\n| Möhren | März |\n| Bohnen | Mai |",
+    ),
+    (
+        "Gießen und ernten",
+        "Morgens gießen, lieber selten und viel. Bohnen alle zwei Tage pflücken.",
+    ),
+];
+
+/// Legt das Beispiel-Buch an.
+fn seed_book(c: &mut rusqlite::Connection, w: &World) -> Result<Result<(), SeedError>, DbError> {
+    let failed = |_| SeedError("Buch nicht angelegt".into());
+    let book = match books::create(c, w.anna, w.garden, "Gartenhandbuch")? {
+        Ok(b) => b,
+        Err(r) => return Ok(Err(failed(r))),
+    };
+    for (title, body) in CHAPTERS {
+        if let Err(r) = books::create_chapter(c, w.anna, book, title, body)? {
+            return Ok(Err(failed(r)));
+        }
+    }
+    Ok(Ok(()))
+}
+
 /// Merker in `meta`: Befüllen begonnen bzw. abgeschlossen.
 const STARTED: &str = "demo_started";
 const DONE: &str = "demo_seeded";
@@ -423,7 +454,13 @@ pub async fn seed(db: &Db) -> Result<bool, SeedError> {
             return Err(SeedError(format!("{} nicht eingeordnet", s.title)));
         }
     }
-    db.call(move |c| seed_board(c, &w)).await??;
+    db.call(move |c| {
+        Ok(match seed_board(c, &w)? {
+            Ok(()) => seed_book(c, &w)?,
+            Err(e) => Err(e),
+        })
+    })
+    .await??;
     db.call(|c| db::meta_set(c, DONE, Some("1"))).await?;
     Ok(true)
 }
@@ -497,6 +534,12 @@ mod tests {
             .unwrap();
         let shown: Vec<_> = boards.iter().map(|b| (&*b.title, b.open)).collect();
         assert_eq!(shown, [("Gartenjahr", 4)]);
+        let books = db
+            .call(move |c| books::list(c, ben, None, 9))
+            .await
+            .unwrap();
+        let shown: Vec<_> = books.iter().map(|b| (&*b.title, b.chapters)).collect();
+        assert_eq!(shown, [("Gartenhandbuch", 3)]);
     }
 
     #[tokio::test]

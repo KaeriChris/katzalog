@@ -21,6 +21,7 @@ use crate::{
     links::{self, Target},
     notiz,
     pages::{self, Layout},
+    recent::LinkFor,
     search::{self, Filter},
     session::Current,
     spaces::Role,
@@ -100,7 +101,9 @@ pub async fn search(
     }
     // Ein Zeichen mehr, damit die Prüfung „zu lang“ noch erkennt.
     let q = q.chars().take(search::MAX_QUERY + 1).collect();
-    state.recent.set_link(current.token_hash, id, q);
+    state
+        .recent
+        .set_link(current.token_hash, LinkFor::Card(id), q);
     Redirect::to(&format!("/karte/{id}/verknuepfen/suche")).into_response()
 }
 
@@ -110,7 +113,7 @@ pub async fn hits(
     Extension(current): Extension<Current>,
     Path(id): Path<i64>,
 ) -> Response {
-    match state.recent.link(current.token_hash, id) {
+    match state.recent.link(current.token_hash, LinkFor::Card(id)) {
         Some(q) => show(&state, &current, id, &q).await,
         None => Redirect::to(&format!("/karte/{id}/verknuepfen")).into_response(),
     }
