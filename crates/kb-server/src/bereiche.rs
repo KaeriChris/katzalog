@@ -526,8 +526,10 @@ pub async fn delete(
                 "Zum Löschen bitte das Häkchen „Wirklich löschen“ setzen.",
             ));
         }
-        spaces::delete_shared(c, id)?;
-        Ok(Outcome::Done("/bereiche?ok=geloescht".into()))
+        Ok(match spaces::delete_shared(c, id)? {
+            Ok(()) => Outcome::Done("/bereiche?ok=geloescht".into()),
+            Err(r) => r.into(),
+        })
     })
     .await
 }

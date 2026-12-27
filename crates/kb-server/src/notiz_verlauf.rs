@@ -20,6 +20,7 @@ use crate::{
     notes::{self, Content, Saved, VersionInfo},
     notiz::{DeleteForm, Notice, db_error, denied, layout, load, store},
     pages::{self, Layout},
+    quota::At,
     session::Current,
     slots::Slots,
     spaces::{Denied, Role},
@@ -300,7 +301,7 @@ pub async fn restore(
         Ok(None) => return no_version(&state, &current),
         Err(e) => return db_error(&e),
     };
-    let stored = store(&db, uid, size, 0, move |c| {
+    let stored = store(&db, uid, At::Entry(id), size, 0, move |c| {
         notes::restore(c, uid, id, base, number)
     });
     match stored.await {

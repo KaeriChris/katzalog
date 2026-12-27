@@ -14,7 +14,7 @@
       <option value="{{ t.id }}"{% if t.id == space %} selected{% endif %}>{{ t.name }}</option>
       {%- endfor %}
     </select>
-    <span class="hint">Alle Mitglieder des Bereichs sehen das Board. Mit der Rolle „Schreiben“ können sie es bearbeiten.</span>
+    <span class="hint">Alle Mitglieder des Bereichs sehen das Board, in „Privat“ nur du. Mit der Rolle „Schreiben“ können sie es bearbeiten.</span>
   </label>
   <label class="check"><input type="checkbox" name="lists" value="ja" checked> Mit den Listen „Offen“, „In Arbeit“ und „Erledigt“ beginnen</label>
   <button type="submit" class="btn">Anlegen</button>

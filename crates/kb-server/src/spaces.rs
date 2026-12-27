@@ -12,7 +12,10 @@
 //!   Durch Änderungen der Mitglieder verliert ein Bereich nie die letzte Person
 //!   mit „Verwalten“. Wird diese Person als Konto gelöscht, kann ein Admin den
 //!   Bereich neu zuweisen.
-//! - Admins haben keine Sonderrechte auf Inhalte. Das gilt nur, solange sie ihr
+//! - Ein geteilter Bereich ist die gemeinsame Ablage (Migration 0033): Jedes neue
+//!   Konto wird dort Mitglied (Schreiben, Admins Verwalten), löschen lässt sie sich
+//!   nicht. Sonst gelten dieselben Regeln, auch Entfernen und andere Rollen.
+//! - Admins haben sonst keine Sonderrechte auf Inhalte. Das gilt nur, solange sie ihr
 //!   eigenes Konto benutzen: Sie können das Passwort jedes Kontos setzen und sich
 //!   damit als diese Person anmelden. Die Person merkt es, weil ihr Passwort dann
 //!   nicht mehr geht (bekannte Grenze, siehe docs/betrieb.md).
@@ -90,6 +93,8 @@ pub struct Space {
     pub name: String,
     /// Eigene Rolle (im privaten Bereich immer `Manage`).
     pub role: Role,
+    /// Ist das die gemeinsame Ablage, der Standard für Neues?
+    pub common: bool,
 }
 
 impl Space {
@@ -118,12 +123,13 @@ fn map_space(r: &rusqlite::Row<'_>) -> rusqlite::Result<Option<Space>> {
             kind,
             name: r.get(2).unwrap_or_default(),
             role,
+            common: r.get(4).unwrap_or_default(),
         }))
 }
 
 /// Gemeinsamer Teil der Abfragen: Bereiche, die `?1` sehen darf, mit Rolle.
 const VISIBLE_SQL: &str = "SELECT s.id, s.kind, s.name, \
-     CASE WHEN s.kind = 'private' THEN 'manage' ELSE m.role END \
+     CASE WHEN s.kind = 'private' THEN 'manage' ELSE m.role END, s.common \
      FROM spaces s \
      LEFT JOIN space_members m ON m.space_id = s.id AND m.user_id = ?1 \
      WHERE ((s.kind = 'private' AND s.owner_id = ?1) \
@@ -173,11 +179,12 @@ pub struct Summary {
     pub members: i64,
 }
 
-/// Alle Bereiche, die ein Konto sehen darf: zuerst der private, dann nach Name.
+/// Alle Bereiche, die ein Konto sehen darf: zuerst die gemeinsame Ablage,
+/// dann der private, dann nach Name. Der erste mit „Schreiben“ ist überall vorausgewählt.
 pub fn list_for(c: &Connection, user_id: i64) -> Result<Vec<Summary>, DbError> {
     let mut stmt = c.prepare(&format!(
         "SELECT * FROM ({VISIBLE_SQL}) v \
-         ORDER BY CASE WHEN v.kind = 'private' THEN 0 ELSE 1 END, v.name COLLATE NOCASE, v.id"
+         ORDER BY v.common DESC, CASE WHEN v.kind = 'private' THEN 0 ELSE 1 END, v.name COLLATE NOCASE, v.id"
     ))?;
     let spaces = stmt
         .query_map([user_id], map_space)?
@@ -243,13 +250,24 @@ pub fn rename(c: &Connection, space_id: i64, name: &str) -> Result<(), DbError> 
     Ok(())
 }
 
-/// Löscht einen geteilten Bereich samt Mitgliedschaften.
-pub fn delete_shared(c: &Connection, space_id: i64) -> Result<(), DbError> {
+/// Löscht einen geteilten Bereich samt Mitgliedschaften, nur nicht die gemeinsame Ablage.
+pub fn delete_shared(c: &Connection, space_id: i64) -> Result<Result<(), Refusal>, DbError> {
+    if is_common(c, space_id)? {
+        return Ok(Err(Refusal::Common));
+    }
     c.execute(
         "DELETE FROM spaces WHERE id = ?1 AND kind = 'shared'",
         [space_id],
     )?;
-    Ok(())
+    Ok(Ok(()))
+}
+
+fn is_common(c: &Connection, space_id: i64) -> Result<bool, DbError> {
+    Ok(c.query_row(
+        "SELECT EXISTS (SELECT 1 FROM spaces WHERE id = ?1 AND common = 1)",
+        [space_id],
+        |r| r.get(0),
+    )?)
 }
 
 /// Ein Mitglied eines geteilten Bereichs.
@@ -316,6 +334,8 @@ pub enum Refusal {
     SelfAssign,
     /// Bereich hat noch Mitglieder.
     HasMembers,
+    /// Die gemeinsame Ablage bleibt.
+    Common,
 }
 
 impl Refusal {
@@ -328,6 +348,7 @@ impl Refusal {
             Self::AlreadyMember => "Dieses Konto ist schon Mitglied.",
             Self::NotMember => "Dieses Konto ist kein aktives Mitglied des Bereichs.",
             Self::HasMembers => "Der Bereich hat noch Mitglieder und wird nicht gelöscht.",
+            Self::Common => "Die gemeinsame Ablage lässt sich nicht löschen.",
             Self::NotShared => "Das geht nur bei geteilten Bereichen.",
             Self::HasManager => "Der Bereich hat schon jemanden mit der Rolle „Verwalten“.",
             Self::SelfAssign => "Du kannst dir die Verwaltung nicht selbst geben.",
@@ -423,26 +444,28 @@ pub struct AdminRow {
     pub id: i64,
     /// Name.
     pub name: String,
+    /// Gemeinsame Ablage?
+    pub common: bool,
     /// Anzahl Mitglieder.
     pub members: i64,
     /// Verwalter: Anzeigename und ob gesperrt.
     pub managers: Vec<(String, bool)>,
     /// Hat der Bereich niemanden Aktives mit „Verwalten“?
     pub orphaned: bool,
-    /// Aktive Mitglieder ohne „Verwalten“ (nur bei verwaisten Bereichen gefüllt):
-    /// ID und Anzeigename. Nur sie können die Verwaltung bekommen.
+    /// Wer die Verwaltung bekommen kann (nur bei verwaisten Bereichen gefüllt): aktive
+    /// Mitglieder, bei der gemeinsamen Ablage jedes aktive Konto. ID und Anzeigename.
     pub candidates: Vec<(i64, String)>,
 }
 
 /// Alle geteilten Bereiche für die Verwaltung.
 pub fn all_shared(c: &Connection) -> Result<Vec<AdminRow>, DbError> {
     let mut stmt = c.prepare(
-        "SELECT s.id, s.name, (SELECT count(*) FROM space_members m WHERE m.space_id = s.id) \
-         FROM spaces s WHERE s.kind = 'shared' ORDER BY s.name COLLATE NOCASE, s.id",
+        "SELECT s.id, s.name, (SELECT count(*) FROM space_members m WHERE m.space_id = s.id), \
+         s.common FROM spaces s WHERE s.kind = 'shared' ORDER BY s.common DESC, s.name COLLATE NOCASE, s.id",
     )?;
     let rows = stmt
-        .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
-        .collect::<Result<Vec<(i64, String, i64)>, _>>()?;
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?
+        .collect::<Result<Vec<(i64, String, i64, bool)>, _>>()?;
     let mut mgr = c.prepare(
         "SELECT u.display_name, u.disabled FROM space_members m JOIN users u ON u.id = m.user_id \
          WHERE m.space_id = ?1 AND m.role = 'manage' ORDER BY u.username",
@@ -451,14 +474,18 @@ pub fn all_shared(c: &Connection) -> Result<Vec<AdminRow>, DbError> {
         "SELECT u.id, u.display_name FROM space_members m JOIN users u ON u.id = m.user_id \
          WHERE m.space_id = ?1 AND m.role != 'manage' AND u.disabled = 0 ORDER BY u.username",
     )?;
+    let mut anyone = c.prepare(
+        "SELECT id, display_name FROM users WHERE disabled = 0 AND ?1 > 0 ORDER BY username",
+    )?;
     let mut out = Vec::with_capacity(rows.len());
-    for (id, name, members) in rows {
+    for (id, name, members, common) in rows {
         let managers = mgr
             .query_map([id], |r| Ok((r.get(0)?, r.get(1)?)))?
             .collect::<Result<Vec<(String, bool)>, _>>()?;
         let orphaned = managers.iter().all(|(_, disabled)| *disabled);
         let candidates = if orphaned {
-            cand.query_map([id], |r| Ok((r.get(0)?, r.get(1)?)))?
+            let who = if common { &mut anyone } else { &mut cand };
+            who.query_map([id], |r| Ok((r.get(0)?, r.get(1)?)))?
                 .collect::<Result<Vec<(i64, String)>, _>>()?
         } else {
             Vec::new()
@@ -466,6 +493,7 @@ pub fn all_shared(c: &Connection) -> Result<Vec<AdminRow>, DbError> {
         out.push(AdminRow {
             id,
             name,
+            common,
             members,
             managers,
             orphaned,
@@ -480,16 +508,21 @@ pub fn all_shared(c: &Connection) -> Result<Vec<AdminRow>, DbError> {
 /// nicht hineinbringen; damit bekommt ein Admin (oder ein Konto, das er anlegt)
 /// keinen Zugang zu Inhalten, die es vorher nicht sehen konnte. `admin` ist das
 /// handelnde Konto und kann sich nicht selbst befördern.
+///
+/// Ausnahme ist die gemeinsame Ablage: Sie lässt sich nicht löschen und käme sonst nie
+/// wieder in Betrieb, wenn alle Mitglieder weg sind. Jedes aktive Konto kann sie
+/// bekommen. Das öffnet nichts Neues, denn jedes neu angelegte Konto gehört ohnehin dazu.
 pub fn assign_manager(
     c: &mut Connection,
     admin: i64,
     space_id: i64,
     user_id: i64,
 ) -> Result<Result<(), Refusal>, DbError> {
-    if admin == user_id {
+    let tx = c.transaction()?;
+    let common = is_common(&tx, space_id)?;
+    if admin == user_id && !common {
         return Ok(Err(Refusal::SelfAssign));
     }
-    let tx = c.transaction()?;
     if !is_shared(&tx, space_id)? {
         return Ok(Err(Refusal::NotShared));
     }
@@ -497,17 +530,20 @@ pub fn assign_manager(
         return Ok(Err(Refusal::HasManager));
     }
     let active: bool = tx.query_row(
-        "SELECT count(*) FROM space_members m JOIN users u ON u.id = m.user_id \
-         WHERE m.space_id = ?1 AND m.user_id = ?2 AND u.disabled = 0",
-        params![space_id, user_id],
-        |r| r.get::<_, i64>(0),
-    )? > 0;
+        "SELECT EXISTS (SELECT 1 FROM users u WHERE u.id = ?2 AND u.disabled = 0 \
+         AND (?3 OR EXISTS (SELECT 1 FROM space_members m \
+                            WHERE m.space_id = ?1 AND m.user_id = u.id)))",
+        params![space_id, user_id, common],
+        |r| r.get(0),
+    )?;
     if !active {
         return Ok(Err(Refusal::NotMember));
     }
     tx.execute(
-        "UPDATE space_members SET role = 'manage' WHERE space_id = ?1 AND user_id = ?2",
-        params![space_id, user_id],
+        "INSERT INTO space_members (space_id, user_id, role, added_at) \
+         VALUES (?1, ?2, 'manage', ?3) \
+         ON CONFLICT (space_id, user_id) DO UPDATE SET role = 'manage'",
+        params![space_id, user_id, token::now()],
     )?;
     tx.commit()?;
     Ok(Ok(()))
@@ -519,6 +555,9 @@ pub fn delete_abandoned(c: &mut Connection, space_id: i64) -> Result<Result<(), 
     let tx = c.transaction()?;
     if !is_shared(&tx, space_id)? {
         return Ok(Err(Refusal::NotShared));
+    }
+    if is_common(&tx, space_id)? {
+        return Ok(Err(Refusal::Common));
     }
     let members: i64 = tx.query_row(
         "SELECT count(*) FROM space_members WHERE space_id = ?1",
@@ -534,7 +573,7 @@ pub fn delete_abandoned(c: &mut Connection, space_id: i64) -> Result<Result<(), 
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::{db::Db, keys::MasterKey, users};
 
@@ -548,7 +587,7 @@ mod tests {
         users::create(c, name, name, "$argon2id$dummy-hash-xx", false).unwrap()
     }
 
-    fn private_of(c: &Connection, uid: i64) -> i64 {
+    pub(crate) fn private_of(c: &Connection, uid: i64) -> i64 {
         c.query_row(
             "SELECT id FROM spaces WHERE kind = 'private' AND owner_id = ?1",
             [uid],
@@ -600,10 +639,11 @@ mod tests {
                 require(c, admin, p, Role::Read)?.unwrap_err(),
                 Denied::NotFound
             );
-            // Liste: genau der eigene private Bereich.
+            // Liste: die gemeinsame Ablage und der eigene private Bereich.
             let l = list_for(c, bob)?;
-            assert_eq!(l.len(), 1);
-            assert_eq!(l[0].space.id, private_of(c, bob));
+            assert_eq!(l.len(), 2);
+            assert!(l[0].space.common);
+            assert_eq!(l[1].space.id, private_of(c, bob));
             // Unbekannte ID.
             assert_eq!(
                 require(c, anna, 9999, Role::Read)?.unwrap_err(),
@@ -662,6 +702,53 @@ mod tests {
                 require(c, cara, s, Role::Read)?.unwrap_err(),
                 Denied::NotFound
             );
+            Ok(())
+        })
+        .await
+        .unwrap();
+    }
+
+    #[tokio::test]
+    async fn everyone_joins_the_common_space() {
+        let (_d, db) = setup();
+        db.call(|c| {
+            let chef = users::create(c, "chef", "Chef", "$argon2id$dummy-hash-xx", true)?;
+            let (anna, bob) = (user(c, "anna"), user(c, "bob"));
+            let id = list_for(c, anna)?[0].space.id;
+            let role =
+                |c: &Connection, who| require(c, who, id, Role::Read).unwrap().map(|s| s.role);
+            assert_eq!(role(c, chef), Ok(Role::Manage));
+            assert_eq!(role(c, anna), Ok(Role::Write));
+            // Rollen gelten auch hier; wer nur liest, bekommt zuerst den privaten.
+            change_member(c, id, Change::SetRole(bob, Role::Read))?.unwrap();
+            let first = list_for(c, bob)?
+                .into_iter()
+                .find(|s| s.space.role >= Role::Write);
+            assert_eq!(first.unwrap().space.id, private_of(c, bob));
+            // Neue Admins verwalten mit, aber nur wer noch Mitglied ist.
+            change_member(c, id, Change::Remove(bob))?.unwrap();
+            for who in [anna, bob] {
+                c.execute("UPDATE users SET is_admin = 1 WHERE id = ?1", [who])?;
+            }
+            assert_eq!(role(c, anna), Ok(Role::Manage));
+            assert_eq!(role(c, bob), Err(Denied::NotFound));
+            // Ohne Admin-Recht endet auch das Verwalten, nur nicht für die letzte Person.
+            let demote = "UPDATE users SET is_admin = 0 WHERE id = ?1";
+            c.execute(demote, [anna])?;
+            assert_eq!(role(c, anna), Ok(Role::Write));
+            c.execute(demote, [chef])?;
+            assert_eq!(role(c, chef), Ok(Role::Manage));
+            // Sie bleibt, auch ohne Mitglieder.
+            assert_eq!(delete_shared(c, id)?, Err(Refusal::Common));
+            users::delete(c, chef)?;
+            users::delete(c, anna)?;
+            assert_eq!(delete_abandoned(c, id)?, Err(Refusal::Common));
+            assert!(c.execute("DELETE FROM spaces WHERE id = ?1", [id]).is_err());
+            // Wieder in Betrieb nehmen: jedes aktive Konto, auch das eigene.
+            let row = all_shared(c)?.into_iter().find(|r| r.common).unwrap();
+            assert_eq!(row.candidates, [(bob, "bob".to_owned())]);
+            assign_manager(c, bob, id, bob)?.unwrap();
+            assert_eq!(role(c, bob), Ok(Role::Manage));
             Ok(())
         })
         .await

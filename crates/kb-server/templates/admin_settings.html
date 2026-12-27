@@ -56,21 +56,25 @@
 </section>
 
 <section class="card">
-  <h2>Speicher je Konto</h2>
-  <p>Zurzeit darf jedes Konto {{ v.quota.gb() }} GB und {{ v.quota.entries }} Einträge ablegen.</p>
+  <h2>Speicher</h2>
+  <p>Zurzeit gelten {{ v.quota.gb() }} GB für jeden privaten Bereich, {{ v.quota.shared_gb() }} GB für alle geteilten Bereiche zusammen{% if let Some(n) = v.shared_used %} (belegt: {{ n }}){% endif %} und {{ v.quota.entries }} Einträge je Konto.</p>
   <form method="post" action="/admin/speicher" class="stack narrow-form">
     <input type="hidden" name="csrf" value="{{ csrf }}">
-    <label>Speicher in GB
+    <label>Privater Bereich je Konto, in GB
       <input type="number" name="gb" value="{{ v.quota_gb }}" min="1" max="100000" step="1" placeholder="{{ v.base_quota.gb() }}">
       <span class="hint">1 bis 100000. Leer: Vorgabe des Servers, {{ v.base_quota.gb() }} GB.</span>
     </label>
-    <label>Einträge (Dateien, Notizen und Karten)
+    <label>Alle geteilten Bereiche zusammen, in GB
+      <input type="number" name="shared_gb" value="{{ v.quota_shared }}" min="1" max="100000" step="1" placeholder="{{ v.base_quota.shared_gb() }}">
+      <span class="hint">1 bis 100000, mit der gemeinsamen Ablage. Leer: Vorgabe des Servers, {{ v.base_quota.shared_gb() }} GB.</span>
+    </label>
+    <label>Einträge je Konto (Dateien, Notizen und Karten, in allen Bereichen)
       <input type="number" name="entries" value="{{ v.quota_entries }}" min="1" max="10000000" step="1" placeholder="{{ v.base_quota.entries }}">
       <span class="hint">1 bis 10000000. Leer: Vorgabe des Servers, {{ v.base_quota.entries }} Einträge.</span>
     </label>
     <button type="submit" class="btn">Grenzen speichern</button>
   </form>
-  <p class="hint">Gilt sofort und für alle Konten gleich. Eine kleinere Grenze löscht nichts: Wer schon darüber liegt, kann nur nichts Neues ablegen. Der Platz auf dem Datenträger wächst nicht mit.</p>
+  <p class="hint">Gilt sofort und für alle Konten gleich. Eine kleinere Grenze löscht nichts: Wo schon mehr liegt, geht nur nichts Neues hinein. Der Platz auf dem Datenträger wächst nicht mit.</p>
 </section>
 
 <section class="card">

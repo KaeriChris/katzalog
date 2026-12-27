@@ -25,7 +25,7 @@ use crate::{
     db::{Db, DbError},
     entries::{self, NewFile, OUTLOOK_MSG, StoreError},
     extract::{ExtractError, Extractor, MsgPart},
-    quota::{self, Quota, Usage},
+    quota::{self, At, Quota, Usage},
 };
 
 /// Es läuft höchstens ein Durchgang gleichzeitig.
@@ -48,7 +48,7 @@ struct Wait {
 /// Warum die Anhänge einer Nachricht noch fehlen.
 #[derive(Debug, Clone, Copy)]
 pub enum Why {
-    /// Das Kontingent von `user` reicht nicht für `add`.
+    /// Der Platz oder die Einträge von `user` reichen nicht für `add`.
     Quota {
         /// Konto, das die Nachricht hochgeladen hat.
         user: i64,
@@ -99,25 +99,30 @@ impl Waiting {
     /// Nimmt heraus, was wieder versucht werden kann oder nicht mehr offen ist.
     fn release(&self, c: &Connection, quota: Quota) -> Result<(), DbError> {
         let all = self.lock().clone();
-        let mut used = HashMap::new();
+        let mut rooms = HashMap::new();
         for (id, wait) in all {
-            let open: bool = c.query_row(
-                "SELECT EXISTS (SELECT 1 FROM entries e JOIN blobs b ON b.id = e.blob_id \
-                 WHERE e.id = ?1 AND b.name = ?2 AND e.parts_done = 0)",
-                params![id, wait.blob],
-                |r| r.get(0),
-            )?;
-            let still = open
-                && match wait.why {
-                    Why::Until(t) => Instant::now() < t,
-                    Why::Quota { user, add } => {
-                        let used = match used.get(&user) {
-                            Some(u) => *u,
-                            None => *used.entry(user).or_insert(quota::usage(c, user)?),
-                        };
-                        quota::fits(used, quota, add).is_err()
-                    }
-                };
+            let open: Option<i64> = c
+                .query_row(
+                    "SELECT e.space_id FROM entries e JOIN blobs b ON b.id = e.blob_id \
+                     WHERE e.id = ?1 AND b.name = ?2 AND e.parts_done = 0",
+                    params![id, wait.blob],
+                    |r| r.get(0),
+                )
+                .optional()?;
+            let still = match (open, wait.why) {
+                (None, _) => false,
+                (Some(_), Why::Until(t)) => Instant::now() < t,
+                (Some(space), Why::Quota { user, add }) => {
+                    let room = match rooms.get(&(user, space)) {
+                        Some(r) => *r,
+                        None => {
+                            let r = quota::room(c, user, At::Space(space), quota)?;
+                            *rooms.entry((user, space)).or_insert(r)
+                        }
+                    };
+                    room.is_some_and(|r| r.fits(add).is_err())
+                }
+            };
             if !still {
                 self.retry(id);
             }
@@ -330,7 +335,7 @@ pub async fn fill(db: &Db, x: &Extractor) -> usize {
             }
             Ok(Stored::NoRoom { created: n, add }) => {
                 created += n;
-                tracing::info!("Anhänge: Kontingent des Kontos reicht nicht");
+                tracing::info!("Anhänge: Platz oder Zahl der Einträge reicht nicht");
                 wait(id, Why::Quota { user, add });
                 continue;
             }
@@ -394,7 +399,7 @@ async fn store_parts(
     };
     let quota = db.quota();
     if db
-        .call(move |c| quota::check(c, user, quota, add))
+        .call(move |c| quota::check(c, user, At::Space(space), quota, add))
         .await?
         .is_err()
     {
@@ -639,8 +644,8 @@ pub(crate) mod tests {
             .await
             .unwrap();
         let tight = db.clone().with_quota(Quota {
-            bytes: MAX_FILE,
             entries: entries + 1,
+            ..Quota::default()
         });
         assert_eq!(fill(&tight, &x).await, 0);
         let rel = db.call(move |c| related(c, full)).await.unwrap();

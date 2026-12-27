@@ -86,7 +86,7 @@ pub struct Config {
     pub tls: TlsMode,
     /// Laufzeiten der Sitzungen.
     pub session: Lifetime,
-    /// Vorgabe für das Kontingent je Konto; die Verwaltung kann es ändern.
+    /// Vorgabe für Speicher und Einträge; die Verwaltung kann es ändern.
     pub quota: Quota,
 }
 
@@ -258,6 +258,12 @@ impl Config {
             bounded(src, "KB_QUOTA_GB", Quota::GB_RANGE, Quota::DEFAULT_GB)?,
             bounded(
                 src,
+                "KB_QUOTA_SHARED_GB",
+                Quota::GB_RANGE,
+                Quota::DEFAULT_SHARED_GB,
+            )?,
+            bounded(
+                src,
                 "KB_QUOTA_ENTRIES",
                 Quota::ENTRIES_RANGE,
                 Quota::DEFAULT_ENTRIES,
@@ -415,9 +421,15 @@ mod tests {
         assert!(load(&[("KB_TLS", "plain")]).is_err());
         assert!(load(&[("KB_MASTER_KEY_FILE", "key")]).is_err());
         assert_eq!(load(&[]).unwrap().quota, Quota::default());
-        let q = load(&[("KB_QUOTA_GB", "50"), ("KB_QUOTA_ENTRIES", "7")]).unwrap();
-        assert_eq!(q.quota, Quota::new(50, 7));
+        let q = load(&[
+            ("KB_QUOTA_GB", "50"),
+            ("KB_QUOTA_SHARED_GB", "60"),
+            ("KB_QUOTA_ENTRIES", "7"),
+        ])
+        .unwrap();
+        assert_eq!(q.quota, Quota::new(50, 60, 7));
         assert!(load(&[("KB_QUOTA_GB", "0")]).is_err());
+        assert!(load(&[("KB_QUOTA_SHARED_GB", "0")]).is_err());
         assert!(load(&[("KB_QUOTA_ENTRIES", "viele")]).is_err());
         assert!(load(&[("KB_SESSION_IDLE_HOURS", "0")]).is_err());
         assert!(load(&[("KB_SESSION_MAX_DAYS", "365")]).is_err());
