@@ -293,6 +293,13 @@ mod tests {
             let _ = crate::users::normalize_username(&s);
             let _ = crate::users::normalize_display_name(&s);
             let _ = crate::entries::normalize_sender(&s);
+            for kind in crate::fields::Kind::ALL {
+                if let Ok(v) = kind.normalize(&s) {
+                    // Was im Formular steht, ergibt wieder denselben Wert.
+                    assert_eq!(kind.normalize(&kind.input(&v)).as_ref(), Ok(&v));
+                    let _ = (kind.display(&v), kind.indexed(&v));
+                }
+            }
             let _ = crate::entries::normalize_note(&s);
             if let Some(t) = crate::entries::normalize_title(&s) {
                 assert!(!t.chars().any(crate::text::is_hidden));

@@ -12,7 +12,7 @@ use crate::{
     boards, books, cards, comments,
     db::{self, Db, DbError},
     entries::{self, Details, NewFile},
-    folders, links, password, spaces, token, users,
+    fields, folders, links, password, spaces, token, users,
 };
 
 /// Demo-Konten: Benutzername, Anzeigename, Passwort, Admin.
@@ -50,6 +50,8 @@ struct Sample {
     secret: bool,
     sender: Option<&'static str>,
     note: Option<&'static str>,
+    /// Eigene Felder der Dokumentart: Name und Eingabe.
+    fields: &'static [(&'static str, &'static str)],
     /// Ohne Einordnung (erscheint unter „Später sortieren“).
     unfiled: bool,
 }
@@ -72,6 +74,7 @@ const fn sample(
         secret: false,
         sender: None,
         note: None,
+        fields: &[],
         unfiled: false,
     }
 }
@@ -82,6 +85,11 @@ const SAMPLES: [Sample; 7] = [
         date: Some("2025-02-03"),
         free_folder: Some("Strom"),
         sender: Some("Stadtwerke Beispielstadt"),
+        fields: &[
+            ("Betrag", "84,00"),
+            ("Firma", "Stadtwerke Beispielstadt"),
+            ("Rechnungsnummer", "4711"),
+        ],
         media: Some("application/pdf"),
         ..sample(
             "Familie",
@@ -400,8 +408,8 @@ pub async fn seed(db: &Db) -> Result<bool, SeedError> {
     for s in &SAMPLES {
         let space = w.space(s.space);
         let user = w.owner(s.space);
-        let (doc_type, folder) = {
-            let (t, date, free) = (s.doc_type, s.date, s.free_folder);
+        let (doc_type, folder, fields) = {
+            let (t, date, free, own) = (s.doc_type, s.date, s.free_folder, s.fields);
             db.call(move |c| {
                 let doc_type = match t {
                     Some(name) => Some(c.query_row(
@@ -422,7 +430,19 @@ pub async fn seed(db: &Db) -> Result<bool, SeedError> {
                     }
                     None => None,
                 };
-                Ok(Ok((doc_type, folder)))
+                let mut raw = Vec::new();
+                for (name, value) in own {
+                    let id = c.query_row(
+                        "SELECT id FROM type_fields WHERE doc_type_id = ?1 AND name = ?2",
+                        rusqlite::params![doc_type, name],
+                        |r| r.get(0),
+                    )?;
+                    raw.push((id, (*value).to_owned()));
+                }
+                let Ok(fields) = fields::check(c, None, &raw)? else {
+                    return Ok(Err(SeedError("eigene Felder".into())));
+                };
+                Ok(Ok((doc_type, folder, fields)))
             })
             .await??
         };
@@ -437,6 +457,7 @@ pub async fn seed(db: &Db) -> Result<bool, SeedError> {
             // Demo: Inhaltssuche an, damit der Textauszug zu sehen ist.
             content_search: !s.secret,
             tags: Vec::new(),
+            fields,
         });
         let f = NewFile {
             space_id: space,

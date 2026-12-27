@@ -234,6 +234,10 @@ fieldset.stack.card { border: 1px solid var(--line); padding: var(--s5); }
 /* Als Fließbox steht die Legende im Raster, statt den Rahmen zu unterbrechen. */
 fieldset.stack > legend { float: left; padding: 0; font-size: var(--t-h2); font-weight: 700; line-height: 1.25; }
 fieldset.stack > legend .hint { font-size: var(--t-small); }
+fieldset.mask { border-left: 3px solid var(--accent); padding-left: var(--s4); gap: var(--s3); }
+input[aria-invalid="true"]:not([type="checkbox"]) { border-color: var(--danger); }
+fieldset.mask > legend { font-size: 1rem; }
+.stack label[hidden], .field-row label[hidden], fieldset.mask[hidden] { display: none; }
 
 .btn, .btn-quiet, .btn-danger {
   display: inline-flex; align-items: center; justify-content: center; gap: .4em;

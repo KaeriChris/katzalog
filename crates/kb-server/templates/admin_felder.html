@@ -1,0 +1,85 @@
+{% extends "base.html" %}
+{% block title %}Felder für {{ v.name }}{% endblock %}
+{% block content %}
+{% include "admin_tabs.html" %}
+<p class="crumbs"><a href="/admin/ablage">← Dokumentarten</a></p>
+
+<section class="card">
+  <h2>Felder für „{{ v.name }}“</h2>
+  <p class="hint">Diese Felder erscheinen beim Hochladen und am Eintrag, sobald die Dokumentart gewählt ist. Ausfüllen ist nie Pflicht. Die Werte lassen sich suchen und filtern.</p>
+  {%- if v.fields.is_empty() %}
+  <div class="empty" role="status">Noch keine eigenen Felder.</div>
+  {%- else %}
+  <table class="table">
+    <thead><tr><th>Name</th><th>Art</th><th>Ausgefüllt</th><th><span class="sr-only">Aktion</span></th></tr></thead>
+    <tbody>
+    {%- for (f, uses) in v.fields %}
+      <tr>
+        <td>{{ f.name }}</td>
+        <td>{{ f.kind.label() }}</td>
+        <td>{{ uses }}</td>
+        <td>
+          <details class="menu">
+            <summary class="btn-quiet">Bearbeiten<span class="sr-only"> von {{ f.name }}</span></summary>
+            <div class="menu-body">
+              <form method="post" action="/admin/ablage/felder/{{ f.id }}" class="stack">
+                <input type="hidden" name="csrf" value="{{ csrf }}">
+                <label>Name
+                  <input name="name" value="{{ f.name }}" maxlength="64" required>
+                </label>
+                {%- if !f.options.is_empty() %}
+                <label>Möglichkeiten <span class="hint">(je Zeile eine)</span>
+                  <textarea class="prose" name="options" rows="4" required>
+{{ f.options.join("\n") }}</textarea>
+                </label>
+                {%- endif %}
+                <button name="action" value="speichern" class="btn-quiet">Speichern</button>
+              </form>
+              {%- if v.fields.len() > 1 %}
+              <form method="post" action="/admin/ablage/felder/{{ f.id }}" class="button-row">
+                <input type="hidden" name="csrf" value="{{ csrf }}">
+                {%- if !loop.first %}
+                <button name="action" value="hoch" class="btn-quiet">Nach oben</button>
+                {%- endif %}
+                {%- if !loop.last %}
+                <button name="action" value="runter" class="btn-quiet">Nach unten</button>
+                {%- endif %}
+              </form>
+              {%- endif %}
+              <form method="post" action="/admin/ablage/felder/{{ f.id }}" class="stack">
+                <input type="hidden" name="csrf" value="{{ csrf }}">
+                {%- if *uses > 0 %}
+                <label class="check"><input type="checkbox" name="confirm" value="ja" required> Ja, auch die Werte aus {% if *uses == 1 %}einem Eintrag{% else %}{{ uses }} Einträgen{% endif %} löschen</label>
+                {%- endif %}
+                <button name="action" value="loeschen" class="btn-danger">Löschen</button>
+              </form>
+            </div>
+          </details>
+        </td>
+      </tr>
+    {%- endfor %}
+    </tbody>
+  </table>
+  {%- endif %}
+  <h3>Neues Feld</h3>
+  <form method="post" action="/admin/ablage/arten/{{ v.id }}/felder" class="stack narrow-form" data-new-field>
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <label>Name
+      <input name="name" value="{{ v.draft_name }}" maxlength="64" required autocomplete="off">
+    </label>
+    <label>Art
+      <select name="kind">
+        {%- for k in crate::fields::Kind::ALL %}
+        <option value="{{ k.as_str() }}"{% if v.is_kind(k) %} selected{% endif %}>{{ k.label() }}</option>
+        {%- endfor %}
+      </select>
+      <span class="hint">Die Art lässt sich später nicht mehr ändern.</span>
+    </label>
+    <label data-options>Möglichkeiten <span class="hint">(nur bei „Auswahl“, je Zeile eine)</span>
+      <textarea class="prose" name="options" rows="4">
+{{ v.draft_options }}</textarea>
+    </label>
+    <button type="submit" class="btn">Anlegen</button>
+  </form>
+</section>
+{% endblock %}

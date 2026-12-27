@@ -13,7 +13,7 @@
     <input type="search" id="q" name="q" value="{{ search.q }}" maxlength="200" autocomplete="off" placeholder="z. B. Strom Rechnung 2025"{% if results.is_none() %} autofocus{% endif %}>
     <button type="submit" class="btn">Suchen</button>
     <details class="info"><summary aria-label="So funktioniert die Suche">?</summary>
-      <span>Gesucht wird in Titel, Dateiname, Tags, Dokumentart, Ordner, Datum, Absender und Beschreibung, dazu im Text von Notizen, Karten und von Dateien mit Inhaltssuche. Alle Wörter müssen vorkommen. In den Angaben zählen auch Wortteile („rechnung“ findet „Stromrechnung“), in Texten der Wortanfang; Wörter mit ein oder zwei Buchstaben nur als ganzes Wort. Mit "Anführungszeichen" suchst du nach genauem Wortlaut.</span>
+      <span>Gesucht wird in Titel, Dateiname, Tags, Dokumentart, Ordner, Datum, Absender, Beschreibung und eigenen Feldern, dazu im Text von Notizen, Karten und von Dateien mit Inhaltssuche. Alle Wörter müssen vorkommen. In den Angaben zählen auch Wortteile („rechnung“ findet „Stromrechnung“), in Texten der Wortanfang; Wörter mit ein oder zwei Buchstaben nur als ganzes Wort. Mit "Anführungszeichen" suchst du nach genauem Wortlaut.</span>
     </details>
     {#- Gesetzte Filter stehen unter dem Formular; zugeklappt bleiben die Treffer oben. -#}
     <details class="more filters"{% if error.is_some() %} open{% endif %}><summary>Filter{% if !active.is_empty() %} <span class="badge">{{ active.len() }} gesetzt</span>{% endif %}</summary>
@@ -38,6 +38,34 @@
           <input type="date" name="bis" value="{{ search.filter.to.as_deref().unwrap_or_default() }}">
         </label>
       </div>
+      {%- if !own.types.is_empty() || own.chosen.is_some() %}
+      <div class="field-row" data-own-field>
+        <label>Eigenes Feld
+          <select name="feld">
+            <option value="">keins</option>
+            {%- for t in own.types %}
+            <optgroup label="{{ t.name }}">
+              {%- for f in t.fields %}
+              <option value="{{ f.id }}" data-kind="{{ f.kind.as_str() }}"{% if own.is_chosen(f.id) %} selected{% endif %}>{{ f.name }}</option>
+              {%- endfor %}
+            </optgroup>
+            {%- endfor %}
+            {%- if let Some(id) = own.gone %}
+            <option value="{{ id }}" selected>nicht verfügbar</option>
+            {%- endif %}
+          </select>
+        </label>
+        <label>Wert enthält
+          <input name="feld_text" value="{{ own.text }}" maxlength="200" autocomplete="off">
+        </label>
+        <label>Wert ab
+          <input name="feld_ab" value="{{ own.from }}" maxlength="24" autocomplete="off" placeholder="z. B. 100">
+        </label>
+        <label>Wert bis
+          <input name="feld_bis" value="{{ own.to }}" maxlength="24" autocomplete="off" placeholder="z. B. 500">
+        </label>
+      </div>
+      {%- endif %}
       <p class="hint">Als Datum zählt das des Dokuments, sonst der Tag der Ablage.</p>
     </details>
   </form>

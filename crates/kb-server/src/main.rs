@@ -32,6 +32,8 @@ mod eintrag;
 mod embedder;
 mod entries;
 mod extract;
+mod felder;
+mod fields;
 mod fold;
 mod folders;
 #[cfg(test)]

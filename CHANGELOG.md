@@ -2,6 +2,11 @@
 
 Eine Überschrift je Version. Der Abschnitt wird beim Release zur Beschreibung auf GitHub.
 
+## Noch nicht veröffentlicht
+
+- **Eigene Felder je Dokumentart:** Eine Dokumentart kann jetzt eine Eingabemaske haben, zum Beispiel Betrag, Firma und Rechnungsnummer bei Rechnungen. Admins legen die Felder unter „Verwaltung › Ablage“ fest: Text, Betrag, Zahl, Datum oder Auswahl aus einer Liste. Beim Hochladen und am Eintrag erscheinen sie, sobald die Dokumentart gewählt ist. Ausfüllen ist nie Pflicht. **Nach dem Update** haben „Rechnung“ und „Vertrag“ schon einige Felder, die sich ändern und löschen lassen.
+- **Nach Feldern suchen und filtern:** Die normale Suche findet die Werte. Der neue Filter „Eigenes Feld“ grenzt ein, etwa auf Rechnungen ab 100 €, und lässt sich als Ansicht speichern.
+
 ## 0.3.0-beta
 
 Gemeinsame Ablage für alle, Links zwischen Notizen und Bücher. Vor dem Update ein Backup erstellen und herunterladen.

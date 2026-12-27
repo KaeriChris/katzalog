@@ -56,7 +56,7 @@ fn rows(found: Vec<Match>, search: &str) -> Vec<Row> {
                 found: m
                     .excerpt
                     .into_iter()
-                    .map(|t| ("Passende Stelle", plain(t)))
+                    .map(|t| ("Passende Stelle".to_owned(), plain(t)))
                     .collect(),
                 content_only: false,
             };

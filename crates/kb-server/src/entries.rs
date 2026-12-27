@@ -18,6 +18,7 @@ use tokio::io::AsyncRead;
 use crate::{
     blobs::{BlobError, Guard, Stored},
     db::{Db, DbError},
+    fields,
     folders::{self, Refusal},
     quota::{self, At, Full, Quota, Usage},
     sorting,
@@ -270,6 +271,8 @@ pub struct Details {
     pub content_search: bool,
     /// Nur beim Ablegen: Tags (geprüft mit [`crate::tags::normalize`]).
     pub tags: Vec<String>,
+    /// Eigene Felder (geprüft mit [`fields::check`]).
+    pub fields: fields::Checked,
 }
 
 /// Längster Absender.
@@ -511,6 +514,7 @@ pub fn insert_file(
     )?;
     let id = tx.last_insert_rowid();
     crate::tags::add_all(&tx, id, &details.tags)?;
+    fields::store(&tx, id, &details.fields)?;
     tx.commit()?;
     Ok(Ok(Added {
         id,
@@ -875,6 +879,7 @@ pub fn classify(
             d.note
         ],
     )?;
+    fields::store(&tx, id, &d.fields)?;
     // Bei „Ohne Auslesen“ löscht ein Trigger den gelesenen Text, wenn ihn sonst
     // niemand braucht (Migration 0013).
     tx.commit()?;
@@ -2065,7 +2070,7 @@ mod tests {
             };
             let quota = Quota::default();
             type Make<'a> = &'a dyn Fn(&mut Connection);
-            let tables: [(&str, Make<'_>); 13] = [
+            let tables: [(&str, Make<'_>); 14] = [
                 ("users", &|c| {
                     users::create(c, "zoe", "Zoe", "$argon2id$dummy-hash-xx", false).unwrap();
                 }),
@@ -2087,6 +2092,12 @@ mod tests {
                 }),
                 ("doc_types", &|c| {
                     folders::add_doc_type(c, "Quittung").unwrap().unwrap();
+                }),
+                ("type_fields", &|c| {
+                    let doc_type = folders::doc_types(c).unwrap()[0].id;
+                    fields::add(c, doc_type, "Zähler", fields::Kind::Number, "")
+                        .unwrap()
+                        .unwrap();
                 }),
                 ("folders", &|c| {
                     folders::create_free(c, anna, space, leaf, "Haus")

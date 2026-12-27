@@ -375,6 +375,63 @@
     sync();
   }
 
+  // Eigene Felder: nur die der gewählten Dokumentart zeigen und mitschicken.
+  // Was schon ausgefüllt ist, bleibt auch bei einer anderen sichtbar.
+  function masks(form) {
+    var type = form.querySelector("select[name=doc_type]");
+    var sets = form.querySelectorAll("fieldset[data-mask]");
+    function sync() {
+      sets.forEach(function (s) {
+        var on = s.getAttribute("data-mask") === type.value || s.hasAttribute("data-filled");
+        s.hidden = !on;
+        s.disabled = !on;
+      });
+    }
+    type.addEventListener("change", sync);
+    window.addEventListener("pageshow", sync);
+    sync();
+  }
+
+  // Suchfilter nach einem eigenen Feld: nur zeigen, was zu seiner Art passt.
+  function ownField(row) {
+    var select = row.querySelector("select");
+    var inputs = { text: "feld_text", from: "feld_ab", to: "feld_bis" };
+    Object.keys(inputs).forEach(function (k) { inputs[k] = row.querySelector("[name=" + inputs[k] + "]"); });
+    function show(input, on) {
+      input.disabled = !on;
+      input.closest("label").hidden = !on;
+    }
+    function sync() {
+      var option = select.selectedOptions[0];
+      var kind = option ? option.getAttribute("data-kind") : null;
+      var range = kind === "amount" || kind === "number" || kind === "date";
+      // Unbekannt (Feld gelöscht): alles zeigen, nichts verwerfen.
+      var unknown = !kind && select.value !== "";
+      show(inputs.text, unknown || (!!kind && !range));
+      [inputs.from, inputs.to].forEach(function (i) {
+        show(i, unknown || range);
+        i.type = kind === "date" ? "date" : "text";
+      });
+    }
+    select.addEventListener("change", sync);
+    window.addEventListener("pageshow", sync);
+    sync();
+  }
+
+  // Neues Feld in der Verwaltung: Möglichkeiten nur bei „Auswahl“.
+  function newField(form) {
+    var kind = form.querySelector("select[name=kind]");
+    var options = form.querySelector("[data-options]");
+    function sync() {
+      var on = kind.value === "choice";
+      options.hidden = !on;
+      options.querySelector("textarea").required = on;
+    }
+    kind.addEventListener("change", sync);
+    window.addEventListener("pageshow", sync);
+    sync();
+  }
+
   // Aufgeklappte Menüs schließen: Klick daneben oder Escape (Fokus zurück auf den Knopf).
   function menus() {
     var OPEN = "details.menu[open], details.account[open]";
@@ -394,6 +451,9 @@
     menus();
     var zones = document.querySelectorAll("form[data-dropzone]");
     for (var z = 0; z < zones.length; z++) dropzone(zones[z]);
+    document.querySelectorAll("form[data-masks]").forEach(masks);
+    document.querySelectorAll("[data-own-field]").forEach(ownField);
+    document.querySelectorAll("form[data-new-field]").forEach(newField);
     var pickers = document.querySelectorAll("form[data-picker]");
     for (var k = 0; k < pickers.length; k++) picker(pickers[k]);
     var croppers = document.querySelectorAll("form [data-cropper]");

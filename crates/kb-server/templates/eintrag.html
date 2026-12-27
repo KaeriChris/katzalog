@@ -167,12 +167,21 @@
   <p class="hint">Regeln setzen hier nur noch Tags, denn Dokumentart oder Ordner stehen schon fest (auch durch „Passt so“).</p>
   {%- endif %}
   {%- endif %}
+  {%- if !can_write && !place.values.is_empty() %}
+  <table class="table props">
+    <tbody>
+      {%- for v in place.values %}
+      <tr><th>{{ v.name }}</th><td>{{ v.kind.display(v.value.as_str()) }}</td></tr>
+      {%- endfor %}
+    </tbody>
+  </table>
+  {%- endif %}
   {%- if !can_write %}
   {%- if !place.sender.is_empty() %}<p>Absender: {{ place.sender }}</p>{% endif %}
   {%- if !place.note.is_empty() %}<p class="note">{{ place.note }}</p>{% endif %}
   {%- endif %}
   {%- if can_write %}
-  <form method="post" action="/eintrag/{{ e.id }}/einordnen" class="stack narrow-form">
+  <form method="post" action="/eintrag/{{ e.id }}/einordnen" class="stack narrow-form" data-masks>
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <label>Dokumentart
       <select name="doc_type">
@@ -182,6 +191,8 @@
         {%- endfor %}
       </select>
     </label>
+    {%- let masks = &place.masks %}
+    {% include "masken.html" %}
     <label>Datum des Dokuments
       <input type="date" name="doc_date" value="{{ place.doc_date }}" min="0001-01-01" max="9999-12-31">
     </label>
@@ -192,7 +203,7 @@
     <label>Beschreibung <span class="hint">(optional)</span>
       <textarea class="prose" name="note" rows="3" maxlength="2000">{{ place.note }}</textarea>
     </label>
-    <label class="check"><input type="checkbox" name="secret" value="ja"{% if place.secret %} checked{% endif %}> <span>Ohne Auslesen<br><span class="hint">Inhalt wird nicht automatisch ausgelesen und keine automatische Indexierung und Tags.</span></span></label>
+    <label class="check"><input type="checkbox" name="secret" value="ja"{% if place.secret_input %} checked{% endif %}> <span>Ohne Auslesen<br><span class="hint">Inhalt wird nicht automatisch ausgelesen und keine automatische Indexierung und Tags.</span></span></label>
     <button type="submit" class="btn">Speichern</button>
   </form>
   {%- if place.folders.len() > 1 %}

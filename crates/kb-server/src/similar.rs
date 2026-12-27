@@ -24,6 +24,7 @@ use rusqlite::{Connection, OptionalExtension, params, params_from_iter, types::V
 use crate::{
     db::{self, Db, DbError},
     embedder::{EmbedError, Embedder, Role, Vector, WIDTH},
+    fields,
     search::{self, Filter, Hit},
     spaces, tags,
     text::shorten,
@@ -161,6 +162,12 @@ impl Entry {
         let mut lines = vec![tags::of_entry(c, id)?.join(", ")];
         // Der Titel einer Datei ist oft ihr Name.
         lines.extend(details.into_iter().flatten().filter(|d| *d != title));
+        // Zahlen und Daten sagen nichts darüber, wovon ein Eintrag handelt.
+        let own = fields::of_entry(c, id)?.into_iter();
+        lines.extend(
+            own.filter(|v| matches!(v.kind, fields::Kind::Text | fields::Kind::Choice))
+                .map(|v| v.value),
+        );
         lines.retain(|l| !l.trim().is_empty());
         Ok(Some(Self {
             title,

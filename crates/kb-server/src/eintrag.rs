@@ -10,7 +10,7 @@
 //! Beide Antworten tragen eine eigene CSP mit `sandbox`, falls der Browser
 //! sie doch einmal als Dokument öffnet.
 
-use std::sync::Arc;
+use std::{collections::HashMap, sync::Arc};
 
 use askama::Template;
 use axum::{
@@ -31,6 +31,7 @@ use crate::{
     download,
     entries::{self, Entry, Kind, PREVIEW_TYPES},
     extract::{Kind as TextKind, Preview},
+    fields,
     folders::{self, Refusal},
     links::{self, UsedBy},
     pages::{self, Layout, Section},
@@ -263,9 +264,27 @@ pub struct Place {
     sender: String,
     /// Beschreibung.
     note: String,
+    /// Haken „Ohne Auslesen“ im Formular.
+    secret_input: bool,
+    /// Eigene Felder: Werte zum Lesen.
+    values: Vec<fields::Value>,
+    /// Eigene Felder als Formular.
+    masks: Vec<fields::Mask>,
 }
 
 impl Place {
+    fn refill(&mut self, d: Draft) {
+        self.doc_type = d.doc_type;
+        self.doc_date = d.doc_date;
+        self.sender = d.sender;
+        self.note = d.note;
+        self.secret_input = d.secret;
+        for m in &mut self.masks {
+            m.current = d.doc_type == Some(m.doc_type);
+        }
+        fields::refill(&mut self.masks, &d.own);
+    }
+
     fn is_type(&self, id: &i64) -> bool {
         self.doc_type == Some(*id)
     }
@@ -338,7 +357,10 @@ fn load_place(c: &rusqlite::Connection, e: &Entry) -> Result<Place, DbError> {
         .map(|(id, label)| (id.map(|i| i.to_string()).unwrap_or_default(), label))
         .chain(missing)
         .collect();
+    let values = fields::of_entry(c, e.id)?;
     Ok(Place {
+        masks: fields::masks(fields::by_type(c)?, e.doc_type_id, &values),
+        values,
         types: folders::doc_types(c)?,
         doc_type: e.doc_type_id,
         doc_date: e.doc_date.clone().unwrap_or_default(),
@@ -347,6 +369,7 @@ fn load_place(c: &rusqlite::Connection, e: &Entry) -> Result<Place, DbError> {
         folders: choices,
         folder_value: e.folder_id.map(|i| i.to_string()).unwrap_or_default(),
         secret: e.secret,
+        secret_input: e.secret,
         paused: c.query_row(
             "SELECT auto_paused FROM entries WHERE id = ?1",
             [e.id],
@@ -436,14 +459,31 @@ async fn show(
     error: Option<&'static str>,
     status: StatusCode,
 ) -> Response {
+    show_with(state, current, id, notice, error, status, None).await
+}
+
+/// Wie [`show`]; mit `draft` stehen im Formular „Einordnen“ die abgewiesenen
+/// Eingaben statt der gespeicherten Angaben.
+async fn show_with(
+    state: &AppState,
+    current: &Current,
+    id: i64,
+    notice: Option<&'static str>,
+    error: Option<&'static str>,
+    status: StatusCode,
+    draft: Option<Draft>,
+) -> Response {
     let Some(db) = state.store.db() else {
         return StatusCode::SERVICE_UNAVAILABLE.into_response();
     };
-    let l = match load(&db, current.user.id, id).await {
+    let mut l = match load(&db, current.user.id, id).await {
         Ok(Ok(l)) => l,
         Ok(Err(d)) => return denied(state, current, d),
         Err(e) => return db_error(&e),
     };
+    if let Some(d) = draft {
+        l.place.refill(d);
+    }
     // Fehlt der Text noch (z. B. nach einem Neustart), im Hintergrund nachholen.
     if l.text == texts::State::Pending {
         texts::fill_later(db.clone(), state.extractor.clone());
@@ -658,6 +698,20 @@ pub struct ClassifyForm {
     /// „ja“ = „Ohne Auslesen“.
     #[serde(default)]
     secret: String,
+    /// Übrige Felder, darunter die eigenen der Dokumentart.
+    #[serde(flatten)]
+    rest: HashMap<String, String>,
+}
+
+/// Eingaben aus [`ClassifyForm`], wie getippt.
+#[derive(Debug, Clone)]
+struct Draft {
+    doc_type: Option<i64>,
+    doc_date: String,
+    sender: String,
+    note: String,
+    secret: bool,
+    own: Vec<(i64, String)>,
 }
 
 /// Formular „In Ordner legen“.
@@ -722,8 +776,26 @@ pub async fn classify(
     if !current.csrf_ok(&form.csrf) {
         return pages::csrf_failed(&state);
     }
+    let own: Vec<_> = form
+        .rest
+        .into_iter()
+        .filter_map(|(name, value)| Some((fields::input_id(&name)?, value)))
+        .collect();
+    let draft = Draft {
+        doc_type: optional_id(&form.doc_type).ok().flatten(),
+        doc_date: form.doc_date.clone(),
+        sender: form.sender.clone(),
+        note: form.note.clone(),
+        secret: form.secret == "ja",
+        own: own.clone(),
+    };
+    let again = async |r: Refusal| {
+        let status = StatusCode::UNPROCESSABLE_ENTITY;
+        let error = Some(r.message());
+        show_with(&state, &current, id, None, error, status, Some(draft)).await
+    };
     let Ok(doc_type) = optional_id(&form.doc_type) else {
-        return refused(&state, &current, id, Refusal::UnknownType).await;
+        return again(Refusal::UnknownType).await;
     };
     let details = match (
         folders::parse_date(&form.doc_date),
@@ -740,9 +812,10 @@ pub async fn classify(
             note,
             content_search: false,
             tags: Vec::new(),
+            fields: Vec::new(),
         },
         (Err(r), _, _) | (_, Err(r), _) | (_, _, Err(r)) => {
-            return refused(&state, &current, id, r).await;
+            return again(r).await;
         }
     };
     let Some(db) = state.store.db() else {
@@ -750,8 +823,22 @@ pub async fn classify(
     };
     let uid = current.user.id;
     let res = db
-        .call(move |c| entries::classify(c, uid, id, &details))
+        .call(move |c| {
+            // Erst die Rechte: Die Meldung zu einem Feld bekäme sonst auch, wer den
+            // Eintrag gar nicht ändern darf.
+            if let Err(d) = entries::get(c, uid, id, Role::Write)? {
+                return Ok(Err(d));
+            }
+            let fields = match fields::check(c, Some(id), &own)? {
+                Ok(f) => f,
+                Err(r) => return Ok(Ok(Err(r))),
+            };
+            entries::classify(c, uid, id, &entries::Details { fields, ..details })
+        })
         .await;
+    if let Ok(Ok(Err(r))) = res {
+        return again(r).await;
+    }
     after_place(&state, &current, id, res, "eingeordnet").await
 }
 
