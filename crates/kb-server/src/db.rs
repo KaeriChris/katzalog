@@ -114,6 +114,7 @@ const MIGRATIONS: &[(&str, &str)] = &[
         "common_space",
         include_str!("../migrations/0033_common_space.sql"),
     ),
+    ("books", include_str!("../migrations/0034_books.sql")),
 ];
 
 /// Anzahl aufbewahrter Backups vor Migrationen.

@@ -4,7 +4,7 @@
 {%- if let Some(url) = layout.back %}
 <p class="crumbs"><a href="{{ url }}">← Zurück zur Suche</a></p>
 {%- endif %}
-<p class="crumbs"><a href="/arbeitsbereich">Arbeitsbereich</a></p>
+<p class="crumbs"><a href="/arbeitsbereich">Arbeitsbereich</a>{% if let Some(b) = in_book %} › <a href="/buch/{{ b.id }}">{{ b.title }}</a> · Kapitel {{ b.at + 1 }} von {{ b.chapters.len() }}{% endif %}</p>
 <h1 class="entry-title">{{ title }}</h1>
 <p class="lead"><a href="/bereiche/{{ space_id }}">{{ space_name }}</a> · angelegt {{ created }}{% if let Some(u) = updated %} · geändert {{ u }}{% endif %} · <a href="/notiz/{{ id }}/verlauf">Verlauf (Version {{ version }})</a>{% if layout.similar %} · <a href="/notiz/{{ id }}/aehnlich">Ähnliche Einträge</a>{% endif %}</p>
 {%- if let Some(n) = notice %}
@@ -19,6 +19,23 @@
   {#- Nur Bausteine aus der Erlaubnisliste (markdown.rs); htmx bleibt hier aus. -#}
   <div class="note-body" hx-disable>{{ html|safe }}</div>
 </section>
+{%- if let Some(b) = in_book %}
+<nav class="card" aria-label="Kapitel in „{{ b.title }}“">
+  {%- if b.chapters.len() > 1 %}
+  <div class="chapter-links">
+    <div>{% if let Some(k) = b.previous() %}<span class="hint">Voriges Kapitel</span><a href="/notiz/{{ k.id }}" rel="prev">← {{ k.title }}</a>{% endif %}</div>
+    <div>{% if let Some(k) = b.next() %}<span class="hint">Nächstes Kapitel</span><a href="/notiz/{{ k.id }}" rel="next">{{ k.title }} →</a>{% endif %}</div>
+  </div>
+  {%- endif %}
+  <details class="more"><summary>Alle Kapitel in „{{ b.title }}“</summary>
+    <ol class="chapter-list">
+      {%- for k in b.chapters %}
+      <li>{% if k.id == id %}<span aria-current="page">{{ k.title }}</span>{% else %}<a href="/notiz/{{ k.id }}">{{ k.title }}</a>{% endif %}</li>
+      {%- endfor %}
+    </ol>
+  </details>
+</nav>
+{%- endif %}
 {% include "tags_card.html" %}
 {% include "used_by.html" %}
 {%- if can_write %}
@@ -26,6 +43,21 @@
   <h2>Bearbeiten</h2>
   <div class="stack">
     <p><a class="btn" href="/notiz/{{ id }}/bearbeiten">Notiz bearbeiten</a></p>
+    {%- if !books.is_empty() %}
+    <form method="post" action="/notiz/{{ id }}/buch" class="inline-form">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <label>Kapitel in
+        <select name="buch">
+          <option value="">keinem Buch</option>
+          {%- for b in books %}
+          <option value="{{ b.id }}"{% if self.is_in(b) %} selected{% endif %}>{{ b.title }}</option>
+          {%- endfor %}
+        </select>
+      </label>
+      <button type="submit" class="btn-quiet">Speichern</button>
+      <span class="hint">In einem anderen Buch kommt sie ans Ende.</span>
+    </form>
+    {%- endif %}
     <form method="post" action="/notiz/{{ id }}/loeschen" class="stack narrow-form">
       <input type="hidden" name="csrf" value="{{ csrf }}">
       <label class="check"><input type="checkbox" name="confirm" value="ja" required> Ja, diese Notiz löschen</label>

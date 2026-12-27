@@ -304,6 +304,8 @@ pub enum At {
     Entry(i64),
     /// Liste auf einem Board.
     List(i64),
+    /// Buch.
+    Book(i64),
 }
 
 impl At {
@@ -316,6 +318,7 @@ impl At {
                  WHERE l.id = ?1",
                 id,
             ),
+            Self::Book(id) => ("SELECT space_id FROM books WHERE id = ?1", id),
         };
         Ok(c.query_row(sql, [id], |r| r.get(0)).optional()?)
     }

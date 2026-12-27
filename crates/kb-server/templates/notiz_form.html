@@ -25,9 +25,16 @@
   <input type="hidden" name="csrf" value="{{ csrf }}">
   {%- if id.is_some() %}
   <input type="hidden" name="stand" value="{{ stand }}">
+  {%- else if let Some((b, name)) = book %}
+  <input type="hidden" name="buch" value="{{ b }}">
+  <input type="hidden" name="space" value="{{ space }}">
+  <p class="hint">Wird das letzte Kapitel in <a href="/buch/{{ b }}">{{ name }}</a>.</p>
   {%- else %}
   <label>Bereich
     <select name="space" required>
+      {%- if !self.space_offered() %}
+      <option value="0" selected>Bitte wählen</option>
+      {%- endif %}
       {%- for t in targets %}
       <option value="{{ t.id }}"{% if t.id == space %} selected{% endif %}>{{ t.name }}</option>
       {%- endfor %}

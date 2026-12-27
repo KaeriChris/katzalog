@@ -1,0 +1,81 @@
+{% extends "base.html" %}
+{% block title %}{{ title }}{% endblock %}
+{% block content %}
+<p class="crumbs"><a href="/arbeitsbereich">Arbeitsbereich</a> › <a href="/bereiche/{{ space_id }}">{{ space_name }}</a></p>
+<h1 class="entry-title">{{ title }}</h1>
+{%- let l = live %}
+{% include "live.html" %}
+{%- if can_write %}
+<p class="alert" role="alert" data-book-alert hidden></p>
+{%- endif %}
+<section class="card">
+  <h2>Kapitel</h2>
+  {%- if chapters.is_empty() %}
+  <div class="empty" role="status">Noch keine Kapitel.</div>
+  {%- else %}
+  <ol class="chapters"{% if can_write %} data-book="{{ id }}" data-csrf="{{ csrf }}"{% endif %}>
+    {%- for k in chapters %}
+    <li id="kapitel-{{ k.chapter.id }}" data-chapter="{{ k.chapter.id }}">
+      {%- if can_write %}<span class="chapter-grip" aria-hidden="true" data-grip hidden>⠿</span>{% endif %}
+      <span class="chapter-number">{{ k.number }}</span>
+      <a href="/notiz/{{ k.chapter.id }}">{{ k.chapter.title }}</a>
+      {%- if can_write %}
+      <details class="menu">
+        <summary class="btn-quiet" aria-label="Kapitel „{{ k.chapter.title }}“ verschieben oder herausnehmen">Ändern</summary>
+        <div class="menu-body">
+          {%- if k.up.is_some() || k.down.is_some() %}
+          <form method="post" action="/buch/{{ id }}/kapitel/{{ k.chapter.id }}" class="button-row">
+            <input type="hidden" name="csrf" value="{{ csrf }}">
+            {%- if let Some(b) = k.up %}
+            <button name="before" value="{{ b }}" class="btn-quiet">↑ Nach oben</button>
+            {%- endif %}
+            {%- if let Some(b) = k.down %}
+            <button name="before" value="{% if let Some(b) = b %}{{ b }}{% endif %}" class="btn-quiet">↓ Nach unten</button>
+            {%- endif %}
+          </form>
+          <form method="post" action="/buch/{{ id }}/kapitel/{{ k.chapter.id }}" class="inline-form">
+            <input type="hidden" name="csrf" value="{{ csrf }}">
+            <label>An Stelle <input type="number" name="stelle" value="{{ k.number }}" min="1" max="{{ chapters.len() }}" required autocomplete="off"></label>
+            <button type="submit" class="btn-quiet">Verschieben</button>
+          </form>
+          {%- endif %}
+          <form method="post" action="/notiz/{{ k.chapter.id }}/buch">
+            <input type="hidden" name="csrf" value="{{ csrf }}">
+            <input type="hidden" name="von" value="{{ id }}">
+            <button name="buch" value="" class="btn-quiet">Aus dem Buch nehmen</button>
+            <p class="hint">Die Notiz bleibt.</p>
+          </form>
+        </div>
+      </details>
+      {%- endif %}
+    </li>
+    {%- endfor %}
+  </ol>
+  {%- endif %}
+  {%- if can_write %}
+  <p class="button-row"><a class="btn" href="/notiz/neu?buch={{ id }}">Neues Kapitel</a> <a class="btn-quiet" href="/buch/{{ id }}/notizen">Vorhandene Notizen hinzufügen</a></p>
+  {%- if chapters.len() > 1 %}
+  <p class="hint">Kapitel lassen sich am Griff ziehen. Ohne Maus: „Ändern“. In ein anderes Buch zieht ein Kapitel auf seiner eigenen Seite um.</p>
+  {%- endif %}
+  {%- endif %}
+</section>
+{%- if can_write %}
+<details class="more"><summary>Buch bearbeiten</summary>
+  <div class="card stack">
+    <form method="post" action="/buch/{{ id }}/name" class="inline-form">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <label>Name <input name="title" value="{{ title }}" maxlength="100" required autocomplete="off"></label>
+      <button type="submit" class="btn-quiet">Umbenennen</button>
+    </form>
+    <form method="post" action="/buch/{{ id }}/loeschen" class="stack danger-zone">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <label class="check"><input type="checkbox" name="confirm" value="ja" required> Ja, dieses Buch löschen</label>
+      <span class="hint">Die Notizen bleiben, nur ihre Reihenfolge geht verloren.</span>
+      <button type="submit" class="btn-danger">Buch löschen</button>
+    </form>
+  </div>
+</details>
+<script src="{{ layout.static_base }}/sortable.min.js" defer></script>
+<script src="{{ layout.static_base }}/book.js" defer></script>
+{%- endif %}
+{% endblock %}

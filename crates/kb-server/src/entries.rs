@@ -2023,7 +2023,7 @@ mod tests {
     /// Alte Formulare kennen nur die Nummer. Sie darf nie etwas Neues treffen.
     #[tokio::test]
     async fn numbers_are_never_reused() {
-        use crate::{boards, cards, comments, folders, notes, rules, views};
+        use crate::{boards, books, cards, comments, folders, notes, rules, views};
         let (_d, db) = setup();
         let w = world(&db).await;
         let first = store_file(&db, w.anna, file(w.shared, "a"), &b"eins"[..], 100)
@@ -2065,7 +2065,7 @@ mod tests {
             };
             let quota = Quota::default();
             type Make<'a> = &'a dyn Fn(&mut Connection);
-            let tables: [(&str, Make<'_>); 12] = [
+            let tables: [(&str, Make<'_>); 13] = [
                 ("users", &|c| {
                     users::create(c, "zoe", "Zoe", "$argon2id$dummy-hash-xx", false).unwrap();
                 }),
@@ -2107,6 +2107,9 @@ mod tests {
                     boards::create(c, anna, space, "Zwei", &["x"])
                         .unwrap()
                         .unwrap();
+                }),
+                ("books", &|c| {
+                    books::create(c, anna, space, "Buch").unwrap().unwrap();
                 }),
                 ("board_lists", &|c| {
                     boards::add_list(c, anna, board, "Neu").unwrap().unwrap();

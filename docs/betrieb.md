@@ -19,7 +19,7 @@ Was drin ist:
 - Die **Gemeinsame Ablage** (Anna verwaltet, Ben darf schreiben), noch leer.
 - Bereiche **Familie** (Ben darf nur lesen) und **Garten** (Ben darf mitschreiben), dazu je ein privater Bereich.
 - Familie: Stromrechnung (PDF) im freien Ordner *Rechnung › 2025 › Strom*, Mietvertrag mit Beschreibung, ein Kontoauszug mit Haken **Ohne Auslesen** (kein Textauszug).
-- Garten: Pflanzplan (JSON-Ansicht), ein Bild und das Board *Gartenjahr*. Anna privat: eine Einkaufsliste unter „Später sortieren“. Ben privat: ein Bild.
+- Garten: Pflanzplan (JSON-Ansicht), ein Bild, das Board *Gartenjahr* und das Buch *Gartenhandbuch*. Anna privat: eine Einkaufsliste unter „Später sortieren“. Ben privat: ein Bild.
 
 Zum Ausprobieren: hochladen mit „Speichern unter“, als Ben in *Familie* nichts ändern können, PDF- und JSON-Ansicht, Ordner anlegen, unter *Verwaltung › Ablage* die Grundstruktur ändern.
 
@@ -88,7 +88,7 @@ Unter **Verwaltung** (nur für Admins, auch serverseitig geprüft):
 
 ## Bereiche und Rollen
 
-- **Gemeinsame Ablage:** Ein geteilter Bereich für alle, den es immer gibt. Er steht überall an erster Stelle und ist beim Hochladen, für Notizen und für Boards voreingestellt. Jedes neue Konto kommt von selbst dazu und darf **Schreiben**, Admins **Verwalten**; wer später Admin wird, verwaltet auch hier, und wer es nicht mehr ist, schreibt wieder nur (außer es bliebe sonst niemand mit „Verwalten“). Wer „Verwalten“ hat, kann Rollen ändern und Konten entfernen (Bereichsseite › Mitglieder). Darf ein Konto dort nur lesen oder ist entfernt, ist stattdessen „Privat“ voreingestellt. Der Name lässt sich ändern, löschen lässt sich die Ablage nicht.
+- **Gemeinsame Ablage:** Ein geteilter Bereich für alle, den es immer gibt. Er steht überall an erster Stelle und ist beim Hochladen, für Notizen und für Boards voreingestellt, ebenso für Bücher. Jedes neue Konto kommt von selbst dazu und darf **Schreiben**, Admins **Verwalten**; wer später Admin wird, verwaltet auch hier, und wer es nicht mehr ist, schreibt wieder nur (außer es bliebe sonst niemand mit „Verwalten“). Wer „Verwalten“ hat, kann Rollen ändern und Konten entfernen (Bereichsseite › Mitglieder). Darf ein Konto dort nur lesen oder ist entfernt, ist stattdessen „Privat“ voreingestellt. Der Name lässt sich ändern, löschen lässt sich die Ablage nicht.
 - **Update von 0.2.0-beta oder älter:** Die gemeinsame Ablage entsteht leer, mit allen vorhandenen Konten. Vorhandene Dateien, Notizen und Bereiche bleiben, wo sie sind, nichts wird dadurch für andere sichtbar. Einzelne Dateien lassen sich auf ihrer Seite in die gemeinsame Ablage verschieben.
 - **Privater Bereich:** Jedes Konto hat genau einen, angelegt zusammen mit dem Konto. Nur der Besitzer hat Zugriff; Mitglieder lassen sich dort nicht hinzufügen (auch in der DB per Trigger gesperrt). Wird das Konto gelöscht, verschwindet der private Bereich mit.
 - **Geteilte Bereiche:** Jedes Konto kann unter **Bereiche** welche anlegen und hat darin die Rolle **Verwalten**. Rollen: **Lesen** (Inhalte ansehen), **Schreiben** (Inhalte anlegen und ändern), **Verwalten** (zusätzlich Mitglieder, Name, Löschen). Ein Bereich behält immer mindestens eine Person mit „Verwalten“.
@@ -124,7 +124,7 @@ Unter **Ablage** gibt es ein großes Feld: Dateien hineinziehen, anklicken und a
 - **Vorschaubilder:** Für PNG, JPG und WebP erzeugt der isolierte Hilfsprozess im Hintergrund zwei neu kodierte PNGs ohne Metadaten (bis 320 und bis 1600 Pixel). Sie liegen in der verschlüsselten DB und gehören zur Datei, nicht zum Eintrag. Ist eine Datei kein lesbares Bild, wird das vermerkt und nicht erneut versucht. Das Original wird nie im Browser angezeigt.
 - **Herunterladen:** Dateien kommen immer als Download (`application/octet-stream`, `Content-Disposition: attachment` mit sauber kodiertem Namen), nie mit dem gespeicherten Typ. Datei- und Vorschau-Antworten haben eine eigene CSP mit `sandbox`. Eine Datei wird vor dem Senden vollständig geprüft und dann blockweise entschlüsselt, sie liegt nie ganz im Speicher. Gleichzeitig laufen höchstens 32 Downloads, je Konto höchstens 6; weitere warten bis zu 10 Sekunden und bekommen dann eine Meldung. Holt der Browser 60 Sekunden lang nichts ab oder lädt er im Mittel langsamer als 16 KB pro Sekunde, endet der Download.
 - **Löschen:** nur mit Häkchen zur Bestätigung. Die Datei verschwindet aus der Ablage, sobald kein Eintrag sie mehr nutzt; ihre Vorschauen gehen mit. Bricht das ab, holt es der nächste Start nach.
-- **Nummern** in Adressen (`/eintrag/7`, auch Bereiche, Konten, Boards, Regeln) vergibt die App nie ein zweites Mal. Eine Seite, die noch offen ist, während etwas gelöscht wird, trifft mit ihrem Formular also nie etwas Neues.
+- **Nummern** in Adressen (`/eintrag/7`, auch Bereiche, Konten, Boards, Bücher, Regeln) vergibt die App nie ein zweites Mal. Eine Seite, die noch offen ist, während etwas gelöscht wird, trifft mit ihrem Formular also nie etwas Neues.
 - **Unbekannte Dateien:** Liegen beim Start Dateien in der Ablage, die die Datenbank nicht kennt (nach einem Absturz oder wenn eine ältere Datenbank zurückgelegt wurde), meldet das Log ihre Zahl. Gelöscht werden sie erst beim ersten Start, der mindestens 30 Tage nach dem ersten Fund liegt.
 
 ## Ordner und Dokumentarten
@@ -181,13 +181,13 @@ Tags machen Einträge ohne gespeicherten Text auffindbar. Beim Hochladen als Kom
 
 Die **Suche** findet Dateien, Notizen und Karten aus allen Bereichen, die man lesen darf.
 
-- **Wo gesucht wird:** Titel, Dateiname, Tags, Dokumentart, Ordner, Datum (ohne Datum des Dokuments der Tag der Ablage), Absender und Beschreibung; dazu der Text von Notizen, die Beschreibung und die Kommentare von Karten und der Text von Dateien mit Inhaltssuche. Namen von Boards und Listen und Punkte in Checklisten gehören nicht dazu. Alle Wörter müssen vorkommen, jedes darf woanders stehen (`Strom Rechnung 2025`). Text in Anführungszeichen gilt als genauer Wortlaut.
+- **Wo gesucht wird:** Titel, Dateiname, Tags, Dokumentart, Ordner, Datum (ohne Datum des Dokuments der Tag der Ablage), Absender und Beschreibung; dazu der Text von Notizen, die Beschreibung und die Kommentare von Karten und der Text von Dateien mit Inhaltssuche. Namen von Boards, Listen und Büchern und Punkte in Checklisten gehören nicht dazu. Alle Wörter müssen vorkommen, jedes darf woanders stehen (`Strom Rechnung 2025`). Text in Anführungszeichen gilt als genauer Wortlaut.
 - **Wortteile:** In den Angaben zählen auch Wortteile („rechnung“ findet „Stromrechnung“), in Texten der Wortanfang. Ein und zwei Zeichen zählen nur als ganzes Wort, Mehrteiliges wie `7.3.2025` oder `E-Mail` beginnt am Wortanfang. Groß/Klein, Akzente und Schreibweise der Umlaute sind egal (`Müller`, `mueller`; `Straße`, `strasse`). Ein Datum geht als `07.03.2025`, `7.3.2025`, `2025-03-07` oder `März 2025`.
 - **Reihenfolge:** Treffer im Titel zuerst, dann in Tags, dann der Rest, jeweils zuletzt geänderte zuerst. 25 je Seite, bis 40 Seiten; höchstens 8 Wörter und 200 Zeichen. Fundstellen sind hervorgehoben. Auszüge aus Inhalten gibt es je Seite für bis zu 8 MB Text, danach steht dort nur „Im Inhalt gefunden“. Gleichzeitig laufen höchstens 4 Suchen, je Konto 2; weitere warten bis zu 10 Sekunden.
 - **Rechte:** Jede Suche filtert nach den Bereichen des Kontos, auch bei Admins. Ohne Inhaltssuche oder mit „Ohne Auslesen“ findet der Inhalt nie, auch wenn dieselbe Datei an anderer Stelle mit Inhaltssuche liegt; Angaben und Tags zählen weiter. Die Reihenfolge nutzt keine Zahlen aus fremden Bereichen.
 - **Speicher:** Der Index (FTS5) liegt in der verschlüsselten DB und wird per Trigger mitgeführt. Er enthält eine zweite, vereinfachte Fassung des Textes. Wird ein Text gelöscht (Inhaltssuche aus, „Ohne Auslesen“, Eintrag gelöscht), verschwindet er sofort auch aus dem Index.
 - **Nichts bleibt von selbst:** Suchwörter und Filter stehen nie in der Adresse, also auch nicht im Verlauf des Browsers, in Lesezeichen oder im Protokoll der App oder eines vorgeschalteten Proxys. Die Seite der Treffer hat eine zufällige Kennung (`/suche/treffer/…`), die nur in der eigenen Sitzung gilt. Dauerhaft gespeichert wird nur, was jemand bewusst als Ansicht speichert.
-- **Zurück:** Aus einem geöffneten Eintrag führt „Zurück zur Suche“ zu den Treffern, von dort „Zurück zur vorigen Suche“ weiter. Dafür merkt sich der Server die letzten drei Suchen der Sitzung, nur im Arbeitsspeicher und ohne Treffer. Er verwirft sie beim Abmelden, nach 30 Minuten ohne Benutzung, beim Neustart und sobald man eine andere Seite öffnet als Suche, Datei, Notiz oder Karte. Endet die Sitzung auf anderem Weg (Ablauf, von einem anderen Gerät beendet, neues Passwort), sind sie spätestens nach etwa einer Minute weg. Danach zeigt eine alte Adresse „Suche verworfen“. Die Suche beim Verknüpfen einer Karte funktioniert genauso, ohne „Zurück“.
+- **Zurück:** Aus einem geöffneten Eintrag führt „Zurück zur Suche“ zu den Treffern, von dort „Zurück zur vorigen Suche“ weiter. Dafür merkt sich der Server die letzten drei Suchen der Sitzung, nur im Arbeitsspeicher und ohne Treffer. Er verwirft sie beim Abmelden, nach 30 Minuten ohne Benutzung, beim Neustart und sobald man eine andere Seite öffnet als Suche, Datei, Notiz, Buch oder Karte. Endet die Sitzung auf anderem Weg (Ablauf, von einem anderen Gerät beendet, neues Passwort), sind sie spätestens nach etwa einer Minute weg. Danach zeigt eine alte Adresse „Suche verworfen“. Die Suche beim Verknüpfen einer Karte und beim Hinzufügen von Notizen zu einem Buch funktioniert genauso, ohne „Zurück“.
 
 ### Ähnliche Inhalte und Einträge (experimentell)
 
@@ -218,6 +218,19 @@ Im **Arbeitsbereich** stehen die zuletzt geänderten Notizen aus allen Bereichen
 - **Was im Verlauf bleibt:** die neuesten 200 Versionen je Notiz, ältere fallen beim Speichern weg. Wer die Notiz lesen darf, sieht auch den Verlauf. **Etwas Vertrauliches, das aus dem Text gelöscht wurde, steht also weiter in alten Versionen**; dafür gibt es das Löschen einzelner Versionen (nächster Punkt). Die Suche findet nur den aktuellen Text. Notizen von vor dem Update beginnen mit ihrem damaligen Stand als Version 1.
 - **Einzelne Versionen löschen:** auf der Seite einer alten Version, mit Häkchen (Rolle „Schreiben“, wie beim Löschen der ganzen Notiz). Das lässt sich nicht rückgängig machen; im Verlauf fehlt danach die Nummer, im Protokoll steht, wer sie gelöscht hat (ohne Titel und Text). Die aktuelle Version lässt sich so nicht löschen. Jede Version enthält den ganzen Text, Vertrauliches kann also in mehreren stehen. In Backups, die vorher entstanden sind (auch den automatischen unter `/data/db/backups/`), bleibt die Version enthalten.
 - **Schutz gegen eingeschleusten Code:** Markdown wird mit `pulldown-cmark` zerlegt und nur über eine feste Erlaubnisliste zu HTML: Überschriften, Absätze, Listen, Aufgaben (als ☑/☐), Zitate, Code, Tabellen, Hervorhebung, Links. Rohes HTML aus der Notiz erscheint als Text. Links nur mit `http`, `https`, `mailto` oder relativ; Adressen mit Leer- oder Steuerzeichen fallen weg (der Text bleibt). Bilder erscheinen nur in Notizen und nur, wenn die Adresse genau `/eintrag/<Nummer>` lautet; alle anderen werden zu Links, damit nichts von außen nachgeladen wird. Keine `style`-, `class`- oder `id`-Attribute. Die Ausgabe steht in einem Bereich mit `hx-disable`; dazu gilt die strenge CSP. Der Editor (CodeMirror, fest eingebaut und per Prüfsumme gesichert) ändert daran nichts: Auch die Vorschau daneben rendert der Server. Titel verlinkter Notizen setzt er als maskierten Text ein.
+
+## Bücher
+
+Ein Buch stellt Notizen als Kapitel in eine feste Reihenfolge, etwa für ein Handbuch. Bücher stehen im **Arbeitsbereich** zwischen Boards und Notizen und auf der Seite ihres Bereichs.
+
+- **Rechte** kommen wie überall vom Bereich: Wer dort „Lesen“ darf, sieht das Buch, „Schreiben“ erlaubt alles andere, auch das Löschen. Kapitel sind immer Notizen aus demselben Bereich, deshalb sieht jeder Leser alle Kapitel. Das Buch bleibt in seinem Bereich.
+- **Kapitel hinzufügen:** „Neues Kapitel“ legt eine Notiz am Ende des Buchs an. „Vorhandene Notizen hinzufügen“ zeigt Notizen des Bereichs, die noch in keinem Buch stehen, mit Suche und Haken; sie kommen nach Titel geordnet ans Ende.
+- **Ordnen:** am Griff ziehen (Maus und Touch) oder über „Ändern“ nach oben, nach unten oder an eine bestimmte Stelle. Das geht auch ohne JavaScript.
+- **Eine Notiz steht in höchstens einem Buch.** Auf ihrer Seite lässt sie sich unter „Bearbeiten“ in ein anderes Buch desselben Bereichs umziehen oder herausnehmen; die Notiz selbst ändert sich dabei nicht.
+- **Lesen:** Unter dem Text eines Kapitels führen Links zum vorigen und nächsten Kapitel, dazu lässt sich das ganze Inhaltsverzeichnis aufklappen.
+- **Live:** Eine offene Seite eines Buchs meldet, wenn sich Name, Kapitel oder Reihenfolge geändert haben, und bietet das Neuladen an (Einzelheiten unter [Boards](#boards)).
+- **Löschen:** Mit dem Buch geht nur die Reihenfolge verloren, die Notizen bleiben. Eine gelöschte Notiz verschwindet aus ihrem Buch. Im Protokoll steht, wer ein Buch gelöscht hat, ohne Namen des Buchs.
+- **Grenzen:** 200 Bücher je Bereich, 500 Kapitel je Buch. Bücher zählen nicht zum Speicher, ihre Notizen schon.
 
 ## Boards
 
@@ -371,7 +384,7 @@ Der Ablauf prüft alles wie die CI, lädt genau das geprüfte Image hoch, signie
 
 | Tag | Bedeutung |
 | --- | --- |
-| Versionsnummer, z. B. `0.2.0-beta` | genau diese Version; empfohlen |
+| Versionsnummer, z. B. `0.3.0-beta` | genau diese Version; empfohlen |
 | `alpha`, `beta` | neueste Vorabversion dieser Art |
 | `latest` | neueste fertige Version, ab `1.0.0` |
 
@@ -410,7 +423,7 @@ Unter **Verwaltung → Backup** (nur Admins):
 - Es läuft immer nur ein Auftrag. Nach einem neuen, heilen Backup bleiben insgesamt **5**: Zuerst löscht die App unbrauchbare, dann die mit Lücken, dann die ältesten. Hat das neue selbst Lücken (siehe „Prüfen“), löscht sie nichts, denn ältere enthalten vielleicht noch heile Fassungen. Zeitgesteuert gibt es sie noch nicht.
 - **Platz:** Jedes Backup ist etwa so groß wie Datenbank und Dateien zusammen. Reicht der Platz nicht (256 MB müssen für den Betrieb frei bleiben), beginnt es nicht.
 
-**Was drin ist:** Datenbank (Konten, Bereiche, Einträge, Notizen, Boards, Suchindex, Vektoren, Einstellungen, Logo), alle Dateien und im Tresor-Modus die Tresor-Datei (Salz). **Nicht drin:** der Hauptschlüssel, `secrets/`, `.env`, das TLS-Zertifikat und die zusätzlichen Netze und Hostnamen aus `/data/settings/access`. Diese gesondert sichern oder nach dem Einspielen neu eintragen.
+**Was drin ist:** Datenbank (Konten, Bereiche, Einträge, Notizen, Bücher, Boards, Suchindex, Vektoren, Einstellungen, Logo), alle Dateien und im Tresor-Modus die Tresor-Datei (Salz). **Nicht drin:** der Hauptschlüssel, `secrets/`, `.env`, das TLS-Zertifikat und die zusätzlichen Netze und Hostnamen aus `/data/settings/access`. Diese gesondert sichern oder nach dem Einspielen neu eintragen.
 
 **Schutz:** Alles darin ist verschlüsselt wie auf dem Server. Wer die Datei hat, sieht ohne Schlüssel nur Zeitpunkt, Anzahl und Größe der Dateien. Jede Änderung an der Datei fällt auf. Im Tresor-Modus schützt allein die Passphrase: Wer das Backup hat, kann Passphrasen in Ruhe durchprobieren, also eine lange wählen. Endgültig Gelöschtes bleibt in älteren Backups enthalten.
 

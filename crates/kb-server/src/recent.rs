@@ -36,14 +36,23 @@ struct Search {
     before: Option<String>,
 }
 
+/// Wofür jemand Einträge zum Verknüpfen sucht.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LinkFor {
+    /// Karte, die Notizen und Dateien bekommt.
+    Card(i64),
+    /// Buch, das Kapitel bekommt.
+    Book(i64),
+}
+
 struct Kept {
     /// Älteste zuerst.
     searches: Vec<Search>,
     /// Kennung der Suche, die zuletzt gezeigt oder von der aus es zuletzt
     /// weiterging.
     shown: String,
-    /// Suche beim Verknüpfen: Karte und Eingabe.
-    link: Option<(i64, String)>,
+    /// Suche beim Verknüpfen: wofür und Eingabe.
+    link: Option<(LinkFor, String)>,
     used: Instant,
 }
 
@@ -94,10 +103,12 @@ pub fn url(id: &str, page: usize) -> String {
 
 /// Gehört die Adresse zum Weg aus Suche und geöffneten Einträgen?
 pub fn on_the_way(path: &str) -> bool {
-    ["/suche", "/eintrag", "/notiz", "/karte"].iter().any(|p| {
-        path.strip_prefix(p)
-            .is_some_and(|r| r.is_empty() || r.starts_with('/'))
-    })
+    ["/suche", "/eintrag", "/notiz", "/karte", "/buch"]
+        .iter()
+        .any(|p| {
+            path.strip_prefix(p)
+                .is_some_and(|r| r.is_empty() || r.starts_with('/'))
+        })
 }
 
 impl Recent {
@@ -198,16 +209,16 @@ impl Recent {
         Some(url(&s.id, s.page))
     }
 
-    /// Merkt die Eingabe beim Verknüpfen einer Karte.
-    pub fn set_link(&self, session: Session, card: i64, q: String) {
-        self.change(session, |k| k.link = Some((card, q)));
+    /// Merkt die Eingabe beim Verknüpfen.
+    pub fn set_link(&self, session: Session, to: LinkFor, q: String) {
+        self.change(session, |k| k.link = Some((to, q)));
     }
 
-    /// Die gemerkte Eingabe zu dieser Karte.
-    pub fn link(&self, session: Session, card: i64) -> Option<String> {
+    /// Die gemerkte Eingabe dazu.
+    pub fn link(&self, session: Session, to: LinkFor) -> Option<String> {
         let all = self.lock();
-        let (id, q) = all.get(&session)?.link.as_ref()?;
-        (*id == card).then(|| q.clone())
+        let (kept, q) = all.get(&session)?.link.as_ref()?;
+        (*kept == to).then(|| q.clone())
     }
 
     /// Verwirft alles zu einer Sitzung.
@@ -321,11 +332,12 @@ mod tests {
         let r = Recent::default();
         let id = r.push(A, q("a"), false).unwrap();
         assert!(r.show(B, &id, 1).is_none() && r.back(B).is_none());
-        r.set_link(A, 7, "x".into());
-        assert_eq!(r.link(A, 7).as_deref(), Some("x"));
-        assert!(r.link(A, 8).is_none() && r.link(B, 7).is_none());
+        r.set_link(A, LinkFor::Card(7), "x".into());
+        assert_eq!(r.link(A, LinkFor::Card(7)).as_deref(), Some("x"));
+        assert!(r.link(A, LinkFor::Card(8)).is_none() && r.link(B, LinkFor::Card(7)).is_none());
+        assert!(r.link(A, LinkFor::Book(7)).is_none());
         r.forget(&A);
-        assert!(r.back(A).is_none() && r.link(A, 7).is_none());
+        assert!(r.back(A).is_none() && r.link(A, LinkFor::Card(7)).is_none());
         r.push(A, q("a"), false).unwrap();
         if let Some(old) = Instant::now().checked_sub(KEEP) {
             r.0.lock().unwrap().get_mut(&A).unwrap().used = old;
@@ -341,10 +353,11 @@ mod tests {
             "/suche/treffer/x",
             "/eintrag/1",
             "/karte/1/verknuepfen",
+            "/buch/1/notizen",
         ] {
             assert!(on_the_way(p), "{p}");
         }
-        for p in ["/", "/ablage", "/board/1", "/notizen", "/admin"] {
+        for p in ["/", "/ablage", "/board/1", "/notizen", "/buecher", "/admin"] {
             assert!(!on_the_way(p), "{p}");
         }
     }

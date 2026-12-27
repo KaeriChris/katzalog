@@ -1,4 +1,4 @@
-//! Seiten für Notizen: Arbeitsbereich mit Boards und Notizen, neu, ansehen, bearbeiten,
+//! Seiten für Notizen: Arbeitsbereich mit Boards, Büchern und Notizen, neu, ansehen, bearbeiten,
 //! löschen. Die Vorschau rendert der Server ([`crate::markdown`]), ohne
 //! JavaScript: der Knopf „Vorschau“ schickt das Formular ab, ohne zu speichern.
 
@@ -17,7 +17,9 @@ use serde::Deserialize;
 use crate::{
     app::AppState,
     blobs::{BlobError, NO_SPACE},
-    boards,
+    boards::{self, Refused},
+    boardseite::refused,
+    books::{self, Chapter},
     db::{Db, DbError},
     eintrag::space_label,
     entries,
@@ -52,6 +54,15 @@ struct BoardRow {
     when: String,
 }
 
+/// Buch in der Liste.
+#[derive(Debug)]
+struct BookRow {
+    id: i64,
+    title: String,
+    space: String,
+    chapters: i64,
+}
+
 #[derive(Template)]
 #[template(path = "arbeitsbereich.html")]
 struct ListPage {
@@ -59,9 +70,46 @@ struct ListPage {
     boards: Vec<BoardRow>,
     /// Es gibt vielleicht mehr Boards, als hier stehen.
     boards_cut: bool,
+    books: Vec<BookRow>,
+    /// Es gibt vielleicht mehr Bücher, als hier stehen.
+    books_cut: bool,
     notes: Vec<Row>,
     can_create: bool,
     notice: Option<&'static str>,
+}
+
+/// Wo eine Notiz in ihrem Buch steht.
+#[derive(Debug)]
+struct InBook {
+    id: i64,
+    title: String,
+    chapters: Vec<Chapter>,
+    /// Stelle in `chapters`, ab 0.
+    at: usize,
+}
+
+impl InBook {
+    fn load(c: &Connection, note: i64) -> Result<Option<Self>, DbError> {
+        let Some((id, title)) = books::of_note(c, note)? else {
+            return Ok(None);
+        };
+        let chapters = books::chapters(c, id)?;
+        let at = chapters.iter().position(|k| k.id == note);
+        Ok(at.map(|at| Self {
+            id,
+            title,
+            chapters,
+            at,
+        }))
+    }
+
+    fn previous(&self) -> Option<&Chapter> {
+        self.chapters.get(self.at.checked_sub(1)?)
+    }
+
+    fn next(&self) -> Option<&Chapter> {
+        self.chapters.get(self.at + 1)
+    }
 }
 
 #[derive(Template)]
@@ -88,8 +136,17 @@ struct NotePage {
     /// Karten und Notizen, die auf diese Notiz verweisen.
     used_by: UsedBy,
     suggestions: Vec<String>,
+    in_book: Option<InBook>,
+    /// Bücher des Bereichs zur Auswahl, nur mit Schreibrecht.
+    books: Vec<books::Listed>,
     notice: Option<&'static str>,
     error: Option<&'static str>,
+}
+
+impl NotePage {
+    fn is_in(&self, book: &books::Listed) -> bool {
+        self.in_book.as_ref().is_some_and(|b| b.id == book.id)
+    }
 }
 
 /// Bereich zur Auswahl beim Anlegen.
@@ -110,6 +167,8 @@ struct FormPage {
     body: String,
     targets: Vec<Target>,
     space: i64,
+    /// Neue Notiz: wird Kapitel dieses Buchs (Nummer und Name).
+    book: Option<(i64, String)>,
     preview: Option<String>,
     error: Option<&'static str>,
     max: usize,
@@ -119,6 +178,12 @@ struct FormPage {
 }
 
 impl FormPage {
+    /// Steht der Bereich zur Auswahl? Fehlt inzwischen das Schreibrecht, soll nicht
+    /// von selbst ein anderer gewählt sein, den vielleicht alle lesen.
+    fn space_offered(&self) -> bool {
+        self.targets.iter().any(|t| t.id == self.space)
+    }
+
     /// Beim Bearbeiten: Hinweis, wer die Notiz noch offen hat.
     fn live(&self) -> Option<LiveView> {
         self.id
@@ -182,10 +247,10 @@ pub struct Notice {
     pub ok: Option<String>,
 }
 
-/// So viele Boards und Notizen zeigt der Arbeitsbereich höchstens.
+/// So viele Boards, Bücher und Notizen zeigt der Arbeitsbereich höchstens.
 const MAX_ROWS: usize = 200;
 
-/// Arbeitsbereich: zuletzt geänderte Boards und Notizen.
+/// Arbeitsbereich: zuletzt geänderte Boards und Notizen, dazu die Bücher.
 pub async fn list(
     State(state): State<Arc<AppState>>,
     Extension(current): Extension<Current>,
@@ -199,12 +264,13 @@ pub async fn list(
         .call(move |c| {
             Ok((
                 boards::recent(c, uid, None, MAX_ROWS as i64)?,
+                books::list(c, uid, None, MAX_ROWS as i64)?,
                 notes::recent(c, uid, MAX_ROWS as i64)?,
                 !writable(c, uid)?.is_empty(),
             ))
         })
         .await;
-    let (boards, rows, can_create) = match res {
+    let (boards, books, rows, can_create) = match res {
         Ok(r) => r,
         Err(e) => return db_error(&e),
     };
@@ -228,9 +294,20 @@ pub async fn list(
             when: token::format_utc(b.updated_at),
         })
         .collect();
+    let books_cut = books.len() >= MAX_ROWS;
+    let books = books
+        .into_iter()
+        .map(|b| BookRow {
+            id: b.id,
+            title: b.title,
+            space: space_label(b.private, &b.space_name),
+            chapters: b.chapters,
+        })
+        .collect();
     let notice = match q.ok.as_deref() {
         Some("geloescht") => Some("Notiz gelöscht."),
         Some("board-weg") => Some("Board gelöscht."),
+        Some("buch-weg") => Some("Buch gelöscht. Die Notizen sind noch da."),
         _ => None,
     };
     pages::render_status(
@@ -238,6 +315,8 @@ pub async fn list(
             layout: layout(&state, &current),
             boards,
             boards_cut,
+            books,
+            books_cut,
             notes,
             can_create,
             notice,
@@ -246,10 +325,12 @@ pub async fn list(
     )
 }
 
-/// Vorbelegung für „neue Notiz“ und „neues Board“ (`?bereich=`).
+/// Vorbelegung für „neue Notiz“, „neues Board“ und „neues Buch“ (`?bereich=`).
 #[derive(Debug, Deserialize)]
 pub struct NewQuery {
     bereich: Option<i64>,
+    /// Neue Notiz: als Kapitel dieses Buchs.
+    buch: Option<i64>,
 }
 
 impl NewQuery {
@@ -272,14 +353,27 @@ pub async fn new_page(
         return StatusCode::SERVICE_UNAVAILABLE.into_response();
     };
     let uid = current.user.id;
-    let targets = match db.call(move |c| writable(c, uid)).await {
-        Ok(t) => t,
+    let wanted = q.buch;
+    let loaded = db
+        .call(move |c| {
+            let book = match wanted {
+                Some(id) => Some(books::get(c, uid, id, Role::Write)?),
+                None => None,
+            };
+            Ok((writable(c, uid)?, book.transpose()))
+        })
+        .await;
+    let (targets, book) = match loaded {
+        Ok((t, Ok(b))) => (t, b),
+        Ok((_, Err(d))) => return refused(&state, &current, d.into(), false),
         Err(e) => return db_error(&e),
     };
     if targets.is_empty() {
         return denied(&state, &current, Denied::Forbidden);
     }
-    let space = q.space(&targets);
+    let space = book
+        .as_ref()
+        .map_or_else(|| q.space(&targets), |b| b.space.id);
     pages::render_status(
         &FormPage {
             layout: layout(&state, &current),
@@ -289,6 +383,7 @@ pub async fn new_page(
             body: String::new(),
             targets,
             space,
+            book: book.map(|b| (b.id, b.title)),
             preview: None,
             error: None,
             max: notes::MAX_NOTE,
@@ -307,6 +402,8 @@ pub struct NoteForm {
     body: String,
     /// Beim Anlegen gewählt; beim Bearbeiten gilt der Bereich der Notiz.
     space: Option<i64>,
+    /// Nur beim Anlegen: wird Kapitel dieses Buchs, der Bereich ist dann dessen.
+    buch: Option<i64>,
     /// Nur beim Bearbeiten: Version, die das Formular gezeigt hat.
     stand: Option<i64>,
     /// `vorschau` oder `speichern`.
@@ -342,13 +439,24 @@ async fn again(
         return StatusCode::SERVICE_UNAVAILABLE.into_response();
     };
     let uid = current.user.id;
-    let targets = match id {
-        Some(_) => Vec::new(),
-        None => match db.call(move |c| writable(c, uid)).await {
-            Ok(t) => t,
-            Err(e) => return db_error(&e),
-        },
+    let (targets, book) = match (id, form.buch) {
+        (Some(_), _) => (Vec::new(), None),
+        (None, wanted) => {
+            let loaded = db.call(move |c| {
+                let book = match wanted {
+                    Some(b) => books::get(c, uid, b, Role::Write)?.ok(),
+                    None => None,
+                };
+                Ok((writable(c, uid)?, book))
+            });
+            match loaded.await {
+                Ok(v) => v,
+                Err(e) => return db_error(&e),
+            }
+        }
     };
+    let error =
+        error.or((id.is_none() && form.buch.is_some() && book.is_none()).then_some(NO_BOOK));
     // Vorschau nur für gültigen Text; zu lange Texte werden nicht gerendert.
     let preview = match notes::normalize_body(&form.body).filter(|_| error.is_none()) {
         Some(b) => match rendered(&db, uid, b).await {
@@ -368,7 +476,10 @@ async fn again(
             title,
             body,
             targets,
-            space: form.space.unwrap_or_default(),
+            space: book
+                .as_ref()
+                .map_or(form.space.unwrap_or_default(), |b| b.space.id),
+            book: book.map(|b| (b.id, b.title)),
             preview,
             error,
             max: notes::MAX_NOTE,
@@ -462,6 +573,44 @@ pub async fn store_sized<T: Send + 'static>(
     .await
 }
 
+const NO_BOOK: &str = "Das Buch gibt es nicht mehr, oder du darfst darin nicht mehr schreiben. Noch nicht gespeichert: Beim nächsten Speichern entsteht eine Notiz ohne Buch.";
+const FULL_BOOK: &str = "Das Buch ist voll (500 Kapitel). Noch nicht gespeichert: Beim nächsten Speichern entsteht eine Notiz ohne Buch.";
+
+/// Neue Notiz als letztes Kapitel eines Buchs anlegen. Geht das Buch nicht, kommt
+/// das Formular ohne Buch zurück, damit der Text nicht verloren ist.
+async fn create_chapter(
+    state: &AppState,
+    current: &Current,
+    book: i64,
+    mut form: NoteForm,
+    own: Content,
+) -> Response {
+    let Some(db) = state.store.db() else {
+        return StatusCode::SERVICE_UNAVAILABLE.into_response();
+    };
+    let uid = current.user.id;
+    let stored = store(&db, uid, At::Book(book), own.body.len(), 1, move |c| {
+        books::create_chapter(c, uid, book, &own.title, &own.body)
+    });
+    let error = match stored.await {
+        Ok(Ok(Ok(id))) => {
+            return Redirect::to(&format!("/notiz/{id}?ok=gespeichert")).into_response();
+        }
+        Ok(Ok(Err(Refused::Denied(d)))) => return denied(state, current, d),
+        Ok(Ok(Err(Refused::No(m)))) => {
+            form.buch = None;
+            if m == books::TOO_MANY_CHAPTERS {
+                FULL_BOOK
+            } else {
+                NO_BOOK
+            }
+        }
+        Ok(Err(full)) => full,
+        Err(e) => return db_error(&e),
+    };
+    again(state, current, None, form, Some(error)).await
+}
+
 /// Neue Notiz anlegen (oder Vorschau).
 pub async fn create(
     State(state): State<Arc<AppState>>,
@@ -478,7 +627,11 @@ pub async fn create(
     if wants_preview(&form) {
         return again(&state, &current, None, form, None).await;
     }
-    let Some(space) = form.space else {
+    if let Some(book) = form.buch {
+        return create_chapter(&state, &current, book, form, Content { title, body }).await;
+    }
+    // 0: „Bitte wählen“.
+    let Some(space) = form.space.filter(|s| *s != 0) else {
         return again(
             &state,
             &current,
@@ -547,6 +700,7 @@ async fn show(
         return StatusCode::SERVICE_UNAVAILABLE.into_response();
     };
     let uid = current.user.id;
+    let space_id = space.id;
     let extra = db
         .call(move |c| {
             let tags = crate::tags::of_entry(c, id)?;
@@ -557,10 +711,24 @@ async fn show(
             };
             let titles = links::titles_in(c, uid, [&*note.body])?;
             let used_by = links::used_by(c, uid, id)?;
-            Ok((tags, suggestions, used_by, titles, note.body))
+            let in_book = InBook::load(c, id)?;
+            let books = if can_write {
+                books::list(c, uid, Some(space_id), books::MAX_BOOKS)?
+            } else {
+                Vec::new()
+            };
+            Ok((
+                tags,
+                suggestions,
+                used_by,
+                titles,
+                note.body,
+                in_book,
+                books,
+            ))
         })
         .await;
-    let (tags, suggestions, used_by, titles, body) = match extra {
+    let (tags, suggestions, used_by, titles, body, in_book, books) = match extra {
         Ok(v) => v,
         Err(e) => return db_error(&e),
     };
@@ -583,6 +751,8 @@ async fn show(
             tags_action: format!("/eintrag/{id}/tags"),
             used_by,
             suggestions,
+            in_book,
+            books,
             notice,
             error,
         },
@@ -602,6 +772,7 @@ pub async fn page(
         Some("unveraendert") => Some("Nichts geändert, deshalb keine neue Version."),
         Some("zurueckgesetzt") => Some("Zurückgesetzt. Die Fassung davor steht im Verlauf."),
         Some("tags") => Some("Tags gespeichert."),
+        Some("buch") => Some("Buch geändert."),
         _ => None,
     };
     show(&state, &current, id, notice, None, StatusCode::OK).await
@@ -626,6 +797,7 @@ pub async fn edit_page(
             body: note.body,
             targets: Vec::new(),
             space: space.id,
+            book: None,
             preview: None,
             error: None,
             max: notes::MAX_NOTE,
@@ -667,6 +839,7 @@ async fn conflict(state: &AppState, current: &Current, id: i64, own: Content) ->
             body: own.body,
             targets: Vec::new(),
             space: space.id,
+            book: None,
             preview: None,
             error: None,
             max: notes::MAX_NOTE,

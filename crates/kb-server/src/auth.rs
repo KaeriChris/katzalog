@@ -121,7 +121,9 @@ pub async fn gate(State(state): State<Arc<AppState>>, mut req: Request, next: Ne
     let get = req.method() == Method::GET;
     // Eine Suche ist ein Formular, ändert aber nichts: Ist die Sitzung abgelaufen,
     // geht es wie bei jeder Seite zur Anmeldung.
-    let search = path.starts_with("/suche") || path.ends_with("/verknuepfen/suche");
+    let search = path.starts_with("/suche")
+        || path.ends_with("/verknuepfen/suche")
+        || path.ends_with("/notizen/suche");
     match state.store.phase() {
         Phase::Locked => {
             if path == "/entsperren" {

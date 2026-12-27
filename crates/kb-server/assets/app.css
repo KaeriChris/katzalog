@@ -510,6 +510,22 @@ main:has(> .board) { width: 100%; }
 .board-add { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--s2); }
 .board-list > .more > summary { color: var(--fg-muted); font-size: var(--t-small); }
 
+/* Bücher: Kapitel in ihrer Reihenfolge, Blättern unter einer Notiz */
+.chapters { list-style: none; margin: 0; padding: 0; }
+.chapters > li { display: flex; align-items: center; gap: var(--s3); padding: .4rem 0; border-top: 1px solid var(--line); background: var(--surface); }
+.chapters > li:first-child { border-top: 0; }
+.chapters > li:target { background: var(--accent-soft); }
+.chapters > li > a { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.chapter-number { min-width: 1.6rem; color: var(--fg-muted); text-align: right; font-variant-numeric: tabular-nums; }
+.chapter-grip { cursor: grab; padding: var(--s1) var(--s2); color: var(--fg-muted); touch-action: none; user-select: none; }
+.chapters input[type="number"] { width: 6rem; }
+.chapter-links { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--s3); overflow-wrap: anywhere; }
+.chapter-links > :last-child { text-align: right; }
+.chapter-links .hint { display: block; }
+.chapter-list { margin: 0; padding-left: 2.4rem; overflow-wrap: anywhere; }
+.chapter-list [aria-current] { font-weight: 600; }
+.pick-notes > li { grid-template-columns: auto minmax(0, 1fr); }
+
 /* Verknüpfungen einer Karte */
 .link-list { list-style: none; margin: 0 0 var(--s3); padding: 0; }
 .link-list > li { display: flex; align-items: center; justify-content: space-between; gap: var(--s3); padding: .4rem 0; border-top: 1px solid var(--line); }
