@@ -5,6 +5,7 @@
 <h1>{{ space.name }}</h1>
 <p class="lead">
   {%- if space.is_private() %}Privater Bereich. Nur du hast Zugriff, Mitglieder gibt es hier nicht.
+  {%- else if space.common %}Gemeinsame Ablage für alle, voreingestellt beim Hochladen, für Notizen und Boards · deine Rolle: {{ space.role.label() }}
   {%- else %}Geteilter Bereich · deine Rolle: {{ space.role.label() }}{% endif %}
 </p>
 {%- if let Some(n) = notice %}
@@ -85,7 +86,7 @@
     {%- endfor %}
     </tbody>
   </table>
-  <p class="hint">Lesen: Inhalte ansehen. Schreiben: Inhalte anlegen und ändern. Verwalten: zusätzlich Mitglieder, Name und Löschen. Es bleibt immer mindestens eine Person mit „Verwalten“.</p>
+  <p class="hint">Lesen: Inhalte ansehen. Schreiben: Inhalte anlegen und ändern. Verwalten: zusätzlich Mitglieder, Name und Löschen. Es bleibt immer mindestens eine Person mit „Verwalten“.{% if space.common %} Neue Konten kommen von selbst dazu und dürfen schreiben, Admins verwalten. Wer nur lesen oder nichts sehen soll: hier die Rolle ändern oder das Konto entfernen.{% endif %}</p>
 
   {%- if can_manage() %}
   <h3>Mitglied hinzufügen</h3>
@@ -97,7 +98,7 @@
     <label>Rolle
       <select name="role">
         {%- for r in roles %}
-        <option value="{{ r.as_str() }}"{% if r.as_str() == "read" %} selected{% endif %}>{{ r.label() }}</option>
+        <option value="{{ r.as_str() }}"{% if (space.common && *r == Role::Write) || (!space.common && *r == Role::Read) %} selected{% endif %}>{{ r.label() }}</option>
         {%- endfor %}
       </select>
     </label>
@@ -116,11 +117,15 @@
     </label>
     <button type="submit" class="btn-quiet">Namen speichern</button>
   </form>
+  {%- if space.common %}
+  <p class="hint">Die gemeinsame Ablage lässt sich nicht löschen.</p>
+  {%- else %}
   <form method="post" action="/bereiche/{{ space.id }}/loeschen" class="stack narrow-form danger-zone">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <label class="check"><input type="checkbox" name="confirm" value="yes" required> Wirklich löschen, mit allen Dateien, Notizen, Boards, Karten und Mitgliedschaften</label>
     <button type="submit" class="btn-danger">Bereich löschen</button>
   </form>
+  {%- endif %}
 </section>
 {%- endif %}
 

@@ -422,7 +422,7 @@ async fn load(db: &crate::db::Db, user: i64, id: i64) -> Result<Result<Loaded, D
 fn parts_hint(why: Why, reader: i64) -> &'static str {
     match why {
         Why::Quota { user, .. } if user == reader => {
-            "Die Anhänge sind noch nicht abgelegt, dein Kontingent reicht dafür nicht. Den Stand zeigt die Seite „Konto“. Sobald genug frei ist, holt die App das nach, wenn du diese Seite oder die Ablage öffnest."
+            "Die Anhänge sind noch nicht abgelegt, der Platz reicht dafür nicht. Deinen Stand zeigt die Seite „Konto“, bei geteilten Bereichen hilft die Verwaltung. Sobald genug frei ist, holt die App das nach, wenn du diese Seite oder die Ablage öffnest."
         }
         _ => "Die Anhänge sind noch nicht abgelegt. Die App versucht es später erneut.",
     }
@@ -623,7 +623,19 @@ pub async fn move_to(
         return StatusCode::SERVICE_UNAVAILABLE.into_response();
     };
     let (uid, target) = (current.user.id, form.space);
-    let res = db.call(move |c| entries::move_to(c, uid, id, target)).await;
+    let live = db.clone();
+    let res = db
+        .call(move |c| entries::move_to(c, uid, id, target, live.quota()))
+        .await;
+    let res = match res {
+        Ok(Err(entries::Refused::Full(full))) => {
+            let status = StatusCode::UNPROCESSABLE_ENTITY;
+            return show(&state, &current, id, None, Some(full.message()), status).await;
+        }
+        Ok(Err(entries::Refused::Denied(d))) => Ok(Err(d)),
+        Ok(Ok(())) => Ok(Ok(())),
+        Err(e) => Err(e),
+    };
     after_change(&state, &current, id, res, "bereich").unwrap_or_else(|r| r)
 }
 

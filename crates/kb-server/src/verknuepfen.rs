@@ -14,7 +14,7 @@ use serde::Deserialize;
 
 use crate::{
     app::AppState,
-    boardseite::{Cost, change, db_error, done, refused},
+    boardseite::{change, db_error, done, refused},
     cards,
     eintrag::space_label,
     entries::Kind,
@@ -214,14 +214,9 @@ pub async fn set(
     Form(f): Form<LinkForm>,
 ) -> Response {
     let on = f.on == "ja";
-    let res = change(
-        &state,
-        &current,
-        &f.csrf,
-        false,
-        Cost::default(),
-        move |c, uid| links::set(c, uid, id, f.entry, on),
-    );
+    let res = change(&state, &current, &f.csrf, false, None, move |c, uid| {
+        links::set(c, uid, id, f.entry, on)
+    });
     match res.await {
         Ok(()) => done(false, &format!("/karte/{id}#verknuepft")),
         Err(r) => r,

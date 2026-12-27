@@ -25,7 +25,7 @@ use crate::{
     notes::Saved,
     notiz::{self, DeleteForm, Notice},
     pages::{self, Layout},
-    quota::Usage,
+    quota::{At, Usage},
     session::Current,
     spaces::Role,
     suche::german_date,
@@ -318,6 +318,7 @@ pub async fn save(
     let res = notiz::store_sized(
         &db,
         uid,
+        At::Entry(id),
         move |c| cards::growth(c, uid, id, &new_body),
         move |c| cards::update(c, uid, id, f.stand, &title, &body),
     );
@@ -361,14 +362,9 @@ pub async fn due(
     Path(id): Path<i64>,
     Form(f): Form<DueForm>,
 ) -> Response {
-    let res = change(
-        &state,
-        &current,
-        &f.csrf,
-        false,
-        Cost::default(),
-        move |c, uid| cards::set_due(c, uid, id, &f.date),
-    );
+    let res = change(&state, &current, &f.csrf, false, None, move |c, uid| {
+        cards::set_due(c, uid, id, &f.date)
+    });
     back(id, res.await, "?ok=gespeichert")
 }
 
@@ -389,14 +385,9 @@ pub async fn set_done(
     Form(f): Form<DoneForm>,
 ) -> Response {
     let on = f.done == "ja";
-    let res = change(
-        &state,
-        &current,
-        &f.csrf,
-        false,
-        Cost::default(),
-        move |c, uid| cards::set_done(c, uid, id, on),
-    );
+    let res = change(&state, &current, &f.csrf, false, None, move |c, uid| {
+        cards::set_done(c, uid, id, on)
+    });
     back(id, res.await, "")
 }
 
@@ -422,22 +413,15 @@ pub async fn move_to(
     Form(f): Form<MoveForm>,
 ) -> Response {
     let script = from_script(&headers);
-    let res = change(
-        &state,
-        &current,
-        &f.csrf,
-        script,
-        Cost::default(),
-        move |c, uid| {
-            let place = match parse_before(&f.before) {
-                _ if f.place == "oben" => Place::Top,
-                Ok(Some(b)) => Place::Before(b),
-                Ok(None) => Place::Bottom,
-                Err(r) => return Ok(Err(r)),
-            };
-            cards::move_to(c, uid, id, f.list, place)
-        },
-    );
+    let res = change(&state, &current, &f.csrf, script, None, move |c, uid| {
+        let place = match parse_before(&f.before) {
+            _ if f.place == "oben" => Place::Top,
+            Ok(Some(b)) => Place::Before(b),
+            Ok(None) => Place::Bottom,
+            Err(r) => return Ok(Err(r)),
+        };
+        cards::move_to(c, uid, id, f.list, place)
+    });
     match res.await {
         Ok(()) => done(script, &format!("/karte/{id}?ok=verschoben")),
         Err(r) => r,
@@ -461,14 +445,9 @@ pub async fn assign(
     Form(f): Form<AssignForm>,
 ) -> Response {
     let on = f.on == "ja";
-    let res = change(
-        &state,
-        &current,
-        &f.csrf,
-        false,
-        Cost::default(),
-        move |c, uid| cards::assign(c, uid, id, f.user, on),
-    );
+    let res = change(&state, &current, &f.csrf, false, None, move |c, uid| {
+        cards::assign(c, uid, id, f.user, on)
+    });
     back(id, res.await, "")
 }
 
@@ -486,10 +465,11 @@ pub async fn add_check(
     Path(id): Path<i64>,
     Form(f): Form<CheckForm>,
 ) -> Response {
-    let cost = Cost {
+    let cost = Some(Cost {
+        at: At::Entry(id),
         bytes: f.text.len(),
         entries: 0,
-    };
+    });
     let res = change(&state, &current, &f.csrf, false, cost, move |c, uid| {
         cards::add_check(c, uid, id, &f.text)
     });
@@ -504,14 +484,9 @@ pub async fn set_check(
     Form(f): Form<DoneForm>,
 ) -> Response {
     let what = CheckChange::Done(f.done == "ja");
-    let res = change(
-        &state,
-        &current,
-        &f.csrf,
-        false,
-        Cost::default(),
-        move |c, uid| cards::change_check(c, uid, id, check, what),
-    );
+    let res = change(&state, &current, &f.csrf, false, None, move |c, uid| {
+        cards::change_check(c, uid, id, check, what)
+    });
     back(id, res.await, "#checkliste")
 }
 
@@ -528,14 +503,9 @@ pub async fn delete_check(
     Path((id, check)): Path<(i64, i64)>,
     Form(f): Form<PlainForm>,
 ) -> Response {
-    let res = change(
-        &state,
-        &current,
-        &f.csrf,
-        false,
-        Cost::default(),
-        move |c, uid| cards::change_check(c, uid, id, check, CheckChange::Delete),
-    );
+    let res = change(&state, &current, &f.csrf, false, None, move |c, uid| {
+        cards::change_check(c, uid, id, check, CheckChange::Delete)
+    });
     back(id, res.await, "#checkliste")
 }
 
@@ -566,6 +536,7 @@ async fn store_comment(
     let res = notiz::store_sized(
         &db,
         uid,
+        At::Entry(id),
         move |c| match comment {
             Some(m) => comments::growth(c, uid, id, m, &new_body),
             None => Ok(Usage {
@@ -628,19 +599,12 @@ pub async fn delete_comment(
     Form(f): Form<DeleteForm>,
 ) -> Response {
     let confirmed = f.confirmed();
-    let res = change(
-        &state,
-        &current,
-        &f.csrf,
-        false,
-        Cost::default(),
-        move |c, uid| {
-            if !confirmed {
-                return Ok(Err(Refused::No(CONFIRM)));
-            }
-            comments::delete(c, uid, id, comment)
-        },
-    )
+    let res = change(&state, &current, &f.csrf, false, None, move |c, uid| {
+        if !confirmed {
+            return Ok(Err(Refused::No(CONFIRM)));
+        }
+        comments::delete(c, uid, id, comment)
+    })
     .await;
     if res.is_ok() {
         tracing::info!(card = id, comment, by = %current.user.username, "Kommentar gelöscht");
@@ -656,19 +620,12 @@ pub async fn delete(
     Form(f): Form<DeleteForm>,
 ) -> Response {
     let confirmed = f.confirmed();
-    let res = change(
-        &state,
-        &current,
-        &f.csrf,
-        false,
-        Cost::default(),
-        move |c, uid| {
-            if !confirmed {
-                return Ok(Err(Refused::No(CONFIRM)));
-            }
-            cards::delete(c, uid, id)
-        },
-    );
+    let res = change(&state, &current, &f.csrf, false, None, move |c, uid| {
+        if !confirmed {
+            return Ok(Err(Refused::No(CONFIRM)));
+        }
+        cards::delete(c, uid, id)
+    });
     match res.await {
         Ok(board) => {
             tracing::info!(card = id, board, by = %current.user.username, "Karte gelöscht");

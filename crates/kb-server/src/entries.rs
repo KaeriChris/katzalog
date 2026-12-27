@@ -19,7 +19,7 @@ use crate::{
     blobs::{BlobError, Guard, Stored},
     db::{Db, DbError},
     folders::{self, Refusal},
-    quota::{self, Full, Quota, Usage},
+    quota::{self, At, Full, Quota, Usage},
     sorting,
     spaces::{self, Denied, Role},
     token,
@@ -381,7 +381,7 @@ pub struct Added {
 pub enum Refused {
     /// Kein Zugriff.
     Denied(Denied),
-    /// Kontingent des Kontos erreicht.
+    /// Kein Platz mehr oder zu viele Einträge.
     Full(Full),
 }
 
@@ -392,7 +392,7 @@ impl From<Denied> for Refused {
 }
 
 /// Schreibt den Eintrag zu einer fertig abgelegten Datei. Prüft „Schreiben“ im
-/// Zielbereich und das Kontingent in derselben Transaktion.
+/// Zielbereich und den Platz in derselben Transaktion.
 pub fn insert_file(
     c: &mut Connection,
     user: i64,
@@ -408,7 +408,7 @@ pub fn insert_file(
         bytes: s.size,
         entries: 1,
     };
-    if let Err(full) = quota::check(&tx, user, quota, add)? {
+    if let Err(full) = quota::check(&tx, user, At::Space(f.space_id), quota, add)? {
         return Ok(Err(Refused::Full(full)));
     }
     let dups = duplicates(&tx, user, &s.sha256)?;
@@ -526,7 +526,7 @@ pub enum StoreError {
     Db(DbError),
     /// Ablage.
     Blob(BlobError),
-    /// Kontingent des Kontos erreicht.
+    /// Kein Platz mehr oder zu viele Einträge.
     Full(Full),
 }
 
@@ -535,7 +535,7 @@ impl std::fmt::Display for StoreError {
         match self {
             Self::Db(e) => e.fmt(f),
             Self::Blob(e) => e.fmt(f),
-            Self::Full(_) => f.write_str("Kontingent des Kontos erreicht"),
+            Self::Full(_) => f.write_str("kein Platz mehr im Bereich oder zu viele Einträge"),
         }
     }
 }
@@ -573,23 +573,23 @@ pub async fn store_file(
             if let Err(d) = spaces::require(c, user, space, Role::Write)? {
                 return Ok(Err(d.into()));
             }
+            let Some(room) = quota::room(c, user, At::Space(space), quota)? else {
+                return Ok(Err(Denied::NotFound.into()));
+            };
             let add = Usage {
                 bytes: 0,
                 entries: 1,
             };
-            if let Err(full) = quota::check(c, user, quota, add)? {
-                return Ok(Err(Refused::Full(full)));
-            }
-            Ok(Ok(quota.bytes.saturating_sub(quota::usage(c, user)?.bytes)))
+            Ok(room.fits(add).map(|()| room).map_err(Refused::Full))
         })
         .await?;
-    let left = match ready {
-        Ok(left) => left,
+    let room = match ready {
+        Ok(room) => room,
         Err(Refused::Denied(d)) => return Ok(Err(d)),
         Err(Refused::Full(full)) => return Err(StoreError::Full(full)),
     };
-    let pending = match db.blobs().write(input, max.min(left)).await {
-        Err(BlobError::TooLarge) if left < max => return Err(StoreError::Full(Full::Bytes)),
+    let pending = match db.blobs().write(input, max.min(room.bytes)).await {
+        Err(BlobError::TooLarge) if room.bytes < max => return Err(StoreError::Full(room.full)),
         r => r?,
     };
     let blobs = db.blobs();
@@ -741,14 +741,30 @@ pub fn move_to(
     user: i64,
     id: i64,
     target: i64,
-) -> Result<Result<(), Denied>, DbError> {
+    quota: Quota,
+) -> Result<Result<(), Refused>, DbError> {
     let tx = c.transaction()?;
     let e = match get_file(&tx, user, id)? {
         Ok(e) => e,
-        Err(d) => return Ok(Err(d)),
+        Err(d) => return Ok(Err(d.into())),
     };
-    if let Err(d) = spaces::require(&tx, user, target, Role::Write)? {
-        return Ok(Err(d));
+    let from = match spaces::require(&tx, user, e.space_id, Role::Write)? {
+        Ok(s) => s,
+        Err(d) => return Ok(Err(d.into())),
+    };
+    let to = match spaces::require(&tx, user, target, Role::Write)? {
+        Ok(s) => s,
+        Err(d) => return Ok(Err(d.into())),
+    };
+    // Alle geteilten Bereiche haben eine Grenze zusammen, der private seine eigene.
+    if from.is_private() != to.is_private() {
+        let add = Usage {
+            bytes: e.blob.as_ref().map_or(0, |b| b.size),
+            entries: 0,
+        };
+        if let Err(full) = quota::check(&tx, user, At::Space(target), quota, add)? {
+            return Ok(Err(Refused::Full(full)));
+        }
     }
     // Eingeordnete Einträge landen im passenden festen Ordner des Ziels;
     // freie Unterordner gibt es dort nicht unbedingt.
@@ -1434,7 +1450,7 @@ mod tests {
                 .unwrap()
                 .unwrap();
             assert_eq!(labels(c, at(c).unwrap()), ["Brief", "2020"]);
-            move_to(c, w.anna, id, w.anna_private)?.unwrap();
+            move_to(c, w.anna, id, w.anna_private, Quota::default())?.unwrap();
             assert_eq!(labels(c, at(c).unwrap()), ["Brief", "2020"]);
             Ok(())
         })
@@ -1614,7 +1630,7 @@ mod tests {
             );
 
             // In einen anderen Bereich: Einordnung bleibt, fester Ordner dort.
-            move_to(c, w.anna, id, w.anna_private)?.unwrap();
+            move_to(c, w.anna, id, w.anna_private, Quota::default())?.unwrap();
             let e = get(c, w.anna, id, Role::Read)?.unwrap();
             let f = folders::get(c, w.anna, e.folder_id.unwrap(), Role::Read)?
                 .unwrap()
@@ -1756,10 +1772,10 @@ mod tests {
         assert_eq!(older.len(), 1);
         // Bob (Lesen) darf nicht verschieben.
         let r = db
-            .call(move |c| move_to(c, w.bob, shared_id, w.anna_private))
+            .call(move |c| move_to(c, w.bob, shared_id, w.anna_private, Quota::default()))
             .await
             .unwrap();
-        assert_eq!(r.unwrap_err(), Denied::Forbidden);
+        assert_eq!(r.unwrap_err(), Denied::Forbidden.into());
         // Anna darf nicht in einen Bereich verschieben, den sie nicht sieht.
         let bob_private: i64 = db
             .call(move |c| {
@@ -1772,12 +1788,12 @@ mod tests {
             .await
             .unwrap();
         let r = db
-            .call(move |c| move_to(c, w.anna, private_id, bob_private))
+            .call(move |c| move_to(c, w.anna, private_id, bob_private, Quota::default()))
             .await
             .unwrap();
-        assert_eq!(r.unwrap_err(), Denied::NotFound);
+        assert_eq!(r.unwrap_err(), Denied::NotFound.into());
         // Verschieben ordnet nicht ein; Einordnen nimmt aus der Liste.
-        db.call(move |c| move_to(c, w.anna, private_id, w.shared))
+        db.call(move |c| move_to(c, w.anna, private_id, w.shared, Quota::default()))
             .await
             .unwrap()
             .unwrap();
@@ -2161,46 +2177,60 @@ mod tests {
         let (_d, db) = setup();
         let w = world(&db).await;
         let db = db.with_quota(Quota {
-            bytes: 10,
-            entries: 2,
+            bytes: 5,
+            shared: 10,
+            entries: 3,
         });
         let put = |user, space, data: &'static [u8]| {
             let db = db.clone();
             async move { store_file(&db, user, file(space, "x"), data, 100).await }
         };
-        put(w.anna, w.shared, b"123456").await.unwrap().unwrap();
+        let shared = put(w.anna, w.shared, b"123456").await.unwrap().unwrap().id;
         // Zu groß für den Rest: nichts bleibt liegen.
         let r = put(w.anna, w.shared, b"abcdef").await;
-        assert!(matches!(r, Err(StoreError::Full(Full::Bytes))));
+        assert!(matches!(r, Err(StoreError::Full(Full::Shared))));
         assert_eq!(db.blobs().names_on_disk().await.unwrap().len(), 1);
-        put(w.anna, w.anna_private, b"1234").await.unwrap().unwrap();
-        // Höchstzahl erreicht, auch für leere Dateien.
-        let r = put(w.anna, w.shared, b"").await;
-        assert!(matches!(r, Err(StoreError::Full(Full::Entries))));
-        // Andere Konten merken davon nichts; gleiche Dateien zählen voll.
-        let own = db
-            .call(move |c| Ok(create_shared(c, w.eve, "Eves")?.unwrap()))
+        // Der private Bereich hat seine eigene Grenze.
+        let own = put(w.anna, w.anna_private, b"1234")
             .await
-            .unwrap();
-        put(w.eve, own, b"123456").await.unwrap().unwrap();
-        let r = put(w.eve, own, b"123456").await;
+            .unwrap()
+            .unwrap()
+            .id;
+        let r = put(w.anna, w.anna_private, b"12").await;
         assert!(matches!(r, Err(StoreError::Full(Full::Bytes))));
-        // Löschen macht wieder Platz.
-        let id = db
+        // Verschieben umgeht keine Grenze.
+        let quota = db.quota();
+        let moved = db
             .call(move |c| {
-                Ok(c.query_row(
-                    "SELECT id FROM entries WHERE created_by = ?1 AND space_id = ?2",
-                    [w.anna, w.shared],
-                    |r| r.get::<_, i64>(0),
-                )?)
+                let into_private = move_to(c, w.anna, shared, w.anna_private, quota)?;
+                let into_shared = Quota { shared: 9, ..quota };
+                Ok((
+                    into_private,
+                    move_to(c, w.anna, own, w.shared, into_shared)?,
+                ))
             })
             .await
             .unwrap();
-        db.call(move |c| delete(c, w.anna, id))
+        assert_eq!(moved.0, Err(Refused::Full(Full::Bytes)));
+        assert_eq!(moved.1, Err(Refused::Full(Full::Shared)));
+        // Höchstzahl erreicht, auch für leere Dateien.
+        put(w.anna, w.shared, b"").await.unwrap().unwrap();
+        let r = put(w.anna, w.shared, b"").await;
+        assert!(matches!(r, Err(StoreError::Full(Full::Entries))));
+        // Ein weiterer geteilter Bereich bringt keinen Platz dazu; gleiche
+        // Dateien zählen voll.
+        let eves = db
+            .call(move |c| Ok(create_shared(c, w.eve, "Eves")?.unwrap()))
+            .await
+            .unwrap();
+        let r = put(w.eve, eves, b"123456").await;
+        assert!(matches!(r, Err(StoreError::Full(Full::Shared))));
+        // Löschen macht wieder Platz.
+        db.call(move |c| delete(c, w.anna, shared))
             .await
             .unwrap()
             .unwrap();
-        put(w.anna, w.shared, b"654321").await.unwrap().unwrap();
+        put(w.eve, eves, b"123456").await.unwrap().unwrap();
     }
 
     #[tokio::test]
@@ -2222,8 +2252,8 @@ mod tests {
             .await
             .unwrap();
         db.set_custom_quota(quota::Custom {
-            gb: None,
             entries: Some(1),
+            ..quota::Custom::default()
         })
         .await
         .unwrap();

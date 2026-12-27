@@ -110,6 +110,10 @@ const MIGRATIONS: &[(&str, &str)] = &[
         "note_links",
         include_str!("../migrations/0032_note_links.sql"),
     ),
+    (
+        "common_space",
+        include_str!("../migrations/0033_common_space.sql"),
+    ),
 ];
 
 /// Anzahl aufbewahrter Backups vor Migrationen.
@@ -215,13 +219,13 @@ impl Db {
         })
     }
 
-    /// Setzt die Vorgabe für das Kontingent je Konto (sonst gilt der Standard).
+    /// Setzt die Vorgabe für die Grenzen (sonst gilt der Standard).
     pub fn with_quota(mut self, quota: Quota) -> Self {
         self.base_quota = quota;
         self
     }
 
-    /// Kontingent je Konto: aus der Verwaltung, sonst die Vorgabe.
+    /// Grenzen: aus der Verwaltung, sonst die Vorgabe.
     pub fn quota(&self) -> Quota {
         self.custom_quota().over(self.base_quota)
     }
@@ -633,6 +637,50 @@ mod tests {
             .collect::<Result<_, _>>()
             .unwrap();
         assert_eq!(rows, [(2, 1)]);
+    }
+
+    #[test]
+    fn existing_accounts_get_an_empty_common_space() {
+        let dir = tempfile::tempdir().unwrap();
+        let k = key(1).derive(Purpose::Database);
+        let mut c = open_keyed(&dir.path().join(DB_FILE), &k).unwrap();
+        for (_, sql) in &MIGRATIONS[..32] {
+            c.execute_batch(sql).unwrap();
+        }
+        c.pragma_update(None, "user_version", 32).unwrap();
+        c.execute_batch(
+            "INSERT INTO users (id, username, display_name, password_hash, is_admin, created_at, \
+             password_changed_at) VALUES \
+             (1, 'chef', 'Chef', '$argon2id$dummy-hash-xx', 1, 0, 0), \
+             (2, 'anna', 'Anna', '$argon2id$dummy-hash-xx', 0, 0, 0); \
+             INSERT INTO spaces (id, kind, name, created_at) VALUES (3, 'shared', 'Team', 0); \
+             INSERT INTO space_members VALUES (3, 1, 'manage', 0); \
+             INSERT INTO entries (id, space_id, kind, title, created_by, created_at, updated_at) \
+             VALUES (1, 2, 'note', 'Tagebuch', 2, 0, 0), (2, 3, 'note', 'Plan', 1, 0, 0);",
+        )
+        .unwrap();
+        migrate(&mut c, &k, &dir.path().join("backups")).unwrap();
+        let rows = |sql: &str| -> Vec<String> {
+            let mut q = c.prepare(sql).unwrap();
+            let rows = q.query_map([], |r| r.get(0)).unwrap();
+            rows.collect::<Result<_, _>>().unwrap()
+        };
+        assert_eq!(
+            rows(
+                "SELECT s.name || ' ' || m.user_id || ' ' || m.role FROM space_members m \
+                 JOIN spaces s ON s.id = m.space_id ORDER BY s.id, m.user_id"
+            ),
+            [
+                "Team 1 manage",
+                "Gemeinsame Ablage 1 manage",
+                "Gemeinsame Ablage 2 write"
+            ]
+        );
+        // Nichts Vorhandenes wandert hinein.
+        assert_eq!(
+            rows("SELECT title || ' ' || space_id FROM entries ORDER BY id"),
+            ["Tagebuch 2", "Plan 3"]
+        );
     }
 
     #[test]

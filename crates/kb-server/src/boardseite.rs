@@ -23,6 +23,7 @@ use crate::{
     live::LiveView,
     notiz::{self, DeleteForm, NewQuery, Notice, Target},
     pages::{self, Layout},
+    quota::At,
     session::Current,
     spaces::{Denied, Role},
     suche::german_date,
@@ -118,9 +119,10 @@ pub fn db_error(e: &DbError) -> Response {
     StatusCode::INTERNAL_SERVER_ERROR.into_response()
 }
 
-/// Was eine Änderung vom Kontingent braucht: Byte und neue Einträge.
-#[derive(Debug, Clone, Copy, Default)]
+/// Was eine Änderung an Platz braucht: Byte und neue Einträge.
+#[derive(Debug, Clone, Copy)]
 pub struct Cost {
+    pub at: At,
     pub bytes: usize,
     pub entries: u64,
 }
@@ -132,7 +134,7 @@ pub async fn change<T: Send + 'static>(
     current: &Current,
     csrf: &str,
     script: bool,
-    cost: Cost,
+    cost: Option<Cost>,
     f: impl FnOnce(&mut Connection, i64) -> Outcome<T> + Send + 'static,
 ) -> Result<T, Response> {
     if !current.csrf_ok(csrf) {
@@ -142,12 +144,13 @@ pub async fn change<T: Send + 'static>(
         return Err(StatusCode::SERVICE_UNAVAILABLE.into_response());
     };
     let uid = current.user.id;
-    let res = if cost.bytes == 0 && cost.entries == 0 {
-        db.call(move |c| f(c, uid)).await
-    } else {
-        notiz::store(&db, uid, cost.bytes, cost.entries, move |c| f(c, uid))
-            .await
-            .map(|r| r.unwrap_or_else(|full| Err(Refused::No(full))))
+    let res = match cost {
+        None => db.call(move |c| f(c, uid)).await,
+        Some(Cost { at, bytes, entries }) => {
+            notiz::store(&db, uid, at, bytes, entries, move |c| f(c, uid))
+                .await
+                .map(|r| r.unwrap_or_else(|full| Err(Refused::No(full))))
+        }
     };
     match res {
         Ok(Ok(v)) => Ok(v),
@@ -206,21 +209,14 @@ pub async fn create(
     Extension(current): Extension<Current>,
     Form(f): Form<NewForm>,
 ) -> Response {
-    let made = change(
-        &state,
-        &current,
-        &f.csrf,
-        false,
-        Cost::default(),
-        move |c, uid| {
-            let lists: &[&str] = if f.lists.is_some() {
-                &DEFAULT_LISTS
-            } else {
-                &[]
-            };
-            boards::create(c, uid, f.space, &f.title, lists)
-        },
-    );
+    let made = change(&state, &current, &f.csrf, false, None, move |c, uid| {
+        let lists: &[&str] = if f.lists.is_some() {
+            &DEFAULT_LISTS
+        } else {
+            &[]
+        };
+        boards::create(c, uid, f.space, &f.title, lists)
+    });
     match made.await {
         Ok(id) => done(false, &format!("/board/{id}")),
         Err(r) => r,
@@ -308,14 +304,9 @@ pub async fn rename(
     Path(id): Path<i64>,
     Form(f): Form<TitleForm>,
 ) -> Response {
-    let res = change(
-        &state,
-        &current,
-        &f.csrf,
-        false,
-        Cost::default(),
-        move |c, uid| boards::rename(c, uid, id, &f.title),
-    );
+    let res = change(&state, &current, &f.csrf, false, None, move |c, uid| {
+        boards::rename(c, uid, id, &f.title)
+    });
     match res.await {
         Ok(()) => done(false, &format!("/board/{id}")),
         Err(r) => r,
@@ -330,19 +321,12 @@ pub async fn delete(
     Form(f): Form<DeleteForm>,
 ) -> Response {
     let confirmed = f.confirmed();
-    let res = change(
-        &state,
-        &current,
-        &f.csrf,
-        false,
-        Cost::default(),
-        move |c, uid| {
-            if !confirmed {
-                return Ok(Err(Refused::No(CONFIRM)));
-            }
-            boards::delete(c, uid, id)
-        },
-    );
+    let res = change(&state, &current, &f.csrf, false, None, move |c, uid| {
+        if !confirmed {
+            return Ok(Err(Refused::No(CONFIRM)));
+        }
+        boards::delete(c, uid, id)
+    });
     match res.await {
         Ok(()) => {
             tracing::info!(board = id, by = %current.user.username, "Board gelöscht");
@@ -362,14 +346,9 @@ pub async fn add_list(
     Path(id): Path<i64>,
     Form(f): Form<TitleForm>,
 ) -> Response {
-    let res = change(
-        &state,
-        &current,
-        &f.csrf,
-        false,
-        Cost::default(),
-        move |c, uid| boards::add_list(c, uid, id, &f.title),
-    );
+    let res = change(&state, &current, &f.csrf, false, None, move |c, uid| {
+        boards::add_list(c, uid, id, &f.title)
+    });
     match res.await {
         Ok(list) => done(false, &format!("/board/{id}#liste-{list}")),
         Err(r) => r,
@@ -383,14 +362,9 @@ pub async fn rename_list(
     Path(list): Path<i64>,
     Form(f): Form<TitleForm>,
 ) -> Response {
-    let res = change(
-        &state,
-        &current,
-        &f.csrf,
-        false,
-        Cost::default(),
-        move |c, uid| boards::rename_list(c, uid, list, &f.title),
-    );
+    let res = change(&state, &current, &f.csrf, false, None, move |c, uid| {
+        boards::rename_list(c, uid, list, &f.title)
+    });
     match res.await {
         Ok(board) => done(false, &format!("/board/{board}#liste-{list}")),
         Err(r) => r,
@@ -431,7 +405,7 @@ pub async fn move_list(
         &current,
         &f.csrf,
         script,
-        Cost::default(),
+        None,
         move |c, uid| match parse_before(&f.before) {
             Ok(before) => boards::move_list(c, uid, list, before),
             Err(r) => Ok(Err(r)),
@@ -459,24 +433,17 @@ pub async fn delete_list(
     Path(list): Path<i64>,
     Form(f): Form<DeleteListForm>,
 ) -> Response {
-    let res = change(
-        &state,
-        &current,
-        &f.csrf,
-        false,
-        Cost::default(),
-        move |c, uid| {
-            if f.confirm.as_deref() != Some("ja") {
-                return Ok(Err(Refused::No(CONFIRM)));
-            }
-            // Was keine Nummer ist, passt zu keiner Karte.
-            let seen = f
-                .cards
-                .split_terminator(',')
-                .map(|s| s.parse().unwrap_or(0));
-            boards::delete_list(c, uid, list, &seen.collect::<Vec<i64>>())
-        },
-    );
+    let res = change(&state, &current, &f.csrf, false, None, move |c, uid| {
+        if f.confirm.as_deref() != Some("ja") {
+            return Ok(Err(Refused::No(CONFIRM)));
+        }
+        // Was keine Nummer ist, passt zu keiner Karte.
+        let seen = f
+            .cards
+            .split_terminator(',')
+            .map(|s| s.parse().unwrap_or(0));
+        boards::delete_list(c, uid, list, &seen.collect::<Vec<i64>>())
+    });
     match res.await {
         Ok(board) => {
             tracing::info!(list, board, by = %current.user.username, "Liste gelöscht");
@@ -493,10 +460,11 @@ pub async fn add_card(
     Path(list): Path<i64>,
     Form(f): Form<TitleForm>,
 ) -> Response {
-    let cost = Cost {
+    let cost = Some(Cost {
+        at: At::List(list),
         bytes: 0,
         entries: 1,
-    };
+    });
     let res = change(&state, &current, &f.csrf, false, cost, move |c, uid| {
         cards::create(c, uid, list, &f.title)
     });

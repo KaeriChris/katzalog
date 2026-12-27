@@ -105,7 +105,7 @@ pub fn add(c: &mut Connection, user: i64, card: i64, raw: &str) -> Outcome<()> {
     })
 }
 
-/// Was [`edit`] mit `raw` beim Kontingent von `user` dazulegt.
+/// Was [`edit`] mit `raw` dazu an Platz braucht.
 pub fn growth(c: &Connection, user: i64, card: i64, id: i64, raw: &str) -> Result<Usage, DbError> {
     let mut add = Usage::default();
     if cards::get(c, user, card, Role::Write)?.is_ok()
@@ -171,7 +171,7 @@ mod tests {
     use crate::{
         boards,
         cards::tests::{card, with_board},
-        quota::usage,
+        quota::shared_bytes,
         search::{self, Filter},
         spaces::{self, Change},
         users,
@@ -225,7 +225,7 @@ mod tests {
                 assert_eq!(add(c, w.bob, k, bad)?, Err(Refused::No(BAD_BODY)));
             }
             add(c, w.bob, k, &"ä".repeat(MAX_BODY))?.unwrap();
-            assert_eq!(usage(c, w.bob)?.bytes, 2 * MAX_BODY as u64);
+            assert_eq!(shared_bytes(c)?, 2 * MAX_BODY as u64);
             let id = of_card(c, k)?[0].id;
             let grow = |c: &Connection, who, body: &str| growth(c, who, k, id, body).unwrap();
             assert_eq!(grow(c, w.bob, "kurz").bytes, 0);

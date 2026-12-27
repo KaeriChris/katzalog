@@ -32,6 +32,7 @@
       <option value="{{ t.id }}"{% if t.id == space %} selected{% endif %}>{{ t.name }}</option>
       {%- endfor %}
     </select>
+    <span class="hint">In geteilten Bereichen sehen alle Mitglieder die Notiz, in „Privat“ nur du.</span>
   </label>
   {%- endif %}
   <label>Titel

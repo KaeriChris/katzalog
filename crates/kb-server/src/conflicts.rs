@@ -687,7 +687,7 @@ mod tests {
         w.apply().await;
         let (anna, private) = (w.anna, w.private);
         w.db.call(move |c| {
-            move_to(c, anna, moved, private)?.unwrap();
+            move_to(c, anna, moved, private, crate::quota::Quota::default())?.unwrap();
             let d = Details {
                 secret: true,
                 ..Details::default()

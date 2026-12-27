@@ -21,6 +21,7 @@ use crate::{
     config::KeyMode,
     db::{self, Db, DbError},
     devices,
+    eintrag::human_size,
     extract::ImageShape,
     images,
     pages::{self, Layout},
@@ -453,8 +454,12 @@ pub struct SettingsView {
     pub extra_hosts: String,
     /// Logo vorhanden (Version).
     pub logo_version: Option<i64>,
-    /// Speicher je Konto in GB, wie im Formular (leer = Vorgabe).
+    /// GB je privatem Bereich, wie im Formular (leer = Vorgabe).
     pub quota_gb: String,
+    /// GB für alle geteilten Bereiche, wie im Formular (leer = Vorgabe).
+    pub quota_shared: String,
+    /// Belegt in allen geteilten Bereichen, wenn gerade bekannt.
+    pub shared_used: Option<String>,
     /// Einträge je Konto, wie im Formular (leer = Vorgabe).
     pub quota_entries: String,
     /// Was gerade gilt.
@@ -499,6 +504,8 @@ fn settings_view(state: &AppState) -> SettingsView {
         extra_hosts: extras.hosts_text(),
         logo_version: state.store.logo_version(),
         quota_gb: shown(custom.gb),
+        quota_shared: shown(custom.shared_gb),
+        shared_used: None,
         quota_entries: shown(custom.entries),
         quota: custom.over(cfg.quota),
         base_quota: cfg.quota,
@@ -520,6 +527,12 @@ pub async fn settings_page(
 ) -> Response {
     let mut v = settings_view(&state);
     v.notice = notice_text(&q.ok);
+    if let Some(db) = state.store.db() {
+        match db.call(|c| quota::shared_bytes(c)).await {
+            Ok(n) => v.shared_used = Some(human_size(n)),
+            Err(e) => return internal(&e),
+        }
+    }
     pages::admin_settings(Layout::new(&state, None, &current), v, StatusCode::OK)
 }
 
@@ -593,15 +606,16 @@ pub async fn settings_save(
     Redirect::to("/admin/einstellungen?ok=gespeichert").into_response()
 }
 
-/// Formular „Speicher je Konto“.
+/// Formular „Speicher“.
 #[derive(Debug, Deserialize)]
 pub struct QuotaForm {
     csrf: String,
     gb: String,
+    shared_gb: String,
     entries: String,
 }
 
-/// Speichert die Grenzen, die für jedes Konto gelten.
+/// Speichert die Grenzen für private und geteilte Bereiche.
 pub async fn quota_save(
     State(state): State<Arc<AppState>>,
     Extension(current): Extension<Current>,
@@ -613,12 +627,13 @@ pub async fn quota_save(
     let Some(db) = state.store.db() else {
         return StatusCode::SERVICE_UNAVAILABLE.into_response();
     };
-    let custom = match quota::Custom::parse(&form.gb, &form.entries) {
+    let custom = match quota::Custom::parse(&form.gb, &form.shared_gb, &form.entries) {
         Ok(c) => c,
         Err(msg) => {
             let mut v = settings_view(&state);
             v.error = Some(msg.to_owned());
             v.quota_gb = form.gb.chars().take(20).collect();
+            v.quota_shared = form.shared_gb.chars().take(20).collect();
             v.quota_entries = form.entries.chars().take(20).collect();
             return pages::admin_settings(
                 Layout::new(&state, None, &current),
@@ -630,7 +645,7 @@ pub async fn quota_save(
     if let Err(e) = db.set_custom_quota(custom).await {
         return internal(&e);
     }
-    tracing::info!(by = %current.user.username, gb = ?custom.gb, entries = ?custom.entries, "Grenzen je Konto gespeichert");
+    tracing::info!(by = %current.user.username, gb = ?custom.gb, shared_gb = ?custom.shared_gb, entries = ?custom.entries, "Grenzen gespeichert");
     Redirect::to("/admin/einstellungen?ok=speicher").into_response()
 }
 

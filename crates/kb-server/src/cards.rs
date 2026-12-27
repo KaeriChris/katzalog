@@ -156,8 +156,8 @@ pub fn create(c: &mut Connection, user: i64, list: i64, title: &str) -> Outcome<
     Ok(Ok((board.id, id)))
 }
 
-/// Was [`update`] mit `body` beim Kontingent von `user` dazulegt. Es gibt nur
-/// eine Fassung, der bisherige eigene Text fällt also weg.
+/// Wie viel Platz [`update`] mit `body` dazu braucht. Es gibt nur eine Fassung,
+/// der bisherige Text fällt also weg.
 pub fn growth(c: &Connection, user: i64, id: i64, body: &str) -> Result<Usage, DbError> {
     let (Ok(card), Some(body)) = (get(c, user, id, Role::Write)?, notes::normalize_body(body))
     else {
@@ -167,14 +167,8 @@ pub fn growth(c: &Connection, user: i64, id: i64, body: &str) -> Result<Usage, D
     if card.body == body {
         return Ok(Usage::default());
     }
-    let own: bool = c.query_row(
-        "SELECT body_by IS ?2 FROM cards WHERE entry_id = ?1",
-        params![id, user],
-        |r| r.get(0),
-    )?;
-    let old = if own { card.body.len() } else { 0 };
     Ok(Usage {
-        bytes: body.len().saturating_sub(old) as u64,
+        bytes: body.len().saturating_sub(card.body.len()) as u64,
         entries: 0,
     })
 }
@@ -717,13 +711,13 @@ pub(crate) mod tests {
             update(c, w.anna, k, 1, "Karte", "abcdef")?.unwrap();
             assert_eq!(grow(c, w.anna, "abcdefgh"), 2);
             assert_eq!(grow(c, w.anna, "abc"), 0);
-            // Wer den Text einer anderen Person ändert, übernimmt ihn ganz.
-            assert_eq!(grow(c, w.bob, "abc"), 3);
-            // Nur der Titel: Der Text bleibt bei der ersten Person.
+            // Wer schreibt, ist egal: Der Text liegt im selben Bereich.
+            assert_eq!(grow(c, w.bob, "abc"), 0);
+            assert_eq!(grow(c, w.bob, "abcdefg"), 1);
             assert_eq!(grow(c, w.bob, "abcdef"), 0);
             update(c, w.bob, k, 2, "Neu", "abcdef")?.unwrap();
-            assert_eq!(crate::quota::usage(c, w.anna)?.bytes, 6);
-            assert_eq!(crate::quota::usage(c, w.bob)?.bytes, 0);
+            assert_eq!(crate::quota::shared_bytes(c)?, 6);
+            assert_eq!(crate::quota::usage(c, w.anna)?.bytes, 0);
             // Wer nicht zugreifen darf, erfährt auch hier nichts.
             assert_eq!(grow(c, w.eve, "x"), 0);
             Ok(())
@@ -840,11 +834,11 @@ pub(crate) mod tests {
             let board = boards::create(c, w.anna, w.space, "Neu", &["x"])?.unwrap();
             let list = boards::lists(c, board)?[0].id;
             fill(c, list);
-            spaces::delete_shared(c, w.space)?;
+            spaces::delete_shared(c, w.space)?.unwrap();
             empty(c);
             assert_eq!(count(c, "boards"), 0);
             // Privater Bereich: geht mit dem Konto.
-            let own = spaces::list_for(c, w.eve)?[0].space.id;
+            let own = spaces::tests::private_of(c, w.eve);
             let board = boards::create(c, w.eve, own, "Privat", &["x"])?.unwrap();
             let list = boards::lists(c, board)?[0].id;
             create(c, w.eve, list, "Karte")?.unwrap();
@@ -860,9 +854,12 @@ pub(crate) mod tests {
     async fn cards_never_leave_the_space_of_their_board() {
         with_board(|c, w| {
             let k = card(c, &w, 0, "Karte");
-            let own = spaces::list_for(c, w.anna)?[0].space.id;
+            let own = spaces::tests::private_of(c, w.anna);
             let gone = Err(Denied::NotFound);
-            assert_eq!(entries::move_to(c, w.anna, k, own)?, gone);
+            assert_eq!(
+                entries::move_to(c, w.anna, k, own, crate::quota::Quota::default())?,
+                Err(Denied::NotFound.into())
+            );
             let details = entries::Details::default();
             assert_eq!(entries::classify(c, w.anna, k, &details)?.map(|_| ()), gone);
             assert_eq!(entries::move_to_fixed(c, w.anna, k)?.map(|_| ()), gone);
@@ -1001,7 +998,8 @@ pub(crate) mod tests {
             update(c, w.anna, k, 2, "Zaun", "anders")?.unwrap();
             assert!(find(c, w.bob, "lasur", None).is_empty());
             let used = crate::quota::usage(c, w.anna)?;
-            assert_eq!((used.entries, used.bytes), (1, 6 + 6));
+            assert_eq!((used.entries, used.bytes), (1, 0));
+            assert_eq!(crate::quota::shared_bytes(c)?, 6 + 6);
             Ok(())
         })
         .await;

@@ -503,7 +503,7 @@ mod tests {
                 .unwrap()
                 .unwrap();
             entries::classify(c, anna, a, &set(None))?.unwrap().unwrap();
-            entries::move_to(c, anna, b, private)?.unwrap();
+            entries::move_to(c, anna, b, private, crate::quota::Quota::default())?.unwrap();
             Ok(())
         })
         .await

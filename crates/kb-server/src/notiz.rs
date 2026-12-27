@@ -27,7 +27,7 @@ use crate::{
     notes::{self, Content, Note, Saved},
     notiz_verlauf::{Compared, author_label, compare},
     pages::{self, Layout, Section},
-    quota::{self, Usage},
+    quota::{self, At, Usage},
     session::Current,
     spaces::{self, Denied, Role},
     token,
@@ -415,11 +415,12 @@ fn wants_preview(form: &NoteForm) -> bool {
     form.action.as_deref() == Some("vorschau")
 }
 
-/// Speichert Text mit `f`, wenn dafür noch Platz ist: `bytes` mehr und
+/// Speichert Text mit `f`, wenn bei `at` noch Platz ist: `bytes` mehr und
 /// `entries` neue Notizen. Sonst kommt die Meldung für die Seite zurück.
 pub async fn store<T: Send + 'static>(
     db: &Db,
     user: i64,
+    at: At,
     bytes: usize,
     entries: u64,
     f: impl FnOnce(&mut Connection) -> Result<T, DbError> + Send + 'static,
@@ -428,7 +429,7 @@ pub async fn store<T: Send + 'static>(
         bytes: bytes as u64,
         entries,
     };
-    store_sized(db, user, move |_| Ok(add), f).await
+    store_sized(db, user, at, move |_| Ok(add), f).await
 }
 
 /// Wie [`store`], wenn erst die Datenbank weiß, wie viel dazukommt. Kommt nichts
@@ -436,6 +437,7 @@ pub async fn store<T: Send + 'static>(
 pub async fn store_sized<T: Send + 'static>(
     db: &Db,
     user: i64,
+    at: At,
     size: impl FnOnce(&Connection) -> Result<Usage, DbError> + Send + 'static,
     f: impl FnOnce(&mut Connection) -> Result<T, DbError> + Send + 'static,
 ) -> Result<Result<T, &'static str>, DbError> {
@@ -451,7 +453,7 @@ pub async fn store_sized<T: Send + 'static>(
     db.call(move |c| {
         let add = size(c)?;
         if add != Usage::default()
-            && let Err(full) = quota::check(c, user, quota, add)?
+            && let Err(full) = quota::check(c, user, at, quota, add)?
         {
             return Ok(Err(full.message()));
         }
@@ -490,7 +492,7 @@ pub async fn create(
         return StatusCode::SERVICE_UNAVAILABLE.into_response();
     };
     let uid = current.user.id;
-    let stored = store(&db, uid, body.len(), 1, move |c| {
+    let stored = store(&db, uid, At::Space(space), body.len(), 1, move |c| {
         notes::create(c, uid, space, &title, &body)
     });
     match stored.await {
@@ -710,7 +712,7 @@ pub async fn save(
     let base = form.stand.unwrap_or_default();
     let own = Content { title, body };
     let sent = own.clone();
-    let stored = store(&db, uid, own.body.len(), 0, move |c| {
+    let stored = store(&db, uid, At::Entry(id), own.body.len(), 0, move |c| {
         notes::update(c, uid, id, base, &sent.title, &sent.body)
     });
     match stored.await {

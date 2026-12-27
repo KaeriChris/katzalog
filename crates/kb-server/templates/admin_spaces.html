@@ -5,13 +5,13 @@
 
 <section class="card">
   <h2>Geteilte Bereiche</h2>
-  <p class="hint">Hier stehen nur Namen und Mitglieder. Inhalte sehen auch Admins nur, wenn sie selbst Mitglied sind. Private Bereiche erscheinen hier nicht. Hat ein Bereich niemanden Aktives mit „Verwalten“, kannst du einem vorhandenen aktiven Mitglied die Verwaltung geben (nicht dir selbst); neue Konten lassen sich so nicht hineinbringen. Ein Bereich ganz ohne Mitglieder lässt sich löschen.</p>
+  <p class="hint">Hier stehen nur Namen und Mitglieder. Inhalte sehen auch Admins nur, wenn sie selbst Mitglied sind. Private Bereiche erscheinen hier nicht. Hat ein Bereich niemanden Aktives mit „Verwalten“, kannst du einem vorhandenen aktiven Mitglied die Verwaltung geben (nicht dir selbst); neue Konten lassen sich so nicht hineinbringen. Bei der gemeinsamen Ablage geht das mit jedem aktiven Konto. Ein Bereich ganz ohne Mitglieder lässt sich löschen, die gemeinsame Ablage nicht.</p>
   <table class="table">
     <thead><tr><th>Name</th><th>Mitglieder</th><th>Verwalten</th><th><span class="sr-only">Aktion</span></th></tr></thead>
     <tbody>
     {%- for r in v.rows %}
       <tr{% if r.orphaned %} class="warn"{% endif %}>
-        <td>{{ r.name }}</td>
+        <td>{{ r.name }}{% if r.common %} <span class="badge">für alle</span>{% endif %}</td>
         <td>{{ r.members }}</td>
         <td>
           {%- for (name, disabled) in r.managers %}{% if !loop.first %}, {% endif %}{{ name }}{% if *disabled %} (gesperrt){% endif %}{% endfor %}
@@ -22,7 +22,7 @@
           {%- if !r.candidates.is_empty() %}
           <form method="post" action="/admin/bereiche/{{ r.id }}/verwalter" class="row-actions">
             <input type="hidden" name="csrf" value="{{ csrf }}">
-            <label>Mitglied
+            <label>Konto
               <select name="user_id">
                 {%- for (uid, name) in r.candidates %}
                 <option value="{{ uid }}">{{ name }}</option>
@@ -31,7 +31,7 @@
             </label>
             <button type="submit" class="btn-quiet">Verwaltung geben</button>
           </form>
-          {%- else if r.members == 0 %}
+          {%- else if r.members == 0 && !r.common %}
           <form method="post" action="/admin/bereiche/{{ r.id }}/loeschen" class="row-actions">
             <input type="hidden" name="csrf" value="{{ csrf }}">
             <button type="submit" class="btn-quiet">Leeren Bereich löschen</button>
