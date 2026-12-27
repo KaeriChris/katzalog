@@ -459,6 +459,13 @@ function inCode(state, pos) {
   return false;
 }
 
+/** Auswahl ohne Leerzeichen am Rand: Die bleiben neben dem Link stehen. */
+function trimmed(state, { from, to }) {
+  const text = state.sliceDoc(from, to);
+  if (!text.trim()) return { from, to, text: "" };
+  return { from: from + text.length - text.trimStart().length, to: to - text.length + text.trimEnd().length, text: text.trim() };
+}
+
 /** Nummer aus der Adresse einer Notiz dieser App, sonst nichts. */
 function noteAddress(text) {
   if (!WEB.test(text)) return null;
@@ -654,8 +661,7 @@ function setUp(form) {
 
   /** Knopf: sucht nach dem markierten Text oder zeigt die zuletzt geänderten Notizen. */
   function noteLink() {
-    const { from, to } = view.state.selection.main;
-    const text = view.state.sliceDoc(from, to).trim();
+    const { from, to, text } = trimmed(view.state, view.state.selection.main);
     const usable = !!text && !/[[\]\n]/.test(text);
     const at = usable ? from : to;
     const insert = "[[" + (usable ? text : "");
@@ -840,7 +846,8 @@ function setUp(form) {
     const note = noteAddress(text.trim());
     if (note && !/[\n[\]]/.test(picked) && !inCode(view.state, main.from) &&
       !/[(<]/.test(view.state.sliceDoc(Math.max(0, main.from - 1), main.from))) {
-      linkNote(note, WEB.test(picked) ? "" : picked.trim(), main.from, main.to, "input.paste");
+      const { from, to, text: label } = trimmed(view.state, main);
+      linkNote(note, WEB.test(label) ? "" : label, from, to, "input.paste");
       return true;
     }
     if (WEB.test(text.trim()) && picked.trim() && !/[\n[\]]/.test(picked) && !WEB.test(picked)) {

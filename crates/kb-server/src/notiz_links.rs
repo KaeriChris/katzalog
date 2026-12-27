@@ -39,14 +39,18 @@ fn line(fields: &[&str]) -> String {
     out
 }
 
-/// Suchwörter beim Tippen. Ein angefangenes letztes Wort ist zu kurz für die
-/// Suche nach Wortteilen und zählt noch nicht. Was sich nicht suchen lässt,
-/// ergibt `None`.
-fn words(raw: &str) -> Option<Vec<String>> {
+/// Suche nach Notizen beim Tippen. Ein angefangenes letztes Wort, das für die
+/// Suche nach Wortteilen zu kurz ist, muss ein Wort im Titel beginnen. Was sich
+/// nicht suchen lässt, ergibt `None`.
+fn query(raw: &str) -> Option<(Vec<String>, Filter)> {
     let mut words = search::parse(raw).ok()?;
     let typing = !raw.ends_with(char::is_whitespace);
-    words.pop_if(|w| typing && w.chars().count() < MIN_PART);
-    Some(words)
+    let filter = Filter {
+        form: Some(Kind::Note),
+        title_word: words.pop_if(|w| typing && w.chars().count() < MIN_PART),
+        ..Filter::default()
+    };
+    Some((words, filter))
 }
 
 /// Eingabe hinter `[[`.
@@ -69,7 +73,7 @@ pub async fn offers(
     let Some(db) = state.store.db() else {
         return StatusCode::SERVICE_UNAVAILABLE.into_response();
     };
-    let Some(words) = words(&form.q) else {
+    let Some((words, filter)) = query(&form.q) else {
         return String::new().into_response();
     };
     let uid = current.user.id;
@@ -80,10 +84,6 @@ pub async fn offers(
         .call(move |c| {
             // Wandert mit, damit der Platz bis zum Ende der Arbeit belegt bleibt.
             let _slot = slot;
-            let filter = Filter {
-                form: Some(Kind::Note),
-                ..Filter::default()
-            };
             search::find(c, uid, &words, &filter, 0)
         })
         .await;
@@ -141,15 +141,36 @@ pub async fn titles(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::{
+        cards::tests::{card, with_board},
+        notes,
+    };
 
-    #[test]
-    fn a_started_word_waits_until_it_is_long_enough() {
-        let w = |raw| words(raw).unwrap();
-        assert!(w("").is_empty() && w("P").is_empty());
-        assert_eq!(w("Pla"), ["pla"]);
-        assert_eq!(w("Plan B"), ["plan"]);
-        assert_eq!(w("Plan B "), ["plan", "b"]);
-        assert_eq!(words("..."), None);
+    #[tokio::test]
+    async fn a_short_started_word_looks_at_titles() {
+        with_board(|c, w| {
+            for (title, body) in [("KI", "x"), ("Plan Beet", "x"), ("Kiste", "Plan")] {
+                notes::create(c, w.anna, w.space, title, body)?.unwrap();
+            }
+            card(c, &w, 0, "Kino");
+            let find = |raw: &str| -> Vec<String> {
+                let (words, filter) = query(raw).unwrap();
+                let found = search::find(c, w.bob, &words, &filter, 0).unwrap();
+                let mut titles: Vec<_> = found.hits.into_iter().map(|h| h.title).collect();
+                titles.sort_unstable();
+                titles
+            };
+            assert_eq!(find(""), ["KI", "Kiste", "Plan Beet"]);
+            assert_eq!(find("ki"), ["KI", "Kiste"]);
+            assert_eq!(find("ki "), ["KI"]);
+            assert_eq!(find("b"), ["Plan Beet"]);
+            assert!(find("x").is_empty() && find("la").is_empty());
+            assert_eq!(find("Plan"), ["Kiste", "Plan Beet"]);
+            assert_eq!(find("Plan B"), ["Plan Beet"]);
+            assert!(query("...").is_none());
+            Ok(())
+        })
+        .await;
     }
 
     #[test]

@@ -248,6 +248,7 @@ impl Search {
             from,
             to,
             linkable_to: None,
+            title_word: None,
         };
         if tag.is_some() && filter.tag.is_none() {
             error = Some("Bitte nur einen Tag eingeben, höchstens 50 Zeichen und ohne Komma.");

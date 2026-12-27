@@ -201,6 +201,8 @@ pub struct Filter {
     pub to: Option<String>,
     /// Nur Notizen und Dateien, die noch nicht an dieser Karte hängen.
     pub linkable_to: Option<i64>,
+    /// Ein Wort im Titel fängt so an (gefaltet, aus [`parse`]).
+    pub title_word: Option<String>,
 }
 
 impl Filter {
@@ -246,6 +248,13 @@ impl Filter {
             out.push(format!(
                 "e.kind IN ('note', 'file') AND NOT EXISTS (SELECT 1 FROM card_links x \
                  WHERE x.card_id = {p} AND x.entry_id = e.id)"
+            ));
+        }
+        if let Some(word) = &self.title_word {
+            let p = bind(Value::Text(word.clone()));
+            out.push(format!(
+                "e.id IN (SELECT rowid FROM search_entries \
+                 WHERE instr(' ' || title, ' ' || {p}) > 0)"
             ));
         }
         for (op, date) in [(">=", &self.from), ("<=", &self.to)] {
