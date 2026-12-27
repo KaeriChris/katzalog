@@ -119,12 +119,20 @@ const MIGRATIONS: &[(&str, &str)] = &[
         "type_fields",
         include_str!("../migrations/0035_type_fields.sql"),
     ),
+    (
+        "texts_read",
+        include_str!("../migrations/0036_texts_read.sql"),
+    ),
 ];
 
 /// Anzahl aufbewahrter Backups vor Migrationen.
 const KEEP_BACKUPS: usize = 5;
 /// So lange wartet eine Verbindung auf Sperren einer anderen.
 const BUSY_TIMEOUT_MS: i64 = 5000;
+/// Zwischenspeicher je Verbindung in KiB. Jede Seite, die nicht darin liegt, muss
+/// SQLCipher neu prüfen und entschlüsseln; mit der Vorgabe von 2 MiB dauern
+/// Listen bei Zehntausenden Einträgen dadurch ein Vielfaches.
+const CACHE_KIB: i64 = 64 * 1024;
 const DB_FILE: &str = "knowledgebase.db";
 
 /// Fehler der Datenbankschicht.
@@ -395,6 +403,7 @@ pub(crate) fn open_keyed(path: &Path, key: &[u8; 32]) -> Result<Connection, DbEr
          PRAGMA trusted_schema = OFF;
          PRAGMA cell_size_check = ON;",
     )?;
+    conn.pragma_update(None, "cache_size", -CACHE_KIB)?;
     conn.pragma_update(None, "busy_timeout", BUSY_TIMEOUT_MS)?;
     crate::search::register(&conn)?;
     // Datei-Rechte nur für den Besitzer (auch WAL/SHM entstehen im 0700-Verzeichnis).
