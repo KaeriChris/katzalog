@@ -1,18 +1,26 @@
-//! Verknüpfungen von Karten zu Notizen und Dateien, dazu die Frage, wo eine
-//! Notiz oder Datei verwendet wird.
+//! Verknüpfungen von Karten zu Notizen und Dateien, Links zwischen Notizen, dazu
+//! die Frage, wo eine Notiz oder Datei verwendet wird.
 //!
 //! Eine Verknüpfung gibt keine Rechte. Karte und Ziel können in verschiedenen
 //! Bereichen liegen; jede Seite zeigt die andere nur, wenn das Konto sie lesen
 //! darf, und verrät sonst nicht, dass es sie gibt. Setzen und lösen braucht
 //! „Schreiben“ an der Karte und „Lesen“ am Ziel.
+//!
+//! Links zwischen Notizen stehen im Text (`[](/notiz/5)`, Migration 0032). Sie
+//! enthalten nur die Nummer; den Titel bekommt beim Anzeigen nur, wer die Notiz
+//! lesen darf ([`titles`]).
 
-use rusqlite::Connection;
+use std::collections::BTreeSet;
+
+use rusqlite::{Connection, params};
 
 use crate::{
     boards::{Outcome, Refused},
     cards,
     db::DbError,
     entries::{self, Kind},
+    markdown::{self, Titles},
+    search,
     spaces::{self, Denied, Role},
 };
 
@@ -53,7 +61,7 @@ pub struct CardRef {
     pub done: bool,
 }
 
-/// Notiz, die eine Datei als Bild zeigt.
+/// Notiz, die eine Datei als Bild zeigt oder eine andere Notiz verlinkt.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NoteRef {
     /// Notiz.
@@ -67,7 +75,7 @@ pub struct NoteRef {
 pub struct UsedBy {
     /// Karten.
     pub cards: Vec<CardRef>,
-    /// Notizen, die sie als Bild zeigen.
+    /// Notizen, die sie als Bild zeigen oder verlinken.
     pub notes: Vec<NoteRef>,
 }
 
@@ -108,12 +116,42 @@ pub fn of_card(c: &Connection, user: i64, card: i64) -> Result<Vec<Target>, DbEr
     Ok(rows.collect::<Result<_, _>>()?)
 }
 
-/// Notizen, die den Eintrag als Bild zeigen, neueste zuerst, höchstens
-/// [`MAX_USES`].
+/// Titel der Notizen `ids`, die `user` lesen darf. Was fehlt, gibt es nicht oder
+/// ist verborgen; der Aufrufer unterscheidet das nicht.
+pub fn titles(c: &Connection, user: i64, ids: &BTreeSet<i64>) -> Result<Titles, DbError> {
+    if ids.is_empty() {
+        return Ok(Titles::new());
+    }
+    let mut stmt = c.prepare(&format!(
+        "SELECT e.id, e.title FROM entries e \
+         WHERE e.id IN (SELECT value FROM json_each(?2)) AND e.kind = 'note' \
+         AND e.space_id IN ({})",
+        spaces::READABLE_IDS_SQL
+    ))?;
+    let rows = stmt.query_map(params![user, search::json_ids(ids)], |r| {
+        Ok((r.get(0)?, r.get(1)?))
+    })?;
+    Ok(rows.collect::<Result<_, _>>()?)
+}
+
+/// Titel zu allen Links auf Notizen in `texts`, siehe [`titles`].
+pub fn titles_in<'a>(
+    c: &Connection,
+    user: i64,
+    texts: impl IntoIterator<Item = &'a str>,
+) -> Result<Titles, DbError> {
+    let ids = texts.into_iter().flat_map(markdown::note_links).collect();
+    titles(c, user, &ids)
+}
+
+/// Notizen, die den Eintrag als Bild zeigen oder verlinken, neueste zuerst,
+/// höchstens [`MAX_USES`].
 fn notes_of(c: &Connection, user: i64, entry: i64) -> Result<Vec<NoteRef>, DbError> {
     let mut stmt = c.prepare(&format!(
-        "SELECT e.id, e.title FROM note_images x JOIN entries e ON e.id = x.note_id \
-         WHERE x.entry_id = ?2 AND e.space_id IN ({}) ORDER BY e.id DESC LIMIT ?3",
+        "SELECT e.id, e.title FROM entries e WHERE e.id IN \
+         (SELECT note_id FROM note_images WHERE entry_id = ?2 \
+          UNION ALL SELECT note_id FROM note_links WHERE target_id = ?2) \
+         AND e.space_id IN ({}) ORDER BY e.id DESC LIMIT ?3",
         spaces::READABLE_IDS_SQL
     ))?;
     let max = i64::try_from(MAX_USES).unwrap_or(i64::MAX);
@@ -311,6 +349,60 @@ mod tests {
             assert_eq!(at(c, w.anna, a), [n]);
             c.execute("DELETE FROM entries WHERE id = ?1", [a])?;
             assert_eq!(notes::get(c, w.bob, n, Role::Read)?.unwrap().body, text);
+            Ok(())
+        })
+        .await;
+    }
+
+    #[tokio::test]
+    async fn notes_show_where_they_are_linked() {
+        with_board(|c, w| {
+            let own = private(c, w.anna);
+            let at = |c: &Connection, who, id| -> Vec<i64> {
+                let used = used_by(c, who, id).unwrap();
+                used.notes.iter().map(|n| n.id).collect()
+            };
+            let seen = |c: &Connection, who, text: &str| -> Vec<String> {
+                titles_in(c, who, [text]).unwrap().into_values().collect()
+            };
+            let (a, b) = (
+                note(c, w.anna, w.space, "Ziel"),
+                note(c, w.anna, own, "Geheimes Ziel"),
+            );
+            let text = format!("[](/notiz/{a}) [](/notiz/{a}) [x](/notiz/{b}) [](/notiz/9999)");
+            let n = notes::create(c, w.anna, w.space, "Notiz", &text)?.unwrap();
+            let hidden = notes::create(c, w.anna, own, "Privat", &text)?.unwrap();
+            // Rückverweise: Bob erfährt nichts von Annas privater Notiz.
+            assert_eq!(at(c, w.anna, a), [hidden, n]);
+            assert_eq!(at(c, w.bob, a), [n]);
+            assert!(at(c, w.eve, a).is_empty());
+            // Titel: nur, was man lesen darf. Karten sind keine Notizen.
+            assert_eq!(seen(c, w.anna, &text), ["Ziel", "Geheimes Ziel"]);
+            assert_eq!(seen(c, w.bob, &text), ["Ziel"]);
+            assert!(seen(c, w.eve, &text).is_empty());
+            let k = card(c, &w, 0, "Karte");
+            assert!(seen(c, w.anna, &format!("[](/notiz/{k})")).is_empty());
+
+            // Umbenennen wirkt überall, ohne die andere Notiz zu ändern.
+            notes::update(c, w.anna, a, 1, "Neuer Name", "Text")?.unwrap();
+            assert_eq!(seen(c, w.bob, &text), ["Neuer Name"]);
+            assert_eq!(notes::get(c, w.bob, n, Role::Read)?.unwrap().version, 1);
+
+            // Speichern und Zurücksetzen halten den Stand nach; sich selbst zählt nicht.
+            notes::update(c, w.anna, n, 1, "Notiz", &format!("[ich](/notiz/{n})"))?.unwrap();
+            assert!(at(c, w.bob, a).is_empty() && at(c, w.bob, n).is_empty());
+            notes::restore(c, w.anna, n, 2, 1)?.unwrap();
+            assert_eq!(at(c, w.bob, a), [n]);
+            // Wer den Bereich verlässt, sieht weder Titel noch Rückverweis.
+            spaces::change_member(c, w.space, Change::Remove(w.bob))?.unwrap();
+            assert!(seen(c, w.bob, &text).is_empty() && at(c, w.bob, a).is_empty());
+
+            // Beide Seiten lassen sich löschen, der Text bleibt.
+            notes::delete(c, w.anna, hidden)?.unwrap();
+            assert_eq!(at(c, w.anna, a), [n]);
+            notes::delete(c, w.anna, a)?.unwrap();
+            assert_eq!(notes::get(c, w.anna, n, Role::Read)?.unwrap().body, text);
+            assert_eq!(seen(c, w.anna, &text), ["Geheimes Ziel"]);
             Ok(())
         })
         .await;

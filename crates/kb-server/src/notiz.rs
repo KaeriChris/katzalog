@@ -85,7 +85,7 @@ struct NotePage {
     /// Tags mit kodierter Adresse.
     tags: Vec<String>,
     tags_action: String,
-    /// Karten, die diese Notiz verwenden.
+    /// Karten und Notizen, die auf diese Notiz verweisen.
     used_by: UsedBy,
     suggestions: Vec<String>,
     notice: Option<&'static str>,
@@ -322,6 +322,14 @@ fn check(form: &NoteForm) -> Result<(String, String), &'static str> {
     Ok((title, body))
 }
 
+/// Rendert einen Text so, wie `user` ihn sehen darf.
+async fn rendered(db: &Db, user: i64, body: String) -> Result<String, DbError> {
+    let (titles, body) = db
+        .call(move |c| Ok((links::titles_in(c, user, [&*body])?, body)))
+        .await?;
+    Ok(markdown::render_note(&body, &titles))
+}
+
 /// Zeigt das Formular erneut, mit Vorschau oder Fehler.
 async fn again(
     state: &AppState,
@@ -342,7 +350,13 @@ async fn again(
         },
     };
     // Vorschau nur für gültigen Text; zu lange Texte werden nicht gerendert.
-    let preview = notes::normalize_body(&form.body).map(|b| markdown::render_note(&b));
+    let preview = match notes::normalize_body(&form.body).filter(|_| error.is_none()) {
+        Some(b) => match rendered(&db, uid, b).await {
+            Ok(html) => Some(html),
+            Err(e) => return db_error(&e),
+        },
+        None => None,
+    };
     // Eingaben wieder anzeigen, aber höchstens so viel, wie erlaubt ist.
     let body: String = form.body.chars().take(notes::MAX_NOTE).collect();
     let title: String = form.title.chars().take(entries::MAX_TITLE).collect();
@@ -355,7 +369,7 @@ async fn again(
             body,
             targets,
             space: form.space.unwrap_or_default(),
-            preview: if error.is_none() { preview } else { None },
+            preview,
             error,
             max: notes::MAX_NOTE,
             stand: form.stand.unwrap_or_default(),
@@ -385,9 +399,15 @@ pub async fn preview(
     if !current.csrf_ok(&form.csrf) {
         return pages::csrf_failed(&state);
     }
-    match notes::normalize_body(&form.body) {
-        Some(body) => Html(markdown::render_note(&body)).into_response(),
-        None => StatusCode::UNPROCESSABLE_ENTITY.into_response(),
+    let Some(db) = state.store.db() else {
+        return StatusCode::SERVICE_UNAVAILABLE.into_response();
+    };
+    let Some(body) = notes::normalize_body(&form.body) else {
+        return StatusCode::UNPROCESSABLE_ENTITY.into_response();
+    };
+    match rendered(&db, current.user.id, body).await {
+        Ok(html) => Html(html).into_response(),
+        Err(e) => db_error(&e),
     }
 }
 
@@ -533,10 +553,12 @@ async fn show(
             } else {
                 Vec::new()
             };
-            Ok((tags, suggestions, links::used_by(c, uid, id)?))
+            let titles = links::titles_in(c, uid, [&*note.body])?;
+            let used_by = links::used_by(c, uid, id)?;
+            Ok((tags, suggestions, used_by, titles, note.body))
         })
         .await;
-    let (tags, suggestions, used_by) = match extra {
+    let (tags, suggestions, used_by, titles, body) = match extra {
         Ok(v) => v,
         Err(e) => return db_error(&e),
     };
@@ -551,8 +573,8 @@ async fn show(
             created: token::format_utc(e.created_at),
             version: note.version,
             updated: (e.updated_at != e.created_at).then(|| token::format_utc(e.updated_at)),
-            html: markdown::render_note(&note.body),
-            has_images: !markdown::images(&note.body).is_empty(),
+            html: markdown::render_note(&body, &titles),
+            has_images: !markdown::images(&body).is_empty(),
             can_write,
             live: LiveView::new(format!("/notiz/{id}/live"), note.version),
             tags,

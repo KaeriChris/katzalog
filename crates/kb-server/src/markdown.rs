@@ -4,11 +4,13 @@
 //! werden zu HTML. Rohes HTML aus der Notiz wird nie übernommen, sondern als
 //! Text gezeigt. Links nur mit `http`, `https`, `mailto` oder relativ;
 //! Bilder werden zu Links (nichts wird automatisch geladen). Nur in Notizen
-//! erscheinen Bilder aus der Ablage ([`render_note`]). Ohne Stil-,
-//! Klassen- und ID-Attribute: Tabellen-Ausrichtung und Code-Sprache fallen
-//! weg. Wiki-Links sind aus (RUSTSEC-2026-0433).
+//! erscheinen Bilder aus der Ablage ([`render_note`]). Links auf Notizen ohne
+//! eigenen Text (`[](/notiz/5)`) zeigen den Titel, aber nur, wenn ihn der
+//! Aufrufer für diese Person mitgibt. Ohne Stil-, Klassen- und ID-Attribute:
+//! Tabellen-Ausrichtung und Code-Sprache fallen weg. Wiki-Links sind aus
+//! (RUSTSEC-2026-0433).
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use pulldown_cmark::{CodeBlockKind, CowStr, Event, LinkType, Options, Parser, Tag, TagEnd};
 
@@ -43,10 +45,30 @@ const OPTIONS: Options = Options::ENABLE_TABLES
     .union(Options::ENABLE_STRIKETHROUGH)
     .union(Options::ENABLE_TASKLISTS);
 
+/// Titel von Notizen, die eine Person lesen darf.
+pub type Titles = BTreeMap<i64, String>;
+
+/// Text eines Links auf eine Notiz, die es nicht gibt oder die man nicht lesen
+/// darf. Bewusst derselbe, damit er nichts verrät.
+pub const NO_NOTE: &str = "Notiz nicht verfügbar";
+
+/// So viele Titel setzt eine Anzeige höchstens ein, damit viele kurze Links
+/// auf einen langen Titel keine riesige Seite ergeben.
+const MAX_TITLES: usize = 2000;
+
 /// Nummer aus `/eintrag/<Nummer>`, der Adresse eines Bildes aus der Ablage.
-/// Alles andere (Zusätze, andere Server, führende Nullen) ist keine.
 fn entry_of(url: &str) -> Option<i64> {
-    let id = url.strip_prefix("/eintrag/")?;
+    number_after("/eintrag/", url)
+}
+
+/// Nummer aus `/notiz/<Nummer>`.
+fn note_of(url: &str) -> Option<i64> {
+    number_after("/notiz/", url)
+}
+
+/// Alles andere (Zusätze, andere Server, führende Nullen) ist keine Nummer.
+fn number_after(path: &str, url: &str) -> Option<i64> {
+    let id = url.strip_prefix(path)?;
     let plain = id.bytes().all(|b| b.is_ascii_digit()) && !id.starts_with('0');
     plain.then(|| id.parse().ok()).flatten()
 }
@@ -61,8 +83,21 @@ pub fn images(src: &str) -> BTreeSet<i64> {
         .collect()
 }
 
-/// Maskiert Text für ein Attribut in doppelten Anführungszeichen.
-fn attribute(text: &str) -> String {
+/// Notizen, auf die ein Text verlinkt. Ein Bild mit so einer Adresse zählt
+/// mit, weil es als Link erscheint.
+pub fn note_links(src: &str) -> BTreeSet<i64> {
+    Parser::new_ext(src, OPTIONS)
+        .filter_map(|ev| match ev {
+            Event::Start(Tag::Link { dest_url, .. } | Tag::Image { dest_url, .. }) => {
+                note_of(&dest_url)
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+/// Maskiert Text für HTML, auch in doppelten Anführungszeichen.
+fn escape(text: &str) -> String {
     text.replace('&', "&amp;")
         .replace('"', "&quot;")
         .replace('<', "&lt;")
@@ -84,7 +119,7 @@ impl Picture {
         let Self { id, alt, .. } = self;
         let img = format!(
             r#"<img src="/eintrag/{id}/vorschau/gross" alt="{}" loading="lazy">"#,
-            attribute(alt)
+            escape(alt)
         );
         if linked {
             img
@@ -94,19 +129,23 @@ impl Picture {
     }
 }
 
-/// Rendert Markdown als HTML (ohne umschließendes Element).
-pub fn render(src: &str) -> String {
-    to_html(src, false)
+/// Rendert Markdown als HTML (ohne umschließendes Element). `titles` enthält
+/// die Titel zu [`note_links`], die der Leser sehen darf.
+pub fn render(src: &str, titles: &Titles) -> String {
+    to_html(src, titles, false)
 }
 
 /// Wie [`render`], zeigt aber Bilder aus der Ablage: `![Text](/eintrag/5)`.
-pub fn render_note(src: &str) -> String {
-    to_html(src, true)
+pub fn render_note(src: &str, titles: &Titles) -> String {
+    to_html(src, titles, true)
 }
 
-fn to_html(src: &str, pictures: bool) -> String {
+fn to_html(src: &str, titles: &Titles, pictures: bool) -> String {
     let mut open: Vec<Open> = Vec::new();
     let mut picture: Option<Picture> = None;
+    // Notiz, deren Link gerade aufging und noch keinen Text hat.
+    let mut bare: Option<i64> = None;
+    let mut left = MAX_TITLES;
     let events = Parser::new_ext(src, OPTIONS).filter_map(|ev| {
         if let Some(p) = &mut picture {
             match ev {
@@ -130,12 +169,32 @@ fn to_html(src: &str, pictures: bool) -> String {
             && let Event::Start(Tag::Image { dest_url, .. }) = &ev
             && let Some(id) = entry_of(dest_url)
         {
+            // Ein Bild ist auch Inhalt eines Links.
+            bare = None;
             picture = Some(Picture {
                 id,
                 alt: String::new(),
                 inner: 0,
             });
             return None;
+        }
+        match (&ev, bare.take()) {
+            (Event::End(TagEnd::Link | TagEnd::Image), Some(id)) => {
+                open.pop();
+                let title = match titles.get(&id) {
+                    Some(_) if left == 0 => "Notiz",
+                    Some(t) => {
+                        left -= 1;
+                        t
+                    }
+                    None => NO_NOTE,
+                };
+                return Some(Event::InlineHtml(format!("{}</a>", escape(title)).into()));
+            }
+            (Event::Start(Tag::Link { dest_url, .. } | Tag::Image { dest_url, .. }), _) => {
+                bare = note_of(dest_url)
+            }
+            _ => {}
         }
         allowed(ev, &mut open)
     });
@@ -235,6 +294,14 @@ fn allowed<'a>(ev: Event<'a>, open: &mut Vec<Open>) -> Option<Event<'a>> {
 mod tests {
     use super::*;
 
+    fn render(src: &str) -> String {
+        super::render(src, &Titles::new())
+    }
+
+    fn render_note(src: &str) -> String {
+        super::render_note(src, &Titles::new())
+    }
+
     #[test]
     fn raw_html_is_text() {
         let h = render("Hallo <script>alert(1)</script>\n\n<img src=x onerror=alert(1)>\n");
@@ -326,6 +393,40 @@ mod tests {
     fn pictures_are_listed_once_and_not_from_code() {
         let src = "![a](/eintrag/7) ![b][r] ![c](/eintrag/7) `![d](/eintrag/8)`\n\n    ![e](/eintrag/9)\n\n[r]: /eintrag/3\n";
         assert_eq!(images(src).into_iter().collect::<Vec<_>>(), [3, 7]);
+    }
+
+    #[test]
+    fn links_to_notes_show_the_title_the_reader_may_see() {
+        let titles = Titles::from([(5, "Plan <b> & \"x\"".to_owned())]);
+        let show = |src: &str| super::render_note(src, &titles).trim().to_owned();
+        let link = r#"<a href="/notiz/5">Plan &lt;b&gt; &amp; &quot;x&quot;</a>"#;
+        for src in ["[](/notiz/5)", "[][r]\n\n[r]: /notiz/5", "![](/notiz/5)"] {
+            assert_eq!(show(src), format!("<p>{link}</p>"), "{src}");
+        }
+        assert_eq!(
+            super::render("[](/notiz/5)", &titles).trim(),
+            show("[](/notiz/5)")
+        );
+        // Fehlt oder verborgen: derselbe Text. Eigener Text bleibt.
+        assert_eq!(
+            show("a [](/notiz/6) b [**mein** Text](/notiz/5)"),
+            "<p>a <a href=\"/notiz/6\">Notiz nicht verfügbar</a> b \
+             <a href=\"/notiz/5\"><strong>mein</strong> Text</a></p>"
+        );
+        // Ein Bild im Link ist sein Inhalt, andere leere Links bleiben leer.
+        let h = show("[![a](/eintrag/7)](/notiz/5) [](/eintrag/5)");
+        assert!(!h.contains("Plan") && h.contains("alt=\"a\""), "{h}");
+        // Viele Links auf einen Titel blähen die Seite nicht auf.
+        let h = show(&"[](/notiz/5) ".repeat(MAX_TITLES + 3));
+        assert_eq!(h.matches("Plan").count(), MAX_TITLES);
+        assert_eq!(h.matches(">Notiz</a>").count(), 3);
+    }
+
+    #[test]
+    fn links_to_notes_are_listed_once_and_not_from_code() {
+        let src = "[a](/notiz/7) [](/notiz/3) [b][r] ![c](/notiz/4) `[d](/notiz/8)`\n\n    [e](/notiz/9)\n\n\
+                   [x](/notiz/05) [x](/notiz/5/verlauf) [x](https://x.de/notiz/5) [x](/eintrag/6) \\[](/notiz/1)\n\n[r]: /notiz/7\n";
+        assert_eq!(note_links(src).into_iter().collect::<Vec<_>>(), [3, 4, 7]);
     }
 
     #[test]

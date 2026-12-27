@@ -2,6 +2,12 @@
 
 Eine Überschrift je Version. Der Abschnitt wird beim Release zur Beschreibung auf GitHub.
 
+## Noch nicht veröffentlicht
+
+- **Links zwischen Notizen:** Im Editor öffnet `[[` eine Liste, die beim Tippen Notizen sucht; Enter setzt den Link. Es gehen auch der Knopf „Notiz“ und das Einfügen einer kopierten Notiz-Adresse. Der Link zeigt immer den aktuellen Titel, auch nach dem Umbenennen.
+- **Wo eine Notiz verlinkt ist:** Unter „Verwendet in“ stehen jetzt neben den Karten auch die Notizen, die auf sie verlinken. Von Hand geschriebene Links aus älteren Notizen zählen mit.
+- **Rechte bleiben gewahrt:** Wer eine verlinkte Notiz nicht lesen darf, sieht statt des Titels „Notiz nicht verfügbar“, genau wie bei einer gelöschten. Rückverweise zeigen nur Notizen, die man lesen darf.
+
 ## 0.2.0-beta
 
 Besserer Editor für Notizen, Bilder direkt im Text und eine Liste für alles, was noch unsortiert ist. Vor dem Update ein Backup erstellen und herunterladen.

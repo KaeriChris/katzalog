@@ -241,11 +241,12 @@ mod tests {
 
     #[test]
     fn fuzz_markdown() {
-        let seed = b"# T\n\n- [x] a\n- b [l](https://x.de) ![i](/b.png) ![p \"q\" *r*](/eintrag/12)\n\n| a | b |\n|:-|-:|\n| <b>1</b> | `2` |\n\n```js\n<script>\n```\n\n> zit\n\n[r]: javascript:alert(1)\n[x][r] <https://y.de>\n";
+        let seed = b"# T\n\n- [x] a\n- b [l](https://x.de) ![i](/b.png) ![p \"q\" *r*](/eintrag/12) [](/notiz/5) [](/notiz/6)\n\n| a | b |\n|:-|-:|\n| <b>1</b> | `2` |\n\n```js\n<script>\n```\n\n> zit\n\n[r]: javascript:alert(1)\n[x][r] <https://y.de>\n";
         let mut rng = Rng::new(0x004D_4152_4B44);
         for _ in 0..iterations(400) * 5 {
             let input = mutate(&mut rng, seed);
-            let html = crate::markdown::render_note(&String::from_utf8_lossy(&input));
+            let titles = crate::markdown::Titles::from([(5, "\"><script>".to_owned())]);
+            let html = crate::markdown::render_note(&String::from_utf8_lossy(&input), &titles);
             // Bilder nur in genau dieser Form; was übrig bleibt, wird unten geprüft.
             let html = without_pictures(&html);
             // Jedes Tag: nur erlaubte Namen, als Attribut höchstens href/title

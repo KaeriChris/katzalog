@@ -32,6 +32,9 @@
       {%- if has_images %}
       <span class="hint">Ihre Bilder bleiben als eigene Einträge in der Ablage.</span>
       {%- endif %}
+      {%- if !used_by.notes.is_empty() %}
+      <span class="hint">Links auf sie bleiben in den anderen Notizen stehen und führen dann ins Leere.</span>
+      {%- endif %}
       <button type="submit" class="btn-danger">Löschen</button>
     </form>
   </div>
