@@ -9,7 +9,7 @@
 //!
 //! Der Index entsteht nur durch Trigger (Migration 0017) mit [`fold`].
 
-use std::collections::HashSet;
+use std::collections::{BTreeSet, HashSet};
 
 use rusqlite::{
     Connection, OptionalExtension, Row, functions::FunctionFlags, params, params_from_iter,
@@ -54,9 +54,10 @@ pub fn register(c: &Connection) -> Result<(), DbError> {
         ))
     })?;
     c.create_scalar_function("kb_images", 1, flags, |x| {
-        let ids = markdown::images(x.get_raw(0).as_str()?);
-        let ids: Vec<String> = ids.iter().map(i64::to_string).collect();
-        Ok(format!("[{}]", ids.join(",")))
+        Ok(json_ids(&markdown::images(x.get_raw(0).as_str()?)))
+    })?;
+    c.create_scalar_function("kb_note_links", 1, flags, |x| {
+        Ok(json_ids(&markdown::note_links(x.get_raw(0).as_str()?)))
     })?;
     c.create_scalar_function("kb_file_type", 2, flags, |x| {
         let kind = FileType::of(
@@ -66,6 +67,12 @@ pub fn register(c: &Connection) -> Result<(), DbError> {
         Ok(kind.map(FileType::as_str))
     })?;
     Ok(())
+}
+
+/// Nummern als JSON-Liste für `json_each`.
+pub fn json_ids(ids: &BTreeSet<i64>) -> String {
+    let ids: Vec<String> = ids.iter().map(i64::to_string).collect();
+    format!("[{}]", ids.join(","))
 }
 
 /// Warum sich eine Eingabe nicht suchen lässt.
@@ -402,6 +409,26 @@ pub fn run(
     filter: &Filter,
     page: usize,
 ) -> Result<Found, DbError> {
+    let mut found = find(c, user, words, filter, page)?;
+    let mut budget = EXCERPT_BUDGET;
+    for h in &mut found.hits {
+        h.tags = tags::of_entry(c, h.id)?;
+        if h.in_content {
+            h.body = body(c, h, &mut budget)?;
+        }
+    }
+    Ok(found)
+}
+
+/// Wie [`run`], aber ohne Tags und Inhalt der Treffer: für Listen, die nur Titel
+/// zeigen.
+pub fn find(
+    c: &Connection,
+    user: i64,
+    words: &[String],
+    filter: &Filter,
+    page: usize,
+) -> Result<Found, DbError> {
     if words.is_empty() && filter.is_empty() {
         return Ok(Found::default());
     }
@@ -430,13 +457,6 @@ pub fn run(
     }
     let more = hits.len() > PAGE;
     hits.truncate(PAGE);
-    let mut budget = EXCERPT_BUDGET;
-    for h in &mut hits {
-        h.tags = tags::of_entry(c, h.id)?;
-        if h.in_content {
-            h.body = body(c, h, &mut budget)?;
-        }
-    }
     Ok(Found { hits, more })
 }
 

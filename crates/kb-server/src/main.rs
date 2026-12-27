@@ -46,6 +46,7 @@ mod markdown;
 mod net;
 mod notes;
 mod notiz;
+mod notiz_links;
 mod notiz_verlauf;
 mod ordner;
 mod pages;

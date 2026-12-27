@@ -16,7 +16,7 @@ use serde::Deserialize;
 use crate::{
     app::AppState,
     diff::{self, Diff},
-    markdown,
+    links, markdown,
     notes::{self, Content, Saved, VersionInfo},
     notiz::{DeleteForm, Notice, db_error, denied, layout, load, store},
     pages::{self, Layout},
@@ -197,6 +197,7 @@ async fn show(
     let Some(db) = state.store.db() else {
         return StatusCode::SERVICE_UNAVAILABLE.into_response();
     };
+    let uid = current.user.id;
     let res = db
         .call(move |c| {
             // Neueste zuerst: Nach der gesuchten kommt die nächstältere.
@@ -210,17 +211,18 @@ async fn show(
                 Some(n) if !with_current => notes::version(c, id, n)?,
                 _ => None,
             };
-            Ok((info.zip(content), previous, before))
+            let titles = links::titles_in(c, uid, content.as_ref().map(|v| &*v.body))?;
+            Ok((info.zip(content), previous, before, titles))
         })
         .await;
-    let (found, previous, before) = match res {
+    let (found, previous, before, titles) = match res {
         Ok(v) => v,
         Err(e) => return db_error(&e),
     };
     let Some((info, content)) = found else {
         return no_version(state, current);
     };
-    let html = markdown::render_note(&content.body);
+    let html = markdown::render_note(&content.body, &titles);
     let pair = if with_current {
         let now = Content {
             title: note.entry.title,

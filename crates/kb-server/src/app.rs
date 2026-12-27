@@ -27,7 +27,7 @@ use crate::{
     karte,
     live::{self, Live},
     net::{AccessPolicy, SharedPolicy, Verdict},
-    notiz, notiz_verlauf, ordner, pages,
+    notiz, notiz_links, notiz_verlauf, ordner, pages,
     recent::Recent,
     regel_konflikte, regeln, setup, sortieren,
     store::{Phase, Store},
@@ -238,6 +238,8 @@ pub fn router(state: Arc<AppState>) -> Router {
             "/notiz/vorschau",
             post(notiz::preview).layer(DefaultBodyLimit::max(NOTE_LIMIT)),
         )
+        .route("/notiz/links", post(notiz_links::offers))
+        .route("/notiz/titel", post(notiz_links::titles))
         .route("/notiz/{id}", get(notiz::page))
         .route(
             "/notiz/{id}/bearbeiten",

@@ -9,9 +9,9 @@
 // Laufzeit mit, und nur dort geht das ohne Inline-Stile, die die CSP verbietet.
 import {
   Compartment, Decoration, EditorSelection, EditorState, EditorView, HighlightStyle, StateEffect, StateField,
-  WidgetType, defaultKeymap, deleteMarkupBackward, drawSelection, highlightSelectionMatches, history, historyKeymap,
-  insertNewlineContinueMarkup, keymap, markdownLanguage, redo, search,
-  searchKeymap, syntaxHighlighting, tags, undo,
+  WidgetType, autocompletion, defaultKeymap, deleteMarkupBackward, drawSelection, highlightSelectionMatches, history,
+  historyKeymap, insertNewlineContinueMarkup, keymap, markdownLanguage, redo, search, searchKeymap, startCompletion,
+  syntaxHighlighting, syntaxTree, tags, undo,
 } from "./codemirror.min.mjs";
 
 const PICTURES = ["image/png", "image/jpeg", "image/webp"];
@@ -54,6 +54,20 @@ const look = EditorView.theme({
   ".kb-upload": {
     backgroundColor: "var(--accent-soft)", borderRadius: "4px", padding: ".1rem .4rem", fontSize: "var(--t-small)",
   },
+  ".kb-note": {
+    color: "var(--accent)", backgroundColor: "var(--accent-soft)", borderRadius: "4px", padding: ".05rem .35rem",
+  },
+  ".kb-note.is-missing": { color: "var(--fg-muted)", backgroundColor: "var(--bg-soft)" },
+  ".cm-tooltip.cm-tooltip-autocomplete": {
+    color: "var(--fg)", backgroundColor: "var(--surface)", border: "1px solid var(--line-strong)",
+    borderRadius: "var(--radius-s)", overflow: "hidden",
+  },
+  ".cm-tooltip.cm-tooltip-autocomplete > ul": { fontFamily: "var(--font)", fontSize: "var(--t-small)", maxHeight: "18rem" },
+  ".cm-tooltip.cm-tooltip-autocomplete > ul > li": { padding: ".4rem .7rem", lineHeight: "1.4" },
+  ".cm-tooltip.cm-tooltip-autocomplete > ul > li[aria-selected]": {
+    color: "var(--fg)", backgroundColor: "var(--accent-soft)",
+  },
+  ".cm-completionDetail": { fontStyle: "normal", color: "var(--fg-muted)", marginLeft: ".7em" },
 });
 
 const colors = HighlightStyle.define([
@@ -76,6 +90,7 @@ const german = EditorState.phrases.of({
   "replace all": "alle ersetzen", "close": "schließen", "current match": "aktueller Treffer",
   "on line": "in Zeile", "replaced match on line $": "Treffer in Zeile $ ersetzt",
   "replaced $ matches": "$ Treffer ersetzt", "Go to line": "Gehe zu Zeile", "go": "los",
+  "Completions": "Notizen",
 });
 
 // ------------------------------------------------------------ Formatieren
@@ -397,6 +412,64 @@ function altText(name) {
   return name.replace(/\.[^.]*$/, "").replace(/[\\[\]`<]/g, "\\$&");
 }
 
+// ------------------------------------------------------------ Links auf Notizen
+
+// Im Text steht nur die Nummer, `[](/notiz/5)`. Den Titel liefert der Server, und
+// nur, wenn man die Notiz lesen darf. So stimmt er auch nach dem Umbenennen, und
+// eine geteilte Notiz verrät keine Titel aus Bereichen, die andere nicht sehen.
+const NOTE = /(?<![!\\])\[\]\(\/notiz\/([1-9]\d{0,17})\)/g;
+const NOTE_PATH = /^\/notiz\/([1-9]\d{0,17})$/;
+const newTitles = StateEffect.define();
+
+/** Bekannte Titel je Nummer; `null` heißt: nicht vorhanden oder nicht lesbar. */
+const titles = new Map();
+
+class NoteWidget extends WidgetType {
+  constructor(title) { super(); this.title = title; }
+  eq(other) { return other.title === this.title; }
+  toDOM() {
+    const el = document.createElement("span");
+    el.className = this.title === null ? "kb-note is-missing" : "kb-note";
+    el.textContent = this.title === null ? "Notiz nicht verfügbar" : this.title ?? "Notiz …";
+    return el;
+  }
+}
+
+/** Zeigt Links auf Notizen mit ihrem Titel. Der Cursor springt darüber, Löschen
+ * nimmt den ganzen Link. */
+const noteLinks = StateField.define({
+  create: (state) => findNotes(state.doc),
+  update: (set, tr) => (tr.docChanged || tr.effects.some((e) => e.is(newTitles)) ? findNotes(tr.newDoc) : set),
+  provide: (f) => [
+    EditorView.decorations.from(f),
+    EditorView.atomicRanges.of((view) => view.state.field(f)),
+  ],
+});
+
+function findNotes(doc) {
+  return Decoration.set([...doc.toString().matchAll(NOTE)].map((m) =>
+    Decoration.replace({ widget: new NoteWidget(titles.get(m[1])), note: m[1] }).range(m.index, m.index + m[0].length)));
+}
+
+/** Steht die Stelle in Code? Dort bleibt alles, wie es getippt ist. */
+function inCode(state, pos) {
+  for (let node = syntaxTree(state).resolveInner(pos, -1); node; node = node.parent) {
+    if (/Code/.test(node.name)) return true;
+  }
+  return false;
+}
+
+/** Nummer aus der Adresse einer Notiz dieser App, sonst nichts. */
+function noteAddress(text) {
+  if (!WEB.test(text)) return null;
+  try {
+    const url = new URL(text);
+    return url.origin === window.location.origin ? NOTE_PATH.exec(url.pathname)?.[1] : null;
+  } catch {
+    return null;
+  }
+}
+
 // ------------------------------------------------------------ Seite
 
 function button(label, title, run, extra) {
@@ -461,7 +534,7 @@ function setUp(form) {
   picker.multiple = true;
   picker.hidden = true;
 
-  const HELP = "Bilder mit Strg+V einfügen oder hierher ziehen. Strg+S speichert.";
+  const HELP = "[[ verlinkt eine andere Notiz. Bilder mit Strg+V einfügen oder hierher ziehen. Strg+S speichert.";
   function say(text, bad) {
     status.textContent = text || HELP;
     status.classList.toggle("is-error", !!bad);
@@ -478,7 +551,8 @@ function setUp(form) {
         german, look, history(), drawSelection(), EditorView.lineWrapping,
         search({ top: true }), highlightSelectionMatches(),
         markdownLanguage, syntaxHighlighting(colors),
-        uploads, inline.of([]),
+        uploads, noteLinks, inline.of([]),
+        autocompletion({ override: [offerNotes], icons: false, activateOnTypingDelay: 150 }),
         EditorView.contentAttributes.of({
           "aria-label": "Text der Notiz", "spellcheck": "true", "autocorrect": "on", "autocapitalize": "sentences",
         }),
@@ -500,6 +574,8 @@ function setUp(form) {
         }),
         EditorView.updateListener.of((u) => {
           if (!u.docChanged) return;
+          if (wording && u.state.sliceDoc(wording.from, wording.from + 2) !== "[[") wording = null;
+          askTitles();
           field.value = u.state.doc.toString();
           if (!busy) say("");
           later();
@@ -508,6 +584,86 @@ function setUp(form) {
       ],
     }),
   });
+
+  // ---- Andere Notizen verlinken
+  // `form.action` wäre hier der Knopf mit diesem Namen.
+  const self = NOTE_PATH.exec(form.getAttribute("action").replace(/\/bearbeiten$/, ""))?.[1];
+  // Markierter Text, für den gerade eine Notiz gesucht wird. Er bleibt der Text des Links.
+  let wording = null, asking = null;
+
+  /** Fragt den Server; je Notiz kommt eine Zeile mit durch Tabs getrennten Feldern. */
+  async function ask(path, data) {
+    const res = await fetch(path, { method: "POST", body: new URLSearchParams({ csrf, ...data }), redirect: "error" });
+    if (!res.ok) throw new Error();
+    return (await res.text()).split("\n").filter(Boolean).map((row) => row.split("\t"));
+  }
+
+  /** Holt fehlende Titel, etwa nach dem Öffnen oder Einfügen. */
+  function askTitles() {
+    if (asking) return;
+    const ids = new Set();
+    for (let at = view.state.field(noteLinks).iter(); at.value && ids.size < 500; at.next()) {
+      const id = at.value.spec.note;
+      if (!titles.has(id)) ids.add(id);
+    }
+    if (!ids.size) return;
+    asking = ask("/notiz/titel", { ids: [...ids].join(",") })
+      .then((rows) => {
+        for (const id of ids) titles.set(id, null);
+        for (const [id, title] of rows) titles.set(id, title);
+        view.dispatch({ effects: newTitles.of(null) });
+        asking = null;
+        askTitles();
+      })
+      // Nur die Anzeige fehlt; die nächste Änderung versucht es wieder.
+      .catch(() => { asking = null; });
+  }
+
+  /** Bietet hinter `[[` Notizen an. */
+  async function offerNotes(context) {
+    const typed = context.matchBefore(/\[\[[^[\]\n]*$/);
+    if (!typed || inCode(context.state, typed.from)) return null;
+    let rows;
+    try {
+      rows = await ask("/notiz/links", { q: typed.text.slice(2) });
+    } catch {
+      if (!context.aborted) say("Die Suche nach Notizen geht gerade nicht.", true);
+      return null;
+    }
+    if (context.aborted) return null;
+    const options = rows.filter(([id]) => id !== self)
+      .map(([id, title, space]) => ({ label: title, detail: space, apply: (v, c, from, to) => pick(id, title, from, to) }));
+    if (!options.length) say("Keine passende Notiz gefunden.");
+    else if (!busy) say("");
+    return { from: typed.from, options, filter: false };
+  }
+
+  function pick(id, title, from, to) {
+    titles.set(id, title);
+    // Schon getippte Klammern am Ende gehören dazu.
+    const end = view.state.sliceDoc(to, to + 2) === "]]" ? to + 2 : to;
+    const text = wording?.from === from ? wording.text : "";
+    wording = null;
+    linkNote(id, text, from, end, "input.complete");
+  }
+
+  function linkNote(id, text, from, to, userEvent) {
+    const insert = `[${text}](/notiz/${id})`;
+    view.dispatch({ changes: { from, to, insert }, selection: { anchor: from + insert.length }, userEvent, scrollIntoView: true });
+  }
+
+  /** Knopf: sucht nach dem markierten Text oder zeigt die zuletzt geänderten Notizen. */
+  function noteLink() {
+    const { from, to } = view.state.selection.main;
+    const text = view.state.sliceDoc(from, to).trim();
+    const usable = !!text && !/[[\]\n]/.test(text);
+    const at = usable ? from : to;
+    const insert = "[[" + (usable ? text : "");
+    view.focus();
+    view.dispatch({ changes: { from: at, to, insert }, selection: { anchor: at + insert.length }, userEvent: "input" });
+    wording = usable ? { from, text } : null;
+    startCompletion(view);
+  }
 
   // ---- Vorschau vom Server, damit sie genau so aussieht wie die Notiz
   let timer = null, running = null, on = false;
@@ -680,6 +836,13 @@ function setUp(form) {
     // Eine Adresse auf markiertem Text macht daraus einen Link.
     const { main } = view.state.selection;
     const picked = view.state.sliceDoc(main.from, main.to);
+    // Die Adresse einer Notiz wird auch ohne Markierung einer, außer als Ziel in `[Text](…)`.
+    const note = noteAddress(text.trim());
+    if (note && !/[\n[\]]/.test(picked) && !inCode(view.state, main.from) &&
+      !/[(<]/.test(view.state.sliceDoc(Math.max(0, main.from - 1), main.from))) {
+      linkNote(note, WEB.test(picked) ? "" : picked.trim(), main.from, main.to, "input.paste");
+      return true;
+    }
     if (WEB.test(text.trim()) && picked.trim() && !/[\n[\]]/.test(picked) && !WEB.test(picked)) {
       view.dispatch(view.state.replaceSelection(`[${picked}](${text.trim()})`), { userEvent: "input.paste" });
       return true;
@@ -732,6 +895,7 @@ function setUp(form) {
   tool("1. 2. 3.", "Nummerierte Liste", list("numbers"));
   tool("☐ Aufgabe", "Liste zum Abhaken", list("tasks"));
   tool("Link", "Link (Strg+K); eine Adresse auf markierten Text einfügen geht auch", link);
+  tool("Notiz", "Andere Notiz verlinken; [[ tippen geht auch", noteLink);
   tool("Bild", "Bilder auswählen; Strg+V und Hineinziehen gehen auch", () => picker.click());
   tool("Tabelle", "Tabelle", table);
   tool("Zitat", "Zitat", quote);
@@ -768,6 +932,7 @@ function setUp(form) {
   form.querySelector("button[value=vorschau]").hidden = true;
   form.querySelector("[data-markdown-hint]").hidden = true;
   say("");
+  askTitles();
   let wish = null;
   try { wish = window.localStorage.getItem(PREVIEW_KEY); } catch { /* privat-Modus */ }
   preview(wish ? wish === "an" : wide.matches);

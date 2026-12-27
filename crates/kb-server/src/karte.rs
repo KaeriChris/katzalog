@@ -21,7 +21,7 @@ use crate::{
     eintrag::space_label,
     entries, links,
     live::LiveView,
-    markdown,
+    markdown::{self, Titles},
     notes::Saved,
     notiz::{self, DeleteForm, Notice},
     pages::{self, Layout},
@@ -115,6 +115,7 @@ fn comment_views(
     card: &Card,
     user: i64,
     draft: &mut Option<CommentDraft>,
+    titles: &Titles,
 ) -> Vec<CommentView> {
     let can_write = card.board.space.role >= Role::Write;
     let view = |m: Comment| {
@@ -135,7 +136,7 @@ fn comment_views(
             author: m.author,
             when: token::format_utc(m.created_at),
             edited: m.edited_at.map(token::format_utc),
-            html: markdown::render(&m.body),
+            html: markdown::render(&m.body, titles),
         }
     };
     all.into_iter().map(view).collect()
@@ -181,21 +182,31 @@ async fn show(
                 suggestions = tags::suggestions(c, uid)?;
             }
             let lists = boards::lists(c, card.board.id)?;
+            let comments = comments::of_card(c, id)?;
+            let texts = comments.iter().map(|m| &*m.body).chain([&*card.body]);
+            let titles = links::titles_in(c, uid, texts)?;
             let rest = (
                 cards::checks(c, id)?,
                 tags::of_entry(c, id)?,
-                comments::of_card(c, id)?,
+                comments,
                 links::of_card(c, uid, id)?,
+                titles,
             );
             Ok(Ok((card, lists, members, others, suggestions, rest)))
         })
         .await;
-    let (card, lists, members, others, suggestions, (checks, tag_list, all_comments, linked)) =
-        match loaded {
-            Ok(Ok(v)) => v,
-            Ok(Err(d)) => return refused(state, current, d.into(), false),
-            Err(e) => return db_error(&e),
-        };
+    let (
+        card,
+        lists,
+        members,
+        others,
+        suggestions,
+        (checks, tag_list, all_comments, linked, titles),
+    ) = match loaded {
+        Ok(Ok(v)) => v,
+        Ok(Err(d)) => return refused(state, current, d.into(), false),
+        Err(e) => return db_error(&e),
+    };
     // Der neue Stand ist jetzt zu sehen, erst ab hier darf er ersetzt werden.
     if let Some(d) = drafts
         .card
@@ -205,7 +216,7 @@ async fn show(
         d.stand = card.version;
     }
     let revision = card.revision;
-    let comments = comment_views(all_comments, &card, uid, &mut drafts.comment);
+    let comments = comment_views(all_comments, &card, uid, &mut drafts.comment, &titles);
     let e = &card.entry;
     pages::render_status(
         &CardPage {
@@ -216,7 +227,7 @@ async fn show(
             created: token::format_utc(e.created_at),
             updated: (e.updated_at != e.created_at).then(|| token::format_utc(e.updated_at)),
             due: card.due.as_deref().map(german_date),
-            html: markdown::render(&card.body),
+            html: markdown::render(&card.body, &titles),
             can_write: card.board.space.role >= Role::Write,
             draft: drafts.card.unwrap_or_else(|| Draft {
                 title: e.title.clone(),
