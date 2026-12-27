@@ -2,6 +2,12 @@
 
 Eine Überschrift je Version. Der Abschnitt wird beim Release zur Beschreibung auf GitHub.
 
+## Noch nicht veröffentlicht
+
+- **Backup erstellen:** Lässt sich ein altes Backup nicht löschen, gilt das neue, fertige nicht mehr als fehlgeschlagen. Das Log meldet, was liegen blieb.
+- **Backup einspielen:** Ist der Ordner für Dateien oder Datenbank extra eingebunden, lehnt die App das Einspielen vorher mit einer klaren Meldung ab. Bisher blieb sie auf halbem Weg stehen.
+- **Schlanker:** Seiten laden eine Bibliothek weniger, die nicht mehr gebraucht wurde. Bibliotheken und Rust sind auf neuem Stand, die Anleitung ist kürzer.
+
 ## 0.4.0-beta
 
 Rundere, verspieltere Oberfläche mit Pixel-Details und eigene Felder je Dokumentart. Vor dem Update ein Backup erstellen und herunterladen.

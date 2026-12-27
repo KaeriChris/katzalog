@@ -16,7 +16,7 @@ use serde::Deserialize;
 use crate::{
     app::AppState,
     boards::Refused,
-    boardseite::{CONFIRM, TitleForm, change, db_error, done, from_script, refused},
+    boardseite::{TitleForm, change, db_error, delete_confirmed, done, from_script, refused},
     books::{self, Chapter, To},
     eintrag::space_label,
     live::LiveView,
@@ -26,7 +26,8 @@ use crate::{
     search::{self, Filter},
     session::Current,
     spaces::Role,
-    suche, token,
+    token,
+    verknuepfen::candidates,
 };
 
 /// Kapitel mit den Zielen für „nach oben“ und „nach unten“.
@@ -210,11 +211,7 @@ pub async fn delete(
     Path(id): Path<i64>,
     Form(f): Form<DeleteForm>,
 ) -> Response {
-    let confirmed = f.confirmed();
-    let res = change(&state, &current, &f.csrf, false, None, move |c, uid| {
-        if !confirmed {
-            return Ok(Err(Refused::No(CONFIRM)));
-        }
+    let res = delete_confirmed(&state, &current, &f, move |c, uid| {
         books::delete(c, uid, id)
     });
     match res.await {
@@ -365,42 +362,20 @@ pub async fn choose_page(
 
 /// Sucht Notizen des Bereichs, die noch in keinem Buch stehen.
 async fn choose(state: &AppState, current: &Current, id: i64, raw: &str) -> Response {
-    let Some(db) = state.store.db() else {
-        return StatusCode::SERVICE_UNAVAILABLE.into_response();
-    };
-    let uid = current.user.id;
-    let (words, error) = match search::parse(raw) {
-        Ok(w) => (Some(w), None),
-        Err(e) => (None, Some(e.message())),
-    };
-    let Some(slot) = suche::slot(uid).await else {
-        return suche::busy(state, current);
-    };
-    let loaded = db
-        .call(move |c| {
-            // Wandert mit, damit der Platz bis zum Ende der Arbeit belegt bleibt.
-            let _slot = slot;
-            let book = match books::get(c, uid, id, Role::Write)? {
-                Ok(b) => b,
-                Err(d) => return Ok(Err(d)),
-            };
+    let res = candidates(state, current, raw, move |c, uid| {
+        Ok(books::get(c, uid, id, Role::Write)?.map(|book| {
             let filter = Filter {
                 form: Some(search::Form::Note),
                 space: Some(book.space.id),
                 no_book: true,
                 ..Filter::default()
             };
-            let found = match words {
-                Some(w) => search::find(c, uid, &w, &filter, 0)?,
-                None => search::Found::default(),
-            };
-            Ok(Ok((book, found)))
-        })
-        .await;
-    let (book, found) = match loaded {
-        Ok(Ok(v)) => v,
-        Ok(Err(d)) => return refused(state, current, d.into(), false),
-        Err(e) => return db_error(&e),
+            (book, filter)
+        }))
+    });
+    let (book, found, error) = match res.await {
+        Ok(v) => v,
+        Err(r) => return r,
     };
     let offers = found
         .hits

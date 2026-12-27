@@ -10,12 +10,14 @@ use axum::{
     http::StatusCode,
     response::{IntoResponse, Redirect, Response},
 };
+use rusqlite::Connection;
 use serde::Deserialize;
 
 use crate::{
     app::AppState,
     boardseite::{change, db_error, done, refused},
     cards,
+    db::DbError,
     eintrag::space_label,
     entries::Kind,
     links::{self, Target},
@@ -24,7 +26,7 @@ use crate::{
     recent::LinkFor,
     search::{self, Filter},
     session::Current,
-    spaces::Role,
+    spaces::{Denied, Role},
     suche, token,
 };
 
@@ -128,10 +130,18 @@ pub async fn page(
     show(&state, &current, id, "").await
 }
 
-/// Sucht, womit sich die Karte verknüpfen lässt.
-async fn show(state: &AppState, current: &Current, id: i64, raw: &str) -> Response {
+/// Sucht Einträge, die sich hinzufügen lassen: von der Karte und vom Buch aus.
+/// `open` prüft das Recht am Ziel und liefert es mit dem passenden Filter. Der
+/// Text ist die Meldung zu einer Eingabe, mit der sich nicht suchen lässt; `Err`
+/// ist die fertige Antwort.
+pub async fn candidates<T: Send + 'static>(
+    state: &AppState,
+    current: &Current,
+    raw: &str,
+    open: impl FnOnce(&Connection, i64) -> Result<Result<(T, Filter), Denied>, DbError> + Send + 'static,
+) -> Result<(T, search::Found, Option<&'static str>), Response> {
     let Some(db) = state.store.db() else {
-        return StatusCode::SERVICE_UNAVAILABLE.into_response();
+        return Err(StatusCode::SERVICE_UNAVAILABLE.into_response());
     };
     let uid = current.user.id;
     let (words, error) = match search::parse(raw) {
@@ -139,31 +149,43 @@ async fn show(state: &AppState, current: &Current, id: i64, raw: &str) -> Respon
         Err(e) => (None, Some(e.message())),
     };
     let Some(slot) = suche::slot(uid).await else {
-        return suche::busy(state, current);
+        return Err(suche::busy(state, current));
     };
     let loaded = db
         .call(move |c| {
             // Wandert mit, damit der Platz bis zum Ende der Arbeit belegt bleibt.
             let _slot = slot;
-            let card = match cards::get(c, uid, id, Role::Write)? {
-                Ok(k) => k,
+            let (target, filter) = match open(c, uid)? {
+                Ok(v) => v,
                 Err(d) => return Ok(Err(d)),
             };
-            let filter = Filter {
-                linkable_to: Some(id),
-                ..Filter::default()
-            };
+            // Auszüge zeigt keine der beiden Seiten.
             let found = match words {
-                Some(w) => search::run(c, uid, &w, &filter, 0)?,
+                Some(w) => search::find(c, uid, &w, &filter, 0)?,
                 None => search::Found::default(),
             };
-            Ok(Ok((card.entry.title, found)))
+            Ok(Ok((target, found)))
         })
         .await;
-    let (title, found) = match loaded {
-        Ok(Ok(v)) => v,
-        Ok(Err(d)) => return refused(state, current, d.into(), false),
-        Err(e) => return db_error(&e),
+    match loaded {
+        Ok(Ok((target, found))) => Ok((target, found, error)),
+        Ok(Err(d)) => Err(refused(state, current, d.into(), false)),
+        Err(e) => Err(db_error(&e)),
+    }
+}
+
+/// Sucht, womit sich die Karte verknüpfen lässt.
+async fn show(state: &AppState, current: &Current, id: i64, raw: &str) -> Response {
+    let res = candidates(state, current, raw, move |c, uid| {
+        let filter = Filter {
+            linkable_to: Some(id),
+            ..Filter::default()
+        };
+        Ok(cards::get(c, uid, id, Role::Write)?.map(|k| (k.entry.title, filter)))
+    });
+    let (title, found, error) = match res.await {
+        Ok(v) => v,
+        Err(r) => return r,
     };
     let offers = found
         .hits

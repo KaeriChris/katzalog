@@ -27,22 +27,13 @@ fn db_error(e: &DbError) -> Response {
 }
 
 fn denied(state: &AppState, current: &Current, d: Denied) -> Response {
-    match d {
-        Denied::NotFound => pages::error_page(
-            state,
-            current,
-            StatusCode::NOT_FOUND,
-            "Nicht gefunden",
-            "Diesen Eintrag gibt es nicht, oder du hast keinen Zugriff.",
-        ),
-        Denied::Forbidden => pages::error_page(
-            state,
-            current,
-            StatusCode::FORBIDDEN,
-            "Kein Zugriff",
-            "Dafür brauchst du in diesem Bereich die Rolle „Schreiben“.",
-        ),
-    }
+    pages::denied(
+        state,
+        current,
+        d,
+        "Diesen Eintrag gibt es nicht, oder du hast keinen Zugriff.",
+        pages::NEEDS_WRITE,
+    )
 }
 
 /// Seite eines Eintrags nach einer Tag-Änderung.

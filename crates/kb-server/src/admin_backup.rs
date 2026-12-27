@@ -22,6 +22,7 @@ use serde::Deserialize;
 
 use crate::{
     app::AppState,
+    auth::CsrfForm,
     backup::{self, BackupError, Condition, Info, Progress, Report},
     blobs::BlobError,
     config::KeyMode,
@@ -303,12 +304,6 @@ pub async fn page(
     res
 }
 
-/// Formular ohne weitere Felder.
-#[derive(Debug, Deserialize)]
-pub struct StartForm {
-    csrf: String,
-}
-
 fn start(state: &Arc<AppState>, current: &Current, job: Job) -> Response {
     let Some(db) = state.store.db() else {
         return StatusCode::SERVICE_UNAVAILABLE.into_response();
@@ -325,7 +320,7 @@ fn start(state: &Arc<AppState>, current: &Current, job: Job) -> Response {
 pub async fn create(
     State(state): State<Arc<AppState>>,
     Extension(current): Extension<Current>,
-    Form(form): Form<StartForm>,
+    Form(form): Form<CsrfForm>,
 ) -> Response {
     if !current.csrf_ok(&form.csrf) {
         return pages::csrf_failed(&state);
@@ -338,7 +333,7 @@ pub async fn verify(
     State(state): State<Arc<AppState>>,
     Extension(current): Extension<Current>,
     Path(name): Path<String>,
-    Form(form): Form<StartForm>,
+    Form(form): Form<CsrfForm>,
 ) -> Response {
     if !current.csrf_ok(&form.csrf) {
         return pages::csrf_failed(&state);

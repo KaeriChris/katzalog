@@ -30,9 +30,9 @@ Mini-Demo mit Beispieldaten: `docker compose -f compose.demo.yaml up --build`, d
 Voraussetzung: Rust laut `rust-toolchain.toml` (rustup installiert die Version automatisch).
 
 ```sh
-cargo build --locked   # vor den Tests: sie starten das gebaute kb-extract
-cargo test --locked
-cargo clippy --locked --all-targets -- -D warnings
+cargo build --locked --all-features   # vor den Tests: sie starten das gebaute kb-extract
+cargo test --locked --all-features
+cargo clippy --locked --all-targets --all-features -- -D warnings
 cargo fmt --check
 ```
 

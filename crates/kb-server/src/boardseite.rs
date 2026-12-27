@@ -159,6 +159,23 @@ pub async fn change<T: Send + 'static>(
     }
 }
 
+/// Wie [`change`] zum Löschen: nur mit Häkchen.
+pub async fn delete_confirmed<T: Send + 'static>(
+    state: &AppState,
+    current: &Current,
+    form: &DeleteForm,
+    f: impl FnOnce(&mut Connection, i64) -> Outcome<T> + Send + 'static,
+) -> Result<T, Response> {
+    let confirmed = form.confirmed();
+    change(state, current, &form.csrf, false, None, move |c, uid| {
+        if !confirmed {
+            return Ok(Err(Refused::No(CONFIRM)));
+        }
+        f(c, uid)
+    })
+    .await
+}
+
 /// Antwort nach einer Änderung: für das Skript nur „ok“, sonst zur Seite `to`.
 pub fn done(script: bool, to: &str) -> Response {
     if script {
@@ -320,11 +337,7 @@ pub async fn delete(
     Path(id): Path<i64>,
     Form(f): Form<DeleteForm>,
 ) -> Response {
-    let confirmed = f.confirmed();
-    let res = change(&state, &current, &f.csrf, false, None, move |c, uid| {
-        if !confirmed {
-            return Ok(Err(Refused::No(CONFIRM)));
-        }
+    let res = delete_confirmed(&state, &current, &f, move |c, uid| {
         boards::delete(c, uid, id)
     });
     match res.await {
@@ -337,7 +350,7 @@ pub async fn delete(
 }
 
 /// Meldung, wenn das Häkchen fehlt.
-pub const CONFIRM: &str = "Bitte das Löschen mit dem Häkchen bestätigen.";
+const CONFIRM: &str = "Bitte das Löschen mit dem Häkchen bestätigen.";
 
 /// Liste anhängen.
 pub async fn add_list(

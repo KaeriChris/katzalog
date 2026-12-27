@@ -95,22 +95,13 @@ fn internal(e: &DbError) -> Response {
 }
 
 fn denied(state: &AppState, current: &Current, d: Denied) -> Response {
-    match d {
-        Denied::NotFound => pages::error_page(
-            state,
-            current,
-            StatusCode::NOT_FOUND,
-            "Nicht gefunden",
-            "Diesen Bereich gibt es nicht, oder du bist kein Mitglied.",
-        ),
-        Denied::Forbidden => pages::error_page(
-            state,
-            current,
-            StatusCode::FORBIDDEN,
-            "Kein Zugriff",
-            "Dafür brauchst du in diesem Bereich die Rolle „Verwalten“.",
-        ),
-    }
+    pages::denied(
+        state,
+        current,
+        d,
+        "Diesen Bereich gibt es nicht, oder du bist kein Mitglied.",
+        "Dafür brauchst du in diesem Bereich die Rolle „Verwalten“.",
+    )
 }
 
 async fn show_list(

@@ -443,14 +443,13 @@ pub(crate) mod tests {
     ];
 
     pub(crate) fn extractor() -> Extractor {
-        // Tests laufen aus target/<profil>/deps; kb-extract liegt eine Ebene höher.
+        // Tests laufen je nach Cargo-Version verschieden tief unter target/<profil>.
         let exe = std::env::current_exe().unwrap();
-        let dir = exe.parent().unwrap().parent().unwrap();
-        let bin = dir.join("kb-extract");
-        assert!(
-            bin.exists(),
-            "kb-extract fehlt, vorher `cargo build` ausführen: {bin:?}"
-        );
+        let bin = exe
+            .ancestors()
+            .map(|dir| dir.join("kb-extract"))
+            .find(|bin| bin.is_file())
+            .expect("kb-extract fehlt, vorher `cargo build` ausführen");
         Extractor::at(bin)
     }
 

@@ -349,7 +349,7 @@ pub async fn delete(
     if let Err(r) = load(&state, &current, id, Role::Write).await {
         return r;
     }
-    if form.confirm.as_deref() != Some("ja") {
+    if !form.confirmed() {
         let error = (
             StatusCode::UNPROCESSABLE_ENTITY,
             "Bitte das Löschen mit dem Häkchen bestätigen.",

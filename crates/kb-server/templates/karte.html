@@ -22,8 +22,8 @@
   {%- if card.body.is_empty() %}
   <p class="hint">Noch keine Beschreibung.</p>
   {%- else %}
-  {#- Nur Bausteine aus der Erlaubnisliste (markdown.rs); htmx bleibt hier aus. -#}
-  <div class="note-body" hx-disable>{{ html|safe }}</div>
+  {#- Nur Bausteine aus der Erlaubnisliste (markdown.rs). -#}
+  <div class="note-body">{{ html|safe }}</div>
   {%- endif %}
   {%- if can_write %}
   <details class="more" data-live-edit{% if draft.error.is_some() %} open{% endif %}><summary>Titel und Beschreibung bearbeiten</summary>
@@ -118,7 +118,7 @@
         {%- if let Some(p) = m.author %}{% include "person.html" %} <strong>{{ p.name }}</strong>{% else %}<strong>Gelöschtes Konto</strong>{% endif %}
         <span class="hint">{{ m.when }}{% if let Some(e) = m.edited %} · geändert {{ e }}{% endif %}</span>
       </p>
-      <div class="note-body" hx-disable>{{ m.html|safe }}</div>
+      <div class="note-body">{{ m.html|safe }}</div>
       {%- if let Some(d) = m.form %}
       <details class="more"{% if d.error.is_some() %} open{% endif %}><summary>Bearbeiten</summary>
         {%- if let Some(e) = d.error %}

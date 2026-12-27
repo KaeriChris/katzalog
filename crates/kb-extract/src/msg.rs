@@ -157,7 +157,9 @@ fn long(props: &[u8], id: u16) -> Option<u32> {
     let tag = (u32::from(id) << 16) | u32::from(PT_LONG);
     let entry = props
         .get(32..)?
-        .chunks_exact(16)
+        .as_chunks::<16>()
+        .0
+        .iter()
         .find(|e| e.get(0..4) == Some(tag.to_le_bytes().as_slice()))?;
     Some(u32::from_le_bytes(entry.get(8..12)?.try_into().ok()?))
 }
@@ -316,8 +318,10 @@ fn string(
 
 fn utf16le(raw: &[u8]) -> String {
     let units = raw
-        .chunks_exact(2)
-        .filter_map(|c| c.try_into().ok().map(u16::from_le_bytes));
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|c| u16::from_le_bytes(*c));
     char::decode_utf16(units)
         .map(|r| r.unwrap_or(char::REPLACEMENT_CHARACTER))
         .collect()
@@ -329,7 +333,9 @@ fn time(props: &[u8], id: u16) -> Option<String> {
     let tag = (u32::from(id) << 16) | u32::from(PT_SYSTIME);
     let entry = props
         .get(32..)?
-        .chunks_exact(16)
+        .as_chunks::<16>()
+        .0
+        .iter()
         .find(|e| e.get(0..4) == Some(tag.to_le_bytes().as_slice()))?;
     filetime(u64::from_le_bytes(entry.get(8..16)?.try_into().ok()?))
 }

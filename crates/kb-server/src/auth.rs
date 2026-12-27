@@ -456,7 +456,7 @@ pub fn with_session_cookie(mut res: Response, token: &str, state: &AppState) -> 
 /// Formular mit nur dem CSRF-Token.
 #[derive(Debug, Deserialize)]
 pub struct CsrfForm {
-    csrf: String,
+    pub csrf: String,
 }
 
 impl CsrfForm {

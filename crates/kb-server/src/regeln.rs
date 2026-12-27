@@ -14,11 +14,13 @@ use serde::Deserialize;
 
 use crate::{
     app::AppState,
+    auth::CsrfForm,
     conflicts::{self, Questions},
     db::DbError,
     eintrag::space_label,
     extract::ExtractError,
     folders::{self, DocType},
+    notiz::DeleteForm,
     pages::{self, Layout, Section},
     parts, regel_konflikte,
     rules::{self, Check, Draft, FileType, Input, MatchKind, Raw, Rule},
@@ -35,22 +37,13 @@ fn db_error(e: &DbError) -> Response {
 }
 
 fn denied(state: &AppState, current: &Current, d: Denied) -> Response {
-    match d {
-        Denied::NotFound => pages::error_page(
-            state,
-            current,
-            StatusCode::NOT_FOUND,
-            "Nicht gefunden",
-            "Diese Regel oder diesen Bereich gibt es nicht, oder du hast keinen Zugriff.",
-        ),
-        Denied::Forbidden => pages::error_page(
-            state,
-            current,
-            StatusCode::FORBIDDEN,
-            "Kein Zugriff",
-            "Regeln verwaltet, wer im Bereich die Rolle „Verwalten“ hat.",
-        ),
-    }
+    pages::denied(
+        state,
+        current,
+        d,
+        "Diese Regel oder diesen Bereich gibt es nicht, oder du hast keinen Zugriff.",
+        "Regeln verwaltet, wer im Bereich die Rolle „Verwalten“ hat.",
+    )
 }
 
 /// Zeile der Liste.
@@ -561,19 +554,6 @@ pub async fn update(
     }
 }
 
-/// Formular mit nur dem CSRF-Wert.
-#[derive(Debug, Deserialize)]
-pub struct CsrfForm {
-    csrf: String,
-}
-
-/// Formular „Löschen“ mit Häkchen.
-#[derive(Debug, Deserialize)]
-pub struct DeleteForm {
-    csrf: String,
-    confirm: Option<String>,
-}
-
 /// Regel löschen.
 pub async fn delete(
     State(state): State<Arc<AppState>>,
@@ -584,7 +564,7 @@ pub async fn delete(
     if !current.csrf_ok(&form.csrf) {
         return pages::csrf_failed(&state);
     }
-    if form.confirm.as_deref() != Some("ja") {
+    if !form.confirmed() {
         return pages::error_page(
             &state,
             &current,
