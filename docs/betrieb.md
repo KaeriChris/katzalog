@@ -386,11 +386,13 @@ Die Version steht in `Cargo.toml` und unten auf jeder Seite. Gezählt wird so:
 
 **Release machen**
 
-1. Die Basis-Images im `Dockerfile` auf neue Fassungen prüfen und die Digests anheben. Steigt dabei die Rust-Version, `rust-toolchain.toml` mitziehen; die CI vergleicht beide. Dafür kommen keine automatischen PRs; Dependabot meldet nur Sicherheits-Updates für Rust-Bibliotheken und GitHub-Actions.
+1. Die Basis-Images im `Dockerfile` auf neue Fassungen prüfen und die Digests anheben. Steigt dabei die Rust-Version, `rust-toolchain.toml` mitziehen; die CI vergleicht beide. Dafür kommen keine automatischen PRs; Dependabot meldet nur Sicherheits-Updates für Rust-Bibliotheken und GitHub-Actions. Bekannte Schwachstellen in Browser-Bibliotheken (pdf.js, SortableJS, CodeMirror) prüft die CI bei jedem PR und jeden Montag, Näheres in `crates/kb-server/assets/vendor/README.md`.
 2. In einem PR die Version in `Cargo.toml` erhöhen, einmal `cargo build` laufen lassen (zieht `Cargo.lock` nach) und in `CHANGELOG.md` einen Abschnitt `## <Version>` schreiben.
 3. Nach dem Merge auf GitHub: **Actions → Release → Run workflow**, Branch `main`.
 
-Der Ablauf prüft alles wie die CI, lädt genau das geprüfte Image hoch, signiert es und legt Git-Tag `v<Version>` und Release an. Am Release hängen die Stückliste (SBOM, CycloneDX) der Rust-Bibliotheken und die Liste der Debian-Pakete im Image. Eine Version, die es schon gibt, oder eine ohne Abschnitt in `CHANGELOG.md` lehnt er ab. Bricht nur das Veröffentlichen ab, reicht „Re-run failed jobs“ (bis 30 Tage danach).
+Der Ablauf prüft alles wie die CI, lädt genau das geprüfte Image hoch, signiert es und legt Git-Tag `v<Version>` und Release an. Am Release hängen die Stücklisten (SBOM, CycloneDX) der Rust- und Browser-Bibliotheken und die Liste der Debian-Pakete im Image. Eine Version, die es auf einem anderen Commit schon gibt, oder eine ohne Abschnitt in `CHANGELOG.md` lehnt er ab.
+
+**Release abgebrochen:** Bricht nur das Veröffentlichen ab, reicht „Re-run failed jobs“ (bis 30 Tage danach). Ein ganz neuer Lauf geht auch, solange `main` noch auf demselben Commit steht. Gibt es den Git-Tag schon, übernimmt er das signierte Image von damals und ergänzt nur, was fehlt; ein fertiges Release bleibt, wie es ist. Steht `main` inzwischen weiter und fehlt der Git-Tag noch, einfach neu starten; gibt es ihn schon, hilft „Re-run failed jobs“ oder eine höhere Version.
 
 **Image-Tags** (`ghcr.io/kaerichris/katzalog`, nur für amd64)
 
