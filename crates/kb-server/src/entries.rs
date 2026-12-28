@@ -16,11 +16,12 @@ use rusqlite::{Connection, OptionalExtension, params};
 use tokio::io::AsyncRead;
 
 use crate::{
-    blobs::{BlobError, Guard, Stored},
+    blobs::{BlobError, Guard, Pending, Stored},
     db::{Db, DbError},
     fields,
     folders::{self, Refusal},
     quota::{self, At, Full, Quota, Usage},
+    session::Ticket,
     sorting,
     spaces::{self, Denied, Role},
     token,
@@ -532,6 +533,8 @@ pub enum StoreError {
     Blob(BlobError),
     /// Kein Platz mehr oder zu viele Einträge.
     Full(Full),
+    /// Die Sitzung des Uploads gilt nicht mehr.
+    Ended,
 }
 
 impl std::fmt::Display for StoreError {
@@ -540,6 +543,7 @@ impl std::fmt::Display for StoreError {
             Self::Db(e) => e.fmt(f),
             Self::Blob(e) => e.fmt(f),
             Self::Full(_) => f.write_str("kein Platz mehr im Bereich oder zu viele Einträge"),
+            Self::Ended => f.write_str("Sitzung während des Uploads beendet"),
         }
     }
 }
@@ -558,12 +562,37 @@ impl From<BlobError> for StoreError {
     }
 }
 
-/// Speichert eine hochgeladene Datei als Eintrag: Rechte vorab prüfen (damit
-/// ohne Rechte gar nichts gelesen wird), verschlüsselt ablegen, unter der
-/// Ablage-Sperre abschließen und eintragen (dabei Rechte erneut prüfen).
+/// Speichert eine Datei im Namen von `user`, ohne Bezug zu einer Sitzung: für
+/// Arbeiten der App selbst wie das Lösen von Anhängen. Uploads einer Person gehen
+/// über [`store_upload`].
 pub async fn store_file(
     db: &Db,
     user: i64,
+    f: NewFile,
+    input: impl AsyncRead + Unpin,
+    max: u64,
+) -> Result<Result<Added, Denied>, StoreError> {
+    store(db, user, None, f, input, max).await
+}
+
+/// Speichert eine hochgeladene Datei als Eintrag. Endet die Sitzung während der
+/// Übertragung (Konto gesperrt, abgemeldet), entsteht kein Eintrag mehr.
+pub async fn store_upload(
+    db: &Db,
+    session: Ticket,
+    f: NewFile,
+    input: impl AsyncRead + Unpin,
+    max: u64,
+) -> Result<Result<Added, Denied>, StoreError> {
+    store(db, session.user(), Some(session), f, input, max).await
+}
+
+/// Rechte vorab prüfen (damit ohne Rechte gar nichts gelesen wird), verschlüsselt
+/// ablegen, abschließen und eintragen (dabei Rechte erneut prüfen).
+async fn store(
+    db: &Db,
+    user: i64,
+    session: Option<Ticket>,
     f: NewFile,
     input: impl AsyncRead + Unpin,
     max: u64,
@@ -596,14 +625,40 @@ pub async fn store_file(
         Err(BlobError::TooLarge) if room.bytes < max => return Err(StoreError::Full(room.full)),
         r => r?,
     };
+    // Eigener Task: Ab hier läuft es zu Ende, auch wenn der Browser abbricht. Sonst
+    // würde die Sperre frei, während die Datenbank den Eintrag noch schreibt, und
+    // das Aufräumen könnte ihm die Datei wegnehmen.
+    match tokio::spawn(complete(db.clone(), user, session, f, pending)).await {
+        Ok(r) => r,
+        Err(e) => Err(BlobError::Io(std::io::Error::other(e)).into()),
+    }
+}
+
+/// Legt die fertig übertragene Datei ab und trägt sie ein, beides unter der
+/// Ablage-Sperre.
+async fn complete(
+    db: Db,
+    user: i64,
+    session: Option<Ticket>,
+    f: NewFile,
+    pending: Pending,
+) -> Result<Result<Added, Denied>, StoreError> {
     let blobs = db.blobs();
     let guard = blobs.lock().await;
     let (stored, created) = blobs.finish(&guard, pending).await?;
     // Nicht die Grenze von oben: Ein Upload dauert bis zu 30 Minuten, inzwischen
     // kann ein Admin sie geändert haben.
     let live = db.clone();
+    // `Err(None)`: Die Sitzung gilt nicht mehr.
     let res = db
-        .call(move |c| insert_file(c, user, &f, &stored, live.quota()))
+        .call(move |c| {
+            if let Some(s) = &session
+                && !s.is_open(c)?
+            {
+                return Ok(Err(None));
+            }
+            Ok(insert_file(c, user, &f, &stored, live.quota())?.map_err(Some))
+        })
         .await;
     if created && !matches!(res, Ok(Ok(_))) {
         // Rechte inzwischen entzogen oder DB-Fehler: die eben abgelegte Datei
@@ -627,8 +682,9 @@ pub async fn store_file(
     }
     match res? {
         Ok(added) => Ok(Ok(added)),
-        Err(Refused::Denied(d)) => Ok(Err(d)),
-        Err(Refused::Full(full)) => Err(StoreError::Full(full)),
+        Err(None) => Err(StoreError::Ended),
+        Err(Some(Refused::Denied(d))) => Ok(Err(d)),
+        Err(Some(Refused::Full(full))) => Err(StoreError::Full(full)),
     }
 }
 
@@ -1038,7 +1094,7 @@ fn take_orphans(c: &mut Connection) -> Result<Vec<[u8; 32]>, DbError> {
 }
 
 /// Löscht Dateien aus der Ablage und streicht sie aus `blob_removals`.
-async fn remove_files(db: &Db, guard: &Guard<'_>, gone: Vec<[u8; 32]>) -> Result<(), StoreError> {
+async fn remove_files(db: &Db, guard: &Guard, gone: Vec<[u8; 32]>) -> Result<(), StoreError> {
     if gone.is_empty() {
         return Ok(());
     }
@@ -2284,6 +2340,160 @@ mod tests {
         let r = upload.await.unwrap();
         assert!(matches!(r, Err(StoreError::Full(Full::Entries))));
         assert!(db.blobs().names_on_disk().await.unwrap().is_empty());
+    }
+
+    fn tmp_files(dir: &tempfile::TempDir) -> usize {
+        std::fs::read_dir(dir.path().join("blobs/tmp"))
+            .unwrap()
+            .count()
+    }
+
+    #[tokio::test]
+    async fn an_aborted_upload_leaves_no_file() {
+        use tokio::io::AsyncWriteExt;
+
+        let (d, db) = setup();
+        let w = world(&db).await;
+        for sent in [0, 1, 400_000] {
+            let (mut tx, rx) = tokio::io::duplex(1);
+            let upload = {
+                let db = db.clone();
+                let f = file(w.shared, "neu");
+                tokio::spawn(async move { store_file(&db, w.anna, f, rx, 1_000_000).await })
+            };
+            tx.write_all(&vec![7; sent]).await.unwrap();
+            upload.abort();
+            assert!(upload.await.unwrap_err().is_cancelled());
+            // Ein gerade laufendes Anlegen räumt sich im Hintergrund selbst weg.
+            for _ in 0..500 {
+                if tmp_files(&d) == 0 {
+                    break;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+            }
+            assert_eq!(tmp_files(&d), 0, "{sent} Byte gesendet");
+        }
+        assert!(db.blobs().names_on_disk().await.unwrap().is_empty());
+    }
+
+    /// Bricht der Browser ab, während die Datenbank den Eintrag schreibt, bleibt die
+    /// Sperre bis zum Ende: Das Aufräumen nimmt dem Eintrag die Datei nicht weg.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn cleanup_waits_for_an_aborted_upload() {
+        use std::time::Duration;
+
+        let (d, db) = setup();
+        let w = world(&db).await;
+        let old = store_file(&db, w.anna, file(w.shared, "alt"), &b"gleich"[..], 100)
+            .await
+            .unwrap()
+            .unwrap()
+            .id;
+        let (mut tx, rx) = tokio::io::duplex(100);
+        let upload = {
+            let db = db.clone();
+            let f = file(w.shared, "neu");
+            tokio::spawn(async move { store_file(&db, w.anna, f, rx, 100).await })
+        };
+        // Der Upload liest schon, seine erste Prüfung ist also vorbei.
+        tokio::io::AsyncWriteExt::write_all(&mut tx, b"gleich")
+            .await
+            .unwrap();
+        while tmp_files(&d) == 0 {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        // Die Datenbank ist beschäftigt, in derselben Zeit fällt der alte Eintrag weg.
+        let (release, wait) = std::sync::mpsc::channel::<()>();
+        let (started, ready) = tokio::sync::oneshot::channel();
+        let busy = {
+            let db = db.clone();
+            tokio::spawn(async move {
+                db.call(move |c| {
+                    let _ = started.send(());
+                    let _ = wait.recv();
+                    delete(c, w.anna, old)
+                })
+                .await
+            })
+        };
+        ready.await.unwrap();
+        drop(tx);
+        // Fertig übertragen: Die temporäre Datei ist weg, das Eintragen wartet.
+        while tmp_files(&d) > 0 {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        upload.abort();
+        let _ = upload.await;
+        let lock = tokio::time::timeout(Duration::from_millis(100), db.blobs().lock()).await;
+        assert!(
+            lock.is_err(),
+            "Sperre frei, bevor der Eintrag geschrieben ist"
+        );
+        release.send(()).unwrap();
+        busy.await.unwrap().unwrap().unwrap();
+        collect_garbage(&db).await.unwrap();
+        let names: Vec<Vec<u8>> = db
+            .call(|c| {
+                let mut stmt =
+                    c.prepare("SELECT b.name FROM entries e JOIN blobs b ON b.id = e.blob_id")?;
+                Ok(stmt
+                    .query_map([], |r| r.get(0))?
+                    .collect::<Result<_, _>>()?)
+            })
+            .await
+            .unwrap();
+        let on_disk = db.blobs().names_on_disk().await.unwrap();
+        assert_eq!(names.len(), 1);
+        assert_eq!(names[0], on_disk[0]);
+    }
+
+    /// Eine Sperre oder Abmeldung beendet auch einen schon laufenden Upload; ein
+    /// neues Token nach der Passworteingabe nicht.
+    #[tokio::test]
+    async fn an_ended_session_stops_a_running_upload() {
+        use crate::session::{self, Lifetime, Origin};
+        use tokio::io::AsyncWriteExt;
+
+        type Change = fn(&Connection, i64, &[u8; 32]) -> Result<(), DbError>;
+        let cases: [(&str, bool, Change); 4] = [
+            ("gesperrt", false, |c, u, _| users::set_disabled(c, u, true)),
+            ("abgemeldet", false, |c, _, t| session::delete(c, t)),
+            ("neues Token", true, |c, _, t| {
+                session::confirm(c, t).map(|_| ())
+            }),
+            ("nichts", true, |_, _, _| Ok(())),
+        ];
+        for (what, ok, change) in cases {
+            let (d, db) = setup();
+            let w = world(&db).await;
+            let life = Lifetime {
+                idle: 1000,
+                absolute: 1000,
+            };
+            let current = db
+                .call(move |c| {
+                    let cookie = session::create(c, w.anna, "10.0.0.1", "A")?;
+                    Ok(session::lookup(c, &cookie, life, Origin::Person)?.unwrap())
+                })
+                .await
+                .unwrap();
+            let (mut tx, rx) = tokio::io::duplex(1);
+            let upload = {
+                let (db, ticket) = (db.clone(), current.ticket(life));
+                let f = file(w.shared, "neu");
+                tokio::spawn(async move { store_upload(&db, ticket, f, rx, 100).await })
+            };
+            tx.write_all(b"ab").await.unwrap();
+            let hash = current.token_hash;
+            db.call(move |c| change(c, w.anna, &hash)).await.unwrap();
+            drop(tx);
+            match upload.await.unwrap() {
+                Ok(r) => assert!(ok && r.is_ok(), "{what}"),
+                Err(e) => assert!(!ok && matches!(e, StoreError::Ended), "{what}: {e}"),
+            }
+            let files = db.blobs().names_on_disk().await.unwrap().len();
+            assert_eq!((files, tmp_files(&d)), (usize::from(ok), 0), "{what}");
+        }
     }
 
     #[tokio::test]

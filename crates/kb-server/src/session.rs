@@ -54,6 +54,16 @@ impl Current {
         token::ct_eq(self.csrf.as_bytes(), sent.as_bytes())
     }
 
+    /// Verweis auf diese Sitzung für lange Übertragungen.
+    pub fn ticket(&self, life: Lifetime) -> Ticket {
+        Ticket {
+            user: self.user.id,
+            // Aus `lookup`, also immer gültiges Hex; sonst passt keine Sitzung.
+            csrf: token::unhex32(&self.csrf).map_or_else(Vec::new, |t| t.to_vec()),
+            life,
+        }
+    }
+
     /// Wurde das Passwort in den letzten `secs` Sekunden eingegeben?
     pub fn confirmed_within(&self, secs: i64) -> bool {
         // Auch nicht in der Zukunft, falls jemand die Uhr zurückstellt.
@@ -229,6 +239,44 @@ pub fn still_valid(c: &Connection, token_hash: &[u8; 32], life: Lifetime) -> Res
         params![token_hash.as_slice(), now - life.absolute, now - life.idle],
         |r| r.get(0),
     )?)
+}
+
+/// Verweis auf eine Sitzung für Arbeiten, die länger dauern als die Prüfung am
+/// Anfang der Anfrage. Er hängt am CSRF-Token und nicht am Sitzungs-Token: Das
+/// wechselt nach einer Passworteingabe ([`confirm`]), und die soll einen laufenden
+/// Upload in einem anderen Tab nicht abbrechen.
+#[derive(Debug, Clone)]
+pub struct Ticket {
+    user: i64,
+    csrf: Vec<u8>,
+    life: Lifetime,
+}
+
+impl Ticket {
+    /// Konto der Sitzung.
+    pub fn user(&self) -> i64 {
+        self.user
+    }
+
+    /// Gilt die Sitzung noch, mit freigeschaltetem Konto? Die Übertragung selbst
+    /// zählt nicht als Aktivität. Ein eigener Passwortwechsel beendet auch sie, denn
+    /// danach gibt es alle bisherigen Sitzungen nicht mehr.
+    pub fn is_open(&self, c: &Connection) -> Result<bool, DbError> {
+        let now = token::now();
+        Ok(c.query_row(
+            "SELECT EXISTS (SELECT 1 FROM sessions s JOIN users u ON u.id = s.user_id \
+             WHERE s.user_id = ?1 AND s.csrf_token = ?2 \
+             AND s.created_at >= ?3 AND s.last_seen >= ?4 \
+             AND u.disabled = 0 AND u.must_change_password = 0)",
+            params![
+                self.user,
+                self.csrf,
+                now - self.life.absolute,
+                now - self.life.idle
+            ],
+            |r| r.get(0),
+        )?)
+    }
 }
 
 /// Beendet eine Sitzung.

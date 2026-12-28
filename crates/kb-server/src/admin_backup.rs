@@ -32,7 +32,7 @@ use crate::{
     entries,
     pages::{self, Layout},
     session::Current,
-    vault,
+    users, vault,
 };
 
 /// So oft lädt die Seite neu, solange etwas läuft (Sekunden).
@@ -361,6 +361,9 @@ pub async fn file(
     Extension(current): Extension<Current>,
     Path(name): Path<String>,
 ) -> Response {
+    let Some(db) = state.store.db() else {
+        return StatusCode::SERVICE_UNAVAILABLE.into_response();
+    };
     let Some(path) = backup::find(&state.config.data_dir, &name) else {
         return pages::not_found(State(state), Some(Extension(current))).await;
     };
@@ -382,7 +385,13 @@ pub async fn file(
         }
     };
     tracing::info!(by = %current.user.username, name = %name, "Backup heruntergeladen");
-    let mut res = Body::new(download::body(Raw(f), size, slot)).into_response();
+    // Gesperrt, abgemeldet oder kein Admin mehr: Der Download endet.
+    let session = current.ticket(state.config.session);
+    let allowed = move |c: &rusqlite::Connection| {
+        Ok(session.is_open(c)? && users::get(c, session.user())?.is_some_and(|u| u.user.is_admin))
+    };
+    let body = download::body(Raw(f), size, slot, download::ask(db, allowed));
+    let mut res = Body::new(body).into_response();
     let h = res.headers_mut();
     for (key, value) in [
         (header::CONTENT_TYPE, "application/octet-stream"),

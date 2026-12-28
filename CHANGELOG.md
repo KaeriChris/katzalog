@@ -2,6 +2,13 @@
 
 Eine Überschrift je Version. Der Abschnitt wird beim Release zur Beschreibung auf GitHub.
 
+## Noch nicht veröffentlicht
+
+- **Abgebrochene Uploads:** Bricht ein Upload ab, verschwindet die halbe Datei sofort vom Datenträger. Bisher blieb sie je nach Verbindung bis zum nächsten Neustart liegen und belegte Platz.
+- **Abbruch im letzten Moment:** Ist eine Datei schon ganz übertragen, wird sie zu Ende abgelegt, auch wenn der Browser genau dann abbricht. In seltenen Fällen entstand dabei ein Eintrag, dessen Datei fehlte.
+- **Konto sperren und Geräte abmelden:** Das beendet jetzt auch Uploads und Downloads, die schon laufen. Dasselbe gilt für Downloads, wenn jemand den Zugriff verliert oder die Datei gelöscht wird.
+- **Anmeldung:** Abgebrochene Anmeldungen zählen weiter als laufend, bis der Server mit der Passwortprüfung fertig ist. So kann niemand mehr Prüfungen gleichzeitig anstoßen als vorgesehen.
+
 ## 0.5.0-beta
 
 Aufgaben über alle Boards, Erinnerungen, Gruppen und eine Übersicht für Vorgesetzte. Vor dem Update ein Backup erstellen und herunterladen.

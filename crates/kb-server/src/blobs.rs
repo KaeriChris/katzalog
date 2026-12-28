@@ -18,7 +18,7 @@
 use std::{
     fmt,
     io::{Read, Seek as _},
-    os::unix::fs::DirBuilderExt,
+    os::unix::fs::{DirBuilderExt, OpenOptionsExt as _},
     path::{Path, PathBuf},
     sync::{
         Arc,
@@ -34,7 +34,7 @@ use hmac::{Hmac, Mac};
 use sha2::{Digest, Sha256};
 use tokio::{
     io::{AsyncRead, AsyncReadExt, AsyncWriteExt},
-    sync::{Mutex, MutexGuard},
+    sync::{Mutex, OwnedMutexGuard},
 };
 
 use crate::{
@@ -103,10 +103,39 @@ impl From<std::io::Error> for BlobError {
     }
 }
 
+/// Temporäre Datei eines Uploads. Wird sie verworfen, verschwindet sie auch vom
+/// Datenträger, egal an welcher Stelle der Upload endet. Nach dem Umbenennen gibt
+/// es unter diesem Namen nichts mehr zu löschen.
+#[derive(Debug)]
+struct TempFile(PathBuf);
+
+impl TempFile {
+    /// Legt die Datei an. Blockierend und in einem Stück: Gibt der Aufrufer
+    /// währenddessen auf, wird das Ergebnis verworfen und die Datei mit ihm.
+    fn create(path: PathBuf) -> std::io::Result<(Self, std::fs::File)> {
+        let file = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(&path)?;
+        Ok((Self(path), file))
+    }
+}
+
+impl Drop for TempFile {
+    fn drop(&mut self) {
+        if let Err(e) = std::fs::remove_file(&self.0)
+            && e.kind() != std::io::ErrorKind::NotFound
+        {
+            tracing::error!(error = %e, "Dateiablage: temporäre Datei nicht gelöscht");
+        }
+    }
+}
+
 /// Ergebnis eines Uploads, noch nicht abgeschlossen.
 #[derive(Debug)]
 pub struct Pending {
-    tmp: PathBuf,
+    tmp: TempFile,
     /// SHA-256 des Klartexts.
     pub sha256: [u8; 32],
     /// Größe des Klartexts.
@@ -130,7 +159,7 @@ pub struct BlobStore {
     cipher: XChaCha20Poly1305,
     /// HMAC mit dem Namens-Schlüssel, einmal vorbereitet und pro Name geklont.
     name_mac: Hmac<Sha256>,
-    lock: Mutex<()>,
+    lock: Arc<Mutex<()>>,
     /// Laufende Backups; solange löscht das Aufräumen nichts.
     holds: Arc<AtomicUsize>,
 }
@@ -143,9 +172,11 @@ impl fmt::Debug for BlobStore {
     }
 }
 
-/// Nachweis, dass die Ablage-Sperre gehalten wird.
-pub struct Guard<'a> {
-    _held: MutexGuard<'a, ()>,
+/// Nachweis, dass die Ablage-Sperre gehalten wird. Muss in dem Task leben, der die
+/// Arbeit wirklich zu Ende bringt: Ein Aufrufer, der aufgibt, gäbe sie sonst frei,
+/// während im Hintergrund noch geschrieben wird.
+pub struct Guard {
+    _held: OwnedMutexGuard<()>,
 }
 
 /// Solange es lebt, löscht das Aufräumen keine Dateien (siehe [`BlobStore::hold`]).
@@ -198,7 +229,7 @@ impl BlobStore {
             cipher: cipher(master),
             name_mac: Hmac::<Sha256>::new_from_slice(master.derive(Purpose::BlobNames).as_slice())
                 .map_err(std::io::Error::other)?,
-            lock: Mutex::new(()),
+            lock: Arc::default(),
             holds: Arc::default(),
         })
     }
@@ -214,14 +245,14 @@ impl BlobStore {
 
     /// Läuft gerade ein Backup? Unter der Sperre gefragt, gilt die Antwort,
     /// solange sie gehalten wird.
-    pub fn held(&self, _guard: &Guard<'_>) -> bool {
+    pub fn held(&self, _guard: &Guard) -> bool {
         self.holds.load(Ordering::Acquire) > 0
     }
 
     /// Sperre für Abschluss und Aufräumen.
-    pub async fn lock(&self) -> Guard<'_> {
+    pub async fn lock(&self) -> Guard {
         Guard {
-            _held: self.lock.lock().await,
+            _held: self.lock.clone().lock_owned().await,
         }
     }
 
@@ -246,7 +277,8 @@ impl BlobStore {
     }
 
     /// Liest `input` bis höchstens `max` Byte, verschlüsselt blockweise in eine
-    /// temporäre Datei und berechnet dabei die SHA-256.
+    /// temporäre Datei und berechnet dabei die SHA-256. Endet das vorzeitig, auch
+    /// durch Abbruch des Aufrufers, bleibt nichts liegen.
     pub async fn write(
         &self,
         mut input: impl AsyncRead + Unpin,
@@ -254,31 +286,14 @@ impl BlobStore {
     ) -> Result<Pending, BlobError> {
         let id = token::random32().map_err(|e| BlobError::Io(std::io::Error::other(e)))?;
         let tmp = self.dir.join("tmp").join(token::hex(&id));
-        let result = self.write_inner(&mut input, max, &tmp).await;
-        if result.is_err() {
-            let _ = tokio::fs::remove_file(&tmp).await;
-        }
-        result
-    }
-
-    async fn write_inner(
-        &self,
-        input: &mut (impl AsyncRead + Unpin),
-        max: u64,
-        tmp: &Path,
-    ) -> Result<Pending, BlobError> {
+        let (tmp, out) = blocking(move || Ok(TempFile::create(tmp)?)).await?;
+        let mut out = tokio::fs::File::from_std(out);
         let mut prefix = [0u8; PREFIX_LEN];
         getrandom::fill(&mut prefix).map_err(|e| BlobError::Io(std::io::Error::other(e)))?;
         let mut header = Vec::with_capacity(HEADER_LEN);
         header.extend_from_slice(MAGIC);
         header.extend_from_slice(&prefix);
 
-        let mut out = tokio::fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .mode(0o600)
-            .open(tmp)
-            .await?;
         out.write_all(&header).await?;
 
         let mut hasher = Sha256::new();
@@ -286,7 +301,7 @@ impl BlobStore {
         let mut index: u32 = 0;
         // Ein Block Vorlauf: erst wenn der nächste gelesen ist, steht fest,
         // ob der aktuelle der letzte ist.
-        let mut current = read_chunk(input).await?;
+        let mut current = read_chunk(&mut input).await?;
         loop {
             if index.is_multiple_of(SPACE_CHECK_EVERY) {
                 self.require_room()?;
@@ -297,7 +312,7 @@ impl BlobStore {
             }
             hasher.update(&current);
             let next = if current.len() == CHUNK {
-                read_chunk(input).await?
+                read_chunk(&mut input).await?
             } else {
                 Vec::new()
             };
@@ -321,7 +336,7 @@ impl BlobStore {
         }
         persist(out).await?;
         Ok(Pending {
-            tmp: tmp.to_owned(),
+            tmp,
             sha256: hasher.finalize().into(),
             size,
         })
@@ -331,11 +346,7 @@ impl BlobStore {
     /// sie, wenn dieselbe Datei schon unversehrt vorliegt (eine beschädigte wird
     /// durch die neue ersetzt). Danach muss der Aufrufer **unter derselben Sperre**
     /// den DB-Eintrag schreiben. `true` = die Datei wurde neu abgelegt.
-    pub async fn finish(
-        &self,
-        _guard: &Guard<'_>,
-        p: Pending,
-    ) -> Result<(Stored, bool), BlobError> {
+    pub async fn finish(&self, _guard: &Guard, p: Pending) -> Result<(Stored, bool), BlobError> {
         let name = self.name_for(&p.sha256);
         let target = self.path(&name);
         let cipher = self.cipher.clone();
@@ -344,12 +355,11 @@ impl BlobStore {
         let stored = Stored { name, sha256, size };
         let created = blocking(move || {
             if verify_file(&cipher, &target, &stored) {
-                std::fs::remove_file(&tmp)?;
                 return Ok(false);
             }
             let parent = target.parent().ok_or(BlobError::Missing)?;
             private_dir(parent)?;
-            std::fs::rename(&tmp, &target)?;
+            std::fs::rename(&tmp.0, &target)?;
             // Umbenennen und neu angelegte Ordner dauerhaft machen.
             let mut dir = Some(parent);
             while let Some(d) = dir {
@@ -366,7 +376,7 @@ impl BlobStore {
     }
 
     /// Entfernt eine Datei (nur unter der Sperre, nach dem Löschen in der DB).
-    pub async fn remove(&self, _guard: &Guard<'_>, name: &[u8; 32]) -> Result<(), BlobError> {
+    pub async fn remove(&self, _guard: &Guard, name: &[u8; 32]) -> Result<(), BlobError> {
         match tokio::fs::remove_file(self.path(name)).await {
             Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.into()),
             _ => Ok(()),

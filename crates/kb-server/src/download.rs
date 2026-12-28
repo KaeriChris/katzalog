@@ -14,10 +14,12 @@ use std::{
 
 use axum::body::Bytes;
 use http_body::{Frame, SizeHint};
+use rusqlite::Connection;
 use tokio::{sync::mpsc, time::Instant};
 
 use crate::{
     blobs::{BlobError, Reader},
+    db::{Db, DbError},
     slots::{Slot, Slots},
 };
 
@@ -31,6 +33,16 @@ const WAIT: Duration = Duration::from_secs(10);
 const STALL_TIMEOUT: Duration = Duration::from_secs(60);
 /// Langsamer (Byte je Sekunde, im Mittel) darf ein Download nicht sein.
 const MIN_RATE: u64 = 16 * 1024;
+
+/// So oft wird während des Sendens geprüft, ob das Konto noch darf.
+const RECHECK: Duration = Duration::from_secs(5);
+
+/// Zeiten eines Downloads.
+#[derive(Debug, Clone, Copy)]
+struct Limits {
+    stall: Duration,
+    recheck: Duration,
+}
 
 static SLOTS: Slots = Slots::new(MAX_TOTAL, MAX_PER_USER);
 
@@ -51,28 +63,78 @@ pub async fn slot(user: i64) -> Option<Slot> {
     SLOTS.take(user, WAIT).await
 }
 
-/// Antwortkörper aus einer geprüften Datei mit `size` Byte.
-pub fn body(reader: impl Blocks, size: u64, slot: Slot) -> FileBody {
-    body_with(reader, size, slot, STALL_TIMEOUT)
+/// Fragt die Datenbank, ob ein Download weitergehen darf. Lässt sich das nicht
+/// klären, endet er.
+pub fn ask(
+    db: Db,
+    allowed: impl Fn(&Connection) -> Result<bool, DbError> + Clone + Send + 'static,
+) -> impl Fn() -> BoxFuture + Send + 'static {
+    move || {
+        let (db, allowed) = (db.clone(), allowed.clone());
+        Box::pin(async move {
+            db.call(move |c| allowed(c))
+                .await
+                .inspect_err(|e| tracing::error!(error = %e, "Download: Zugriff nicht prüfbar"))
+                .unwrap_or(false)
+        })
+    }
 }
 
-fn body_with(reader: impl Blocks, size: u64, slot: Slot, stall: Duration) -> FileBody {
+type BoxFuture = Pin<Box<dyn Future<Output = bool> + Send>>;
+
+/// Antwortkörper aus einer geprüften Datei mit `size` Byte. `allowed` sagt, ob der
+/// Download noch weitergehen darf, und wird vor dem
+/// ersten Block und dann alle [`RECHECK`] gefragt.
+pub fn body<F, A>(reader: impl Blocks, size: u64, slot: Slot, allowed: A) -> FileBody
+where
+    F: Future<Output = bool> + Send + 'static,
+    A: Fn() -> F + Send + 'static,
+{
+    let limits = Limits {
+        stall: STALL_TIMEOUT,
+        recheck: RECHECK,
+    };
+    body_with(reader, size, slot, limits, allowed)
+}
+
+fn body_with<F, A>(
+    reader: impl Blocks,
+    size: u64,
+    slot: Slot,
+    limits: Limits,
+    allowed: A,
+) -> FileBody
+where
+    F: Future<Output = bool> + Send + 'static,
+    A: Fn() -> F + Send + 'static,
+{
     let (tx, rx) = mpsc::channel(1);
     let deadline = Instant::now() + STALL_TIMEOUT + Duration::from_secs(size / MIN_RATE);
-    tokio::spawn(send(reader, tx, slot, stall, deadline));
+    tokio::spawn(send(reader, tx, slot, limits, deadline, allowed));
     FileBody { rx, left: size }
 }
 
-/// Liest und sendet Block für Block. Endet bei Fehler, Abbruch oder
-/// Stillstand; der Platz wird dann frei.
-async fn send(
+/// Liest und sendet Block für Block. Endet bei Fehler, Abbruch, Stillstand oder
+/// wenn das Konto nicht mehr darf; der Platz wird dann frei.
+async fn send<F: Future<Output = bool>>(
     mut reader: impl Blocks,
     tx: mpsc::Sender<Bytes>,
     _slot: Slot,
-    stall: Duration,
+    limits: Limits,
     deadline: Instant,
+    allowed: impl Fn() -> F,
 ) {
+    // Gleich zu Beginn fragen: Auf den Platz und die Prüfung der Datei zu warten
+    // kann dauern.
+    let mut checked: Option<Instant> = None;
     loop {
+        if checked.is_none_or(|t| t.elapsed() >= limits.recheck) {
+            if !allowed().await {
+                tracing::info!("Download: Sitzung oder Zugriff beendet, abgebrochen");
+                return;
+            }
+            checked = Some(Instant::now());
+        }
         let read = tokio::task::spawn_blocking(move || {
             let block = reader.next_block();
             (reader, block)
@@ -93,8 +155,11 @@ async fn send(
                 return;
             }
         };
-        match tokio::time::timeout_at(deadline.min(Instant::now() + stall), tx.send(block.into()))
-            .await
+        match tokio::time::timeout_at(
+            deadline.min(Instant::now() + limits.stall),
+            tx.send(block.into()),
+        )
+        .await
         {
             Ok(Ok(())) => {}
             // Client hat die Verbindung beendet.
@@ -178,6 +243,32 @@ mod tests {
         (dir, s, st, data)
     }
 
+    async fn yes() -> bool {
+        true
+    }
+
+    /// Darf das Konto nicht mehr, endet ein laufender Download mit einem Fehler.
+    #[tokio::test]
+    async fn ends_when_access_ends() {
+        let (_d, s, st, _) = store(400_000).await;
+        let slot = slot(-5).await.unwrap();
+        let (r, slot) = s.open_checked(&st, slot).await.unwrap();
+        let limits = Limits {
+            stall: STALL_TIMEOUT,
+            recheck: Duration::ZERO,
+        };
+        let asked = std::sync::atomic::AtomicUsize::new(0);
+        let allowed = move || {
+            let n = asked.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            async move { n < 2 }
+        };
+        assert!(
+            collect(body_with(r, st.size, slot, limits, allowed))
+                .await
+                .is_err()
+        );
+    }
+
     async fn collect(b: FileBody) -> Result<Vec<u8>, axum::Error> {
         axum::body::to_bytes(axum::body::Body::new(b), usize::MAX)
             .await
@@ -190,7 +281,7 @@ mod tests {
             let (_d, s, st, data) = store(len).await;
             let slot = slot(-1).await.unwrap();
             let (r, slot) = s.open_checked(&st, slot).await.unwrap();
-            let b = body(r, st.size, slot);
+            let b = body(r, st.size, slot, yes);
             assert_eq!(collect(b).await.unwrap(), data, "len {len}");
         }
     }
@@ -203,14 +294,14 @@ mod tests {
         for _ in 0..MAX_PER_USER {
             let slot = slot(-2).await.unwrap();
             let (r, slot) = s.open_checked(&st, slot).await.unwrap();
-            stalled.push(body(r, st.size, slot));
+            stalled.push(body(r, st.size, slot, yes));
         }
         let short = Duration::from_millis(100);
         assert!(tokio::time::timeout(short, slot(-2)).await.is_err());
         // Ein anderes Konto lädt trotzdem.
         let other = slot(-3).await.unwrap();
         let (r, other) = s.open_checked(&st, other).await.unwrap();
-        assert_eq!(collect(body(r, st.size, other)).await.unwrap(), data);
+        assert_eq!(collect(body(r, st.size, other, yes)).await.unwrap(), data);
         // Verbindung weg: Platz sofort wieder frei.
         stalled.pop();
         assert!(slot(-2).await.is_some());
@@ -228,7 +319,13 @@ mod tests {
         }
         let last = slot(-4).await.unwrap();
         let (r, last) = s.open_checked(&st, last).await.unwrap();
-        let b = body_with(r, st.size, last, Duration::from_millis(200));
+        let b = {
+            let limits = Limits {
+                stall: Duration::from_millis(200),
+                recheck: RECHECK,
+            };
+            body_with(r, st.size, last, limits, yes)
+        };
         assert!(slot(-4).await.is_some());
         assert!(collect(b).await.is_err());
     }

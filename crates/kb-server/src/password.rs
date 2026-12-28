@@ -126,8 +126,14 @@ impl std::error::Error for HashError {}
 async fn run_limited<T: Send + 'static>(
     f: impl FnOnce() -> T + Send + 'static,
 ) -> Result<T, HashError> {
-    let _slot = HASH_SLOTS.acquire().await.map_err(|_| HashError)?;
-    tokio::task::spawn_blocking(f).await.map_err(|_| HashError)
+    let slot = HASH_SLOTS.acquire().await.map_err(|_| HashError)?;
+    tokio::task::spawn_blocking(move || {
+        // Wandert mit: belegt, bis die Rechnung endet, auch wenn der Browser abbricht.
+        let _slot = slot;
+        f()
+    })
+    .await
+    .map_err(|_| HashError)
 }
 
 /// Erzeugt einen PHC-String (`$argon2id$v=19$m=47104,t=1,p=1$…`).
@@ -267,6 +273,27 @@ mod tests {
             Verified::Wrong
         );
         assert_eq!(verify(s("x"), Some("kaputt".into())).await, Verified::Wrong);
+    }
+
+    /// Gibt der Aufrufer auf, bleibt der Platz belegt, bis die Rechnung endet.
+    #[tokio::test]
+    async fn an_aborted_request_keeps_its_slot() {
+        let mut running = Vec::new();
+        for _ in 0..2 {
+            let (started, ready) = tokio::sync::oneshot::channel();
+            let (release, wait) = std::sync::mpsc::channel::<()>();
+            let work = tokio::spawn(run_limited(move || {
+                let _ = started.send(());
+                let _ = wait.recv();
+            }));
+            ready.await.unwrap();
+            work.abort();
+            assert!(work.await.unwrap_err().is_cancelled());
+            running.push(release);
+        }
+        assert_eq!(HASH_SLOTS.available_permits(), 0);
+        drop(running);
+        assert!(hash(s("grüne Tasse auf dem Tisch")).await.is_ok());
     }
 
     #[tokio::test]

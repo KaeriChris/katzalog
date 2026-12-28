@@ -1,7 +1,7 @@
 //! Ablage: Seite mit Ablagefeld und Upload beliebiger Dateien als Einträge.
 //!
 //! Ablauf je Datei: Formular-Teil als Datenstrom lesen, die ersten Bytes zur
-//! Typ-Erkennung ansehen, dann über `entries::store_file` verschlüsselt ablegen.
+//! Typ-Erkennung ansehen, dann über `entries::store_upload` verschlüsselt ablegen.
 //! Die Datei liegt nie unverschlüsselt auf der Platte und nie ganz im Speicher.
 //!
 //! Reihenfolge im Formular: zuerst `csrf`, dann die Angaben zum Einordnen
@@ -46,7 +46,7 @@ use crate::{
     folders::{self, Refusal},
     pages::{self, Layout, Section},
     previews, regel_konflikte,
-    session::Current,
+    session::{Current, Ticket},
     sorting,
     spaces::{self, Denied, Role},
     texts, token,
@@ -408,6 +408,8 @@ enum Abort {
     Csrf,
     /// Kein Schreibrecht im Zielbereich (oder Bereich unbekannt).
     Denied,
+    /// Die Sitzung endete während des Uploads.
+    Ended,
     /// Keine Datei gewählt.
     Empty,
     /// Anfrage insgesamt zu groß.
@@ -426,6 +428,7 @@ impl Abort {
             Self::BadForm => "Das Formular war unvollständig. Bitte erneut versuchen.",
             Self::Csrf => "Formular abgelaufen. Bitte die Seite neu laden.",
             Self::Denied => "In diesem Bereich darfst du nichts ablegen.",
+            Self::Ended => "Du bist nicht mehr angemeldet. Die Datei wurde nicht abgelegt.",
             Self::Empty => "Bitte mindestens eine Datei auswählen.",
             Self::TooLarge => "Zu viel auf einmal. Bitte weniger Dateien gleichzeitig hochladen.",
             Self::Unavailable => "Der Dienst ist gerade nicht bereit.",
@@ -439,6 +442,7 @@ impl Abort {
     fn status(self) -> StatusCode {
         match self {
             Self::Csrf | Self::Denied => StatusCode::FORBIDDEN,
+            Self::Ended => StatusCode::UNAUTHORIZED,
             Self::TooLarge => StatusCode::PAYLOAD_TOO_LARGE,
             Self::Unavailable => StatusCode::SERVICE_UNAVAILABLE,
             Self::BadForm | Self::Empty | Self::Place(_) | Self::BadTags => {
@@ -685,6 +689,10 @@ pub async fn upload(
         }
         return res;
     }
+    // Ohne gültige Sitzung keine Seite mit Bereichen und Ordnern mehr.
+    if matches!(abort, Some(Abort::Ended)) {
+        return axum::response::Redirect::to("/anmelden").into_response();
+    }
     // Die Zahl im Menü stammt noch von vor dem Upload.
     let uid = current.user.id;
     if let Some(db) = state.store.db()
@@ -876,7 +884,15 @@ async fn take_file(
     let Some((space, details)) = place else {
         return Err(Abort::BadForm);
     };
-    if let Some(o) = store_one(&db, current.user.id, *space, details.clone(), field).await? {
+    if let Some(o) = store_one(
+        &db,
+        current.ticket(state.config.session),
+        *space,
+        details.clone(),
+        field,
+    )
+    .await?
+    {
         outcomes.push(o);
     }
     Ok(())
@@ -885,7 +901,7 @@ async fn take_file(
 /// Speichert ein Dateifeld. `Ok(None)`: leeres Feld ohne Datei.
 async fn store_one(
     db: &Db,
-    user: i64,
+    session: Ticket,
     space: i64,
     details: Details,
     field: &mut Field<'_>,
@@ -961,7 +977,7 @@ async fn store_one(
             }
         }
     };
-    let store = entries::store_file(db, user, new, reader, MAX_FILE);
+    let store = entries::store_upload(db, session, new, reader, MAX_FILE);
     let (pumped, stored) = tokio::join!(pump, store);
     pumped?;
     Ok(Some(match stored {
@@ -990,6 +1006,7 @@ async fn store_one(
             },
         },
         Ok(Err(Denied::NotFound | Denied::Forbidden)) => return Err(Abort::Denied),
+        Err(StoreError::Ended) => return Err(Abort::Ended),
         Err(StoreError::Blob(BlobError::TooLarge)) => Outcome {
             name: shown,
             ok: false,
