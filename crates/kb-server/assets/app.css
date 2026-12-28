@@ -162,7 +162,17 @@ main { width: min(1120px, 100%); margin: 0 auto; padding: var(--s6) var(--s5); }
   background: var(--warm); color: var(--warm-fg); font-size: .78rem; font-weight: 600; line-height: 1.35rem; text-align: center;
 }
 
-.topbar-end { margin-left: auto; }
+.topbar-end { margin-left: auto; display: flex; align-items: center; gap: var(--s1); }
+/* Glocke: ohne Pixel-Zeichen steht das Wort da */
+.bell {
+  position: relative; display: inline-flex; align-items: center; justify-content: center;
+  min-width: 2.6rem; min-height: 2.6rem; border-radius: var(--pill); color: var(--fg); text-decoration: none;
+}
+.bell:hover { background: var(--bg-soft); color: var(--fg); }
+.bell > .count { position: absolute; top: 0; left: 50%; min-width: 1.15rem; padding: 0 .3rem; font-size: .7rem; line-height: 1.15rem; }
+:root:not([data-pixel-off]) .bell-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+:root[data-pixel-off] .bell { padding: 0 var(--s3); gap: var(--s2); }
+:root[data-pixel-off] .bell > .count { position: relative; left: auto; }
 .theme-toggle {
   border: 1px solid var(--line-strong); background: var(--surface); color: var(--fg);
   border-radius: var(--pill); padding: .4rem .9rem; font: inherit; cursor: pointer; white-space: nowrap;
@@ -319,7 +329,7 @@ fieldset.mask > legend { font-size: 1rem; }
 
 @media (max-width: 640px) {
   .topbar { padding: var(--s2) var(--s4); }
-  /* Vier gleich hohe Felder, Zeichen über dem Namen */
+  /* Gleich hohe Felder, Zeichen über dem Namen */
   .nav { order: 3; width: 100%; justify-content: space-between; gap: 0; }
   .nav a { position: relative; flex: 1 1 auto; flex-direction: column; justify-content: center; gap: .1rem; padding: .35rem .2rem; border-radius: var(--radius-s); font-size: .8rem; }
   :root:not([data-pixel-off]) .nav .count { position: absolute; top: .1rem; left: calc(50% + .5rem); min-width: 1.15rem; padding: 0 .3rem; font-size: .7rem; line-height: 1.15rem; }
@@ -356,6 +366,8 @@ fieldset.mask > legend { font-size: 1rem; }
 .icon-karte { --at: 13; }
 .icon-ordner { --at: 14; }
 .icon-buch { --at: 15; }
+.icon-aufgaben { --at: 16; }
+.icon-glocke { --at: 17; }
 /* feste Ordner grau, eigene gelb */
 .icon.is-fixed { filter: grayscale(1); }
 h2 > .icon { margin: -.2rem .5rem 0 0; }
@@ -628,6 +640,28 @@ main:has(> .board) { width: 100%; }
 .link-list > li { display: flex; align-items: center; justify-content: space-between; gap: var(--s3); padding: .4rem 0; border-top: 1px solid var(--line); }
 .link-list > li:first-child { border-top: 0; }
 .link-list > li > span { min-width: 0; overflow-wrap: anywhere; }
+
+/* Aufgaben und Erinnerungen: rechts die Knöpfe oder die Antwort */
+.row-buttons { display: flex; flex: none; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--s2); }
+.row-buttons form { display: flex; align-items: center; gap: var(--s2); margin: 0; }
+.row-buttons select { width: auto; max-width: 14rem; }
+.link-list > li > .row-buttons, .link-list > li > .answer { flex: none; }
+.answer { text-align: right; max-width: 45%; }
+@media (max-width: 640px) {
+  .link-list > li:has(> .row-buttons) { flex-wrap: wrap; }
+  .link-list > li > .row-buttons { flex: 1 1 100%; justify-content: flex-start; }
+}
+/* Sehr schmale Handys: fünf Felder nebeneinander, Antworten brechen um */
+@media (max-width: 350px) {
+  .nav a { font-size: .7rem; padding-inline: .1rem; }
+  .topbar { gap: var(--s2); }
+  .answer .badge { white-space: normal; }
+}
+.weekdays { display: flex; flex-wrap: wrap; gap: var(--s1) var(--s3); margin: 0; padding: 0; border: 0; }
+.weekdays > legend { padding: 0; font-weight: 500; margin-bottom: .35rem; }
+/* Nur zeigen, was zur gewählten Wiederholung gehört. Der Server prüft das selbst. */
+.reminder-form:not(:has(option[value="weekly"]:checked)) .weekdays,
+.reminder-form:has(option[value="once"]:checked) .repeats { display: none; }
 
 /* Checkliste und Kommentare einer Karte */
 .comments { list-style: none; margin: 0 0 var(--s4); padding: 0; }

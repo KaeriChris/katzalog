@@ -27,7 +27,7 @@ use crate::{
     pages::{self, Layout},
     password,
     quota::{self, Quota},
-    session,
+    schedule, session,
     session::Current,
     spaces, upload, users,
 };
@@ -65,6 +65,8 @@ fn notice_text(key: &str) -> Option<&'static str> {
         }
         "admin" => "Admin-Rechte vergeben.",
         "kein-admin" => "Admin-Rechte entzogen.",
+        "vorgesetzt" => "Die Person sieht jetzt die Team-Übersicht unter „Aufgaben“.",
+        "nicht-vorgesetzt" => "Die Person sieht die Team-Übersicht nicht mehr.",
         "gesperrt" => "Konto gesperrt, alle Sitzungen beendet.",
         "entsperrt" => "Konto entsperrt.",
         "abgemeldet" => "Alle Sitzungen des Kontos beendet.",
@@ -73,6 +75,7 @@ fn notice_text(key: &str) -> Option<&'static str> {
             "Passwort gesetzt, alle Sitzungen des Kontos beendet. Bei der nächsten Anmeldung wählt die Person ein eigenes."
         }
         "gespeichert" => "Einstellungen gespeichert.",
+        "zeitzone" => "Zeitzone gespeichert. Geplante Erinnerungen behalten ihre Uhrzeit.",
         "speicher" => "Grenzen gespeichert. Sie gelten ab sofort.",
         "aehnlich-an" => {
             "„Ähnliche Inhalte“ ist an. Vorhandene Einträge werden im Hintergrund verglichen."
@@ -230,6 +233,8 @@ pub struct ActionForm {
 enum Action {
     MakeAdmin,
     RevokeAdmin,
+    MakeLead,
+    RevokeLead,
     Disable,
     Enable,
     EndSessions,
@@ -241,6 +246,8 @@ impl Action {
         Some(match s {
             "admin" => Self::MakeAdmin,
             "kein-admin" => Self::RevokeAdmin,
+            "vorgesetzt" => Self::MakeLead,
+            "nicht-vorgesetzt" => Self::RevokeLead,
             "sperren" => Self::Disable,
             "entsperren" => Self::Enable,
             "abmelden" => Self::EndSessions,
@@ -253,11 +260,18 @@ impl Action {
         match self {
             Self::MakeAdmin => "admin",
             Self::RevokeAdmin => "kein-admin",
+            Self::MakeLead => "vorgesetzt",
+            Self::RevokeLead => "nicht-vorgesetzt",
             Self::Disable => "gesperrt",
             Self::Enable => "entsperrt",
             Self::EndSessions => "abgemeldet",
             Self::Delete => "geloescht",
         }
+    }
+
+    /// Geht auch am eigenen Konto: nimmt niemandem den Zugang.
+    fn harmless(self) -> bool {
+        matches!(self, Self::EndSessions | Self::MakeLead | Self::RevokeLead)
     }
 
     /// Würde die Aktion dem Konto (falls aktiver Admin) die Admin-Wirkung nehmen?
@@ -297,7 +311,7 @@ fn apply_action(
     let Some(target) = users::get(&tx, id)? else {
         return Ok(Err(Refusal::NotFound));
     };
-    if id == me && action != Action::EndSessions {
+    if id == me && !action.harmless() {
         return Ok(Err(Refusal::Self_));
     }
     let active_admin = target.user.is_admin && !target.disabled;
@@ -310,6 +324,8 @@ fn apply_action(
     match action {
         Action::MakeAdmin => users::set_admin(&tx, id, true)?,
         Action::RevokeAdmin => users::set_admin(&tx, id, false)?,
+        Action::MakeLead => users::set_lead(&tx, id, true)?,
+        Action::RevokeLead => users::set_lead(&tx, id, false)?,
         Action::Disable => {
             users::set_disabled(&tx, id, true)?;
             session::delete_others(&tx, id, None)?;
@@ -468,6 +484,10 @@ pub struct SettingsView {
     pub base_quota: Quota,
     /// „Ähnliche Inhalte“: an, aus oder ohne Modell nicht möglich.
     pub similar: Option<bool>,
+    /// Eingestellte Zeitzone.
+    pub zone: String,
+    /// Zeitzonen zur Auswahl.
+    pub zones: Vec<String>,
     /// Tresor-Modus.
     pub passphrase_mode: bool,
     /// Erfolgsmeldung.
@@ -513,6 +533,8 @@ fn settings_view(state: &AppState) -> SettingsView {
             .embedder
             .available()
             .then(|| db.as_ref().is_some_and(Db::similar)),
+        zone: db.as_ref().map(Db::zone_name).unwrap_or_default(),
+        zones: schedule::zone_names(),
         passphrase_mode: cfg.key_mode == KeyMode::Passphrase,
         notice: None,
         error: None,
@@ -675,6 +697,43 @@ pub async fn similar_save(
     tracing::info!(by = %current.user.username, on, "„Ähnliche Inhalte“ umgeschaltet");
     let notice = if on { "aehnlich-an" } else { "aehnlich-aus" };
     Redirect::to(&format!("/admin/einstellungen?ok={notice}")).into_response()
+}
+
+/// Formular Zeitzone.
+#[derive(Debug, Deserialize)]
+pub struct ZoneForm {
+    csrf: String,
+    zone: String,
+}
+
+/// Stellt die Zeitzone für Erinnerungen um.
+pub async fn zone_save(
+    State(state): State<Arc<AppState>>,
+    Extension(current): Extension<Current>,
+    Form(form): Form<ZoneForm>,
+) -> Response {
+    if !current.csrf_ok(&form.csrf) {
+        return pages::csrf_failed(&state);
+    }
+    let Some(db) = state.store.db() else {
+        return StatusCode::SERVICE_UNAVAILABLE.into_response();
+    };
+    match db.set_zone(form.zone.clone()).await {
+        Ok(true) => {
+            tracing::info!(by = %current.user.username, zone = %form.zone, "Zeitzone gespeichert");
+            Redirect::to("/admin/einstellungen?ok=zeitzone").into_response()
+        }
+        Ok(false) => {
+            let mut v = settings_view(&state);
+            v.error = Some("Diese Zeitzone gibt es nicht.".into());
+            pages::admin_settings(
+                Layout::new(&state, None, &current),
+                v,
+                StatusCode::UNPROCESSABLE_ENTITY,
+            )
+        }
+        Err(e) => internal(&e),
+    }
 }
 
 /// Lädt ein neues Logo hoch.
@@ -881,6 +940,12 @@ mod tests {
                 assert_eq!(apply_action(c, me, me, a, true)?, Err(Refusal::Self_));
             }
             assert!(apply_action(c, me, me, Action::EndSessions, false)?.is_ok());
+            // Vorgesetzte sein kann auch ein Admin, es kommt nur eine Übersicht dazu.
+            assert!(apply_action(c, me, me, Action::MakeLead, false)?.is_ok());
+            let user = users::get(c, me)?.unwrap().user;
+            assert!(user.is_lead && user.is_admin);
+            assert!(apply_action(c, me, me, Action::RevokeLead, false)?.is_ok());
+            assert!(!users::get(c, me)?.unwrap().user.is_lead);
             // Unbekanntes Konto.
             assert_eq!(
                 apply_action(c, me, 999, Action::Disable, false)?,

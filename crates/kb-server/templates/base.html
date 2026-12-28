@@ -13,6 +13,9 @@
   <link rel="icon" type="image/svg+xml" href="{{ layout.static_base }}/kopf.svg">
   {%- endif %}
   <script src="{{ layout.static_base }}/app.js"></script>
+  {%- if layout.user.is_some() %}
+  <script src="{{ layout.static_base }}/bell.js" defer></script>
+  {%- endif %}
 </head>
 <body>
   <a class="skip-link" href="#inhalt">Zum Inhalt springen</a>
@@ -37,6 +40,7 @@
     {%- endif %}
     <div class="topbar-end">
       {%- if let Some(u) = layout.user %}
+      <a class="bell" href="/erinnerungen" data-bell><span class="icon icon-glocke" aria-hidden="true"></span><span class="bell-label">Erinnerungen</span><span class="count" title="Fällige Erinnerungen"{% if layout.reminders.is_none() %} hidden{% endif %}><span data-bell-count>{{ layout.reminders.as_deref().unwrap_or("0") }}</span><span class="sr-only"> fällig</span></span></a>
       <details class="account">
         <summary>
           {%- if let Some(av) = u.avatar %}<img class="avatar sm" src="/bild/profil/{{ u.id }}?v={{ av }}" alt="">

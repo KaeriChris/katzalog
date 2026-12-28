@@ -21,7 +21,7 @@ use crate::{
     keys::{MasterKey, Purpose},
     parts::Waiting,
     quota::{Custom, Quota},
-    similar,
+    reminders, schedule, similar,
 };
 
 /// Migrationen in fester Reihenfolge. Version = Position + 1.
@@ -123,6 +123,7 @@ const MIGRATIONS: &[(&str, &str)] = &[
         "texts_read",
         include_str!("../migrations/0036_texts_read.sql"),
     ),
+    ("team", include_str!("../migrations/0037_team.sql")),
 ];
 
 /// Anzahl aufbewahrter Backups vor Migrationen.
@@ -198,6 +199,8 @@ pub struct Db {
     waiting_parts: Arc<Waiting>,
     /// „Ähnliche Inhalte“ eingeschaltet?
     similar: Arc<AtomicBool>,
+    /// Name der Zeitzone, für die Einstellungen.
+    zone: Arc<RwLock<String>>,
     /// Zählt Aufrufe, die etwas geändert haben.
     changes: watch::Sender<u64>,
 }
@@ -220,6 +223,7 @@ impl Db {
         let blobs = BlobStore::open(data_dir, master)?;
         let custom_quota = Custom::load(&conn)?;
         let similar = similar::prepare(&mut conn)?;
+        let zone = schedule::zone_name(&conn)?;
         Ok(Self {
             conn: Arc::new(Mutex::new(conn)),
             blobs: Arc::new(blobs),
@@ -228,8 +232,33 @@ impl Db {
             custom_quota: Arc::new(RwLock::new(custom_quota)),
             waiting_parts: Arc::default(),
             similar: Arc::new(AtomicBool::new(similar)),
+            zone: Arc::new(RwLock::new(zone)),
             changes: watch::Sender::new(0),
         })
+    }
+
+    /// Name der eingestellten Zeitzone.
+    pub fn zone_name(&self) -> String {
+        self.zone
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
+    }
+
+    /// Stellt die Zeitzone um; `false`, wenn es sie nicht gibt.
+    pub async fn set_zone(&self, name: String) -> Result<bool, DbError> {
+        let live = self.zone.clone();
+        // Unter der DB-Sperre übernehmen, wie bei den Grenzen.
+        self.call(move |c| {
+            let known = reminders::set_zone(c, &name)?;
+            if known {
+                *live
+                    .write()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner) = name;
+            }
+            Ok(known)
+        })
+        .await
     }
 
     /// Setzt die Vorgabe für die Grenzen (sonst gilt der Standard).
@@ -695,6 +724,39 @@ mod tests {
             rows("SELECT title || ' ' || space_id FROM entries ORDER BY id"),
             ["Tagebuch 2", "Plan 3"]
         );
+    }
+
+    #[test]
+    fn whoever_was_responsible_stays_so() {
+        let dir = tempfile::tempdir().unwrap();
+        let k = key(1).derive(Purpose::Database);
+        let mut c = open_keyed(&dir.path().join("alt.db"), &k).unwrap();
+        for (_, sql) in &MIGRATIONS[..36] {
+            c.execute_batch(sql).unwrap();
+        }
+        c.pragma_update(None, "user_version", 36).unwrap();
+        c.execute_batch(
+            "INSERT INTO users (id, username, display_name, password_hash, is_admin, created_at, \
+             password_changed_at) VALUES (1, 'chef', 'Chef', '$argon2id$dummy-hash-xx', 1, 0, 0); \
+             INSERT INTO entries (id, space_id, kind, title, created_at, updated_at) \
+             SELECT 1, id, 'card', 'Karte', 0, 0 FROM spaces WHERE kind = 'shared'; \
+             INSERT INTO boards (id, space_id, title, created_at, updated_at) \
+             SELECT 1, id, 'Board', 0, 0 FROM spaces WHERE kind = 'shared'; \
+             INSERT INTO board_lists (id, board_id, title, position) VALUES (1, 1, 'Offen', 0); \
+             INSERT INTO cards (entry_id, list_id, position) VALUES (1, 1, 0); \
+             INSERT INTO card_members (card_id, user_id) VALUES (1, 1);",
+        )
+        .unwrap();
+        migrate(&mut c, &k, &dir.path().join("b")).unwrap();
+        let row: (String, Option<i64>, bool) = c
+            .query_row(
+                "SELECT m.state, m.assigned_by, u.is_lead FROM card_members m \
+                 JOIN users u ON u.id = m.user_id",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
+            .unwrap();
+        assert_eq!(row, ("accepted".into(), None, false));
     }
 
     #[test]

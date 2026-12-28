@@ -419,6 +419,18 @@
     sync();
   }
 
+  // Bei „einmal“ sind Abstand und Enddatum ausgeblendet. Ohne Abschalten könnte
+  // dort eine ungültige Zahl das Absenden still verhindern.
+  function reminder(form) {
+    var repeat = form.elements.repeat;
+    function update() {
+      form.querySelectorAll(".repeats input").forEach(function (f) { f.disabled = repeat.value === "once"; });
+    }
+    repeat.addEventListener("change", update);
+    window.addEventListener("pageshow", update);
+    update();
+  }
+
   // Neues Feld in der Verwaltung: Möglichkeiten nur bei „Auswahl“.
   function newField(form) {
     var kind = form.querySelector("select[name=kind]");
@@ -455,6 +467,7 @@
     document.querySelectorAll("form[data-masks]").forEach(masks);
     document.querySelectorAll("[data-own-field]").forEach(ownField);
     document.querySelectorAll("form[data-new-field]").forEach(newField);
+    document.querySelectorAll(".reminder-form").forEach(reminder);
     var pickers = document.querySelectorAll("form[data-picker]");
     for (var k = 0; k < pickers.length; k++) picker(pickers[k]);
     var croppers = document.querySelectorAll("form [data-cropper]");

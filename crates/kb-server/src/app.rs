@@ -17,13 +17,14 @@ use axum::{
 use tower_http::timeout::TimeoutLayer;
 
 use crate::{
-    ablage, ablage_admin, access, account, admin, admin_backup, aehnlich, assets, auth, bereiche,
-    bestaetigen, boardseite, buch,
+    ablage, ablage_admin, access, account, admin, admin_backup, aehnlich, assets, aufgaben, auth,
+    bereiche, bestaetigen, boardseite, buch,
     config::{Config, TlsMode},
     eintrag,
     embedder::Embedder,
+    erinnerung,
     extract::Extractor,
-    felder,
+    felder, gruppen,
     headers::{HeaderPolicy, security_headers},
     karte,
     live::{self, Live},
@@ -143,6 +144,10 @@ fn admin_routes(state: &Arc<AppState>) -> Router<Arc<AppState>> {
         )
         .route("/admin/speicher", post(admin::quota_save))
         .route("/admin/aehnlich", post(admin::similar_save))
+        .route("/admin/zeitzone", post(admin::zone_save))
+        .route("/admin/gruppen", get(gruppen::page).post(gruppen::create))
+        .route("/admin/gruppen/{id}", post(gruppen::change))
+        .route("/admin/gruppen/{id}/mitglieder", post(gruppen::member))
         .route(
             "/admin/logo",
             post(admin::logo_upload).layer(DefaultBodyLimit::max(UPLOAD_LIMIT)),
@@ -201,6 +206,14 @@ fn file_routes() -> Router<Arc<AppState>> {
 pub fn router(state: Arc<AppState>) -> Router {
     Router::new()
         .route("/", get(pages::index))
+        .route("/aufgaben", get(aufgaben::page))
+        .route("/aufgaben/team", get(aufgaben::team))
+        .route("/erinnerungen", get(erinnerung::page))
+        .route(erinnerung::COUNT_PATH, get(erinnerung::count))
+        .route("/erinnerungen/{id}/erledigt", post(erinnerung::dismiss))
+        .route("/erinnerungen/{id}/spaeter", post(erinnerung::snooze))
+        .route("/erinnerungen/{id}/aussetzen", post(erinnerung::pause))
+        .route("/erinnerungen/{id}/loeschen", post(erinnerung::delete))
         .route("/ablage", get(ablage::page))
         .route("/ablage/galerie", get(ablage::gallery))
         .route(
@@ -312,6 +325,9 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/karte/{id}/erledigt", post(karte::set_done))
         .route("/karte/{id}/verschieben", post(karte::move_to))
         .route("/karte/{id}/zustaendig", post(karte::assign))
+        .route("/karte/{id}/gruppe", post(karte::assign_group))
+        .route("/karte/{id}/antwort", post(karte::answer))
+        .route("/karte/{id}/erinnerungen", post(erinnerung::create))
         .route(
             "/karte/{id}/verknuepfen",
             get(verknuepfen::page).post(verknuepfen::set),
@@ -452,6 +468,11 @@ async fn access_guard(
             "Anfrage mit nicht erlaubtem Host abgelehnt",
         ),
     };
+
+    // Fragt jede offene Seite jede Minute; das würde das Protokoll nur füllen.
+    if path == erinnerung::COUNT_PATH && res.status() == StatusCode::OK {
+        return res;
+    }
 
     // Pfad per Debug-Format: Steuerzeichen werden maskiert (Log-Injection, ASVS 16.4).
     // Query-Strings werden bewusst nicht protokolliert.

@@ -186,14 +186,15 @@
   {%- endif %}
 </section>
 
-<section class="card">
+<section class="card" id="zustaendig">
   <h2>Zuständig</h2>
   {%- if members.is_empty() %}
   <p class="hint">Noch niemand.</p>
   {%- else %}
   <ul class="plain-list">
-    {%- for p in members %}
-    <li class="who">{% include "person.html" %} {{ p.name }}
+    {%- for m in members %}
+    {%- let p = m.person %}
+    <li class="who">{% include "person.html" %} <span>{{ p.name }}{% if m.answer != Answer::Accepted || m.by.is_some() %} <span class="hint">{{ m.answer.label() }}{% if let Some(b) = m.by %} · zugewiesen von {{ b }}{% endif %}</span>{% endif %}</span>
       {%- if can_write %}
       <form method="post" action="/karte/{{ id }}/zustaendig" class="inline">
         <input type="hidden" name="csrf" value="{{ csrf }}">
@@ -204,6 +205,19 @@
     </li>
     {%- endfor %}
   </ul>
+  {%- endif %}
+  {%- if let Some(a) = my_answer %}
+  {%- if card.done_at.is_none() %}
+  <form method="post" action="/karte/{{ id }}/antwort" class="button-row">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    {%- if *a != Answer::Accepted %}
+    <button name="accept" value="ja" class="btn">Annehmen</button>
+    {%- endif %}
+    {%- if *a != Answer::Declined %}
+    <button name="accept" value="nein" class="btn-quiet">Ablehnen</button>
+    {%- endif %}
+  </form>
+  {%- endif %}
   {%- endif %}
   {%- if can_write && !others.is_empty() %}
   <form method="post" action="/karte/{{ id }}/zustaendig" class="inline-form">
@@ -217,6 +231,79 @@
     </label>
     <button name="on" value="ja" class="btn-quiet">Zuweisen</button>
   </form>
+  {%- if !groups.is_empty() %}
+  <form method="post" action="/karte/{{ id }}/gruppe" class="inline-form">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <label>Ganze Gruppe
+      <select name="group">
+        {%- for (gid, name) in groups %}
+        <option value="{{ gid }}">{{ name }}</option>
+        {%- endfor %}
+      </select>
+    </label>
+    <button type="submit" class="btn-quiet">Zuweisen</button>
+  </form>
+  <p class="hint">Dabei sind nur die, die diesen Bereich lesen dürfen.</p>
+  {%- endif %}
+  {%- endif %}
+</section>
+
+<section class="card" id="erinnerungen">
+  <h2>Erinnerungen</h2>
+  {%- if reminders.is_empty() %}
+  <p class="hint">Noch keine.</p>
+  {%- else %}
+  <ul class="link-list">
+    {%- for r in reminders %}
+    <li>
+      <span>{{ r.when }}<br><span class="hint">{% if r.item.paused %}ausgesetzt{% else %}nächste: {{ r.next }}{% endif %} · {% if r.item.for_all %}für alle Zuständigen{% else %}nur für dich{% endif %}</span></span>
+      {%- if r.item.can_change %}
+      {%- let from = "karte" %}
+      {% include "erinnerung_aktionen.html" %}
+      {%- endif %}
+    </li>
+    {%- endfor %}
+  </ul>
+  {%- endif %}
+  {%- if card.done_at.is_some() %}
+  <p class="hint">Erledigte Karten erinnern nicht.</p>
+  {%- else %}
+  <details class="more"><summary>Neue Erinnerung</summary>
+    <form method="post" action="/karte/{{ id }}/erinnerungen" class="stack reminder-form">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <div class="field-row">
+        <label>Ab <input type="date" name="date" value="{{ new_reminder.date }}" required></label>
+        <label>Uhrzeit <input type="time" name="time" value="09:00" required></label>
+      </div>
+      <label>Wiederholen
+        <select name="repeat">
+          {%- for r in new_reminder.repeats() %}
+          <option value="{{ r.as_str() }}">{{ r.label() }}</option>
+          {%- endfor %}
+        </select>
+      </label>
+      <fieldset class="weekdays">
+        <legend>An diesen Tagen</legend>
+        {%- for (i, d) in new_reminder.weekdays() %}
+        <label class="check"><input type="checkbox" name="d{{ i }}" value="ja"> {{ d }}</label>
+        {%- endfor %}
+      </fieldset>
+      <div class="field-row repeats">
+        <label>Alle <input type="number" name="every" value="1" min="1" max="{{ new_reminder.max_every() }}"><span class="hint">Tage, Wochen, Monate oder Jahre</span></label>
+        <label>Bis (optional) <input type="date" name="until"></label>
+      </div>
+      {%- if can_write && !card.board.space.is_private() %}
+      <label>Wer wird erinnert?
+        <select name="who">
+          <option value="ich">nur ich</option>
+          <option value="alle">alle Zuständigen</option>
+        </select>
+      </label>
+      {%- endif %}
+      <button type="submit" class="btn-quiet">Erinnern</button>
+      <p class="hint">Erscheint an der Glocke oben. Uhrzeit in {{ new_reminder.zone }}.</p>
+    </form>
+  </details>
   {%- endif %}
 </section>
 

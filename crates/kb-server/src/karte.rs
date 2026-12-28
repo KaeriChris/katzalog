@@ -14,21 +14,25 @@ use serde::Deserialize;
 
 use crate::{
     app::AppState,
+    aufgaben,
     auth::CsrfForm,
     boards::{self, List, Refused},
     boardseite::{
         Cost, change, db_error, delete_confirmed, done, from_script, parse_before, refused,
     },
-    cards::{self, Card, Check, CheckChange, Person, Place},
+    cards::{self, Answer, Card, Check, CheckChange, Member, Person, Place},
     comments::{self, Comment},
     eintrag::space_label,
-    entries, links,
+    entries,
+    erinnerung::{NewReminder, ReminderView},
+    groups, links,
     live::LiveView,
     markdown::{self, Titles},
     notes::Saved,
     notiz::{self, DeleteForm, Notice},
     pages::{self, Layout},
     quota::{At, Usage},
+    reminders, schedule,
     session::Current,
     spaces::Role,
     suche::german_date,
@@ -51,9 +55,15 @@ struct CardPage {
     html: String,
     lists: Vec<List>,
     checks: Vec<Check>,
-    members: Vec<Person>,
-    /// Wer noch zuständig werden kann.
+    members: Vec<Member>,
+    /// Wer noch zugewiesen werden kann.
     others: Vec<Person>,
+    /// Gruppen zum Zuweisen: Nummer und Name.
+    groups: Vec<(i64, String)>,
+    /// Eigene Antwort, wenn das Konto zugewiesen ist.
+    my_answer: Option<Answer>,
+    reminders: Vec<ReminderView>,
+    new_reminder: NewReminder,
     can_write: bool,
     tags: Vec<String>,
     tags_action: String,
@@ -178,10 +188,18 @@ async fn show(
             };
             let can_write = card.board.space.role >= Role::Write;
             let members = cards::members(c, id)?;
-            let (mut others, mut suggestions) = (Vec::new(), Vec::new());
+            let (mut others, mut suggestions, mut groups) = (Vec::new(), Vec::new(), Vec::new());
             if can_write {
                 others = cards::assignable(c, card.board.space.id)?;
-                others.retain(|p| !members.contains(p));
+                // Wer abgelehnt hat, lässt sich noch einmal fragen.
+                others.retain(|p| {
+                    !members
+                        .iter()
+                        .any(|m| m.person == *p && m.answer != Answer::Declined)
+                });
+                if !card.board.space.is_private() {
+                    groups = groups::names(c)?;
+                }
                 suggestions = tags::suggestions(c, uid)?;
             }
             let lists = boards::lists(c, card.board.id)?;
@@ -195,14 +213,21 @@ async fn show(
                 links::of_card(c, uid, id)?,
                 titles,
             );
-            Ok(Ok((card, lists, members, others, suggestions, rest)))
+            let zone = schedule::zone(c)?;
+            let planned: Vec<_> = reminders::of_card(c, uid, id)?
+                .into_iter()
+                .map(|r| ReminderView::new(r, &zone))
+                .collect();
+            let new_reminder =
+                NewReminder::new(card.due.as_deref(), schedule::zone_name(c)?, &zone);
+            let team = (members, others, groups, planned, new_reminder);
+            Ok(Ok((card, lists, team, suggestions, rest)))
         })
         .await;
     let (
         card,
         lists,
-        members,
-        others,
+        (members, others, groups, reminders, new_reminder),
         suggestions,
         (checks, tag_list, all_comments, linked, titles),
     ) = match loaded {
@@ -241,8 +266,15 @@ async fn show(
             card,
             lists,
             checks,
+            my_answer: members
+                .iter()
+                .find(|m| m.person.id == uid)
+                .map(|m| m.answer),
             members,
             others,
+            groups,
+            reminders,
+            new_reminder,
             tags: tag_list,
             tags_action: format!("/eintrag/{id}/tags"),
             suggestions,
@@ -269,6 +301,10 @@ pub async fn page(
         Some("gespeichert") => Some("Gespeichert."),
         Some("verschoben") => Some("Verschoben."),
         Some("tags") => Some("Tags gespeichert."),
+        Some("angenommen") => Some("Aufgabe angenommen."),
+        Some("abgelehnt") => Some("Aufgabe abgelehnt."),
+        Some("erinnerung") => Some("Erinnerung angelegt."),
+        Some("erinnerung-weg") => Some("Erinnerung gelöscht."),
         _ => None,
     };
     show(
@@ -438,6 +474,9 @@ pub struct AssignForm {
     user: i64,
     /// `ja` oder `nein`.
     on: String,
+    /// Seite, auf der das Formular stand; leer: die Karte.
+    #[serde(default)]
+    from: String,
 }
 
 /// Zuständige ändern.
@@ -451,7 +490,63 @@ pub async fn assign(
     let res = change(&state, &current, &f.csrf, false, None, move |c, uid| {
         cards::assign(c, uid, id, f.user, on)
     });
-    back(id, res.await, "")
+    match (res.await, aufgaben::back_to(&f.from)) {
+        (Ok(()), Some(to)) => done(false, &format!("{to}?ok=zugewiesen")),
+        (res, _) => back(id, res, "#zustaendig"),
+    }
+}
+
+/// Formular: Gruppe zuweisen.
+#[derive(Debug, Deserialize)]
+pub struct GroupForm {
+    csrf: String,
+    group: i64,
+}
+
+/// Alle aus einer Gruppe zuweisen.
+pub async fn assign_group(
+    State(state): State<Arc<AppState>>,
+    Extension(current): Extension<Current>,
+    Path(id): Path<i64>,
+    Form(f): Form<GroupForm>,
+) -> Response {
+    let res = change(&state, &current, &f.csrf, false, None, move |c, uid| {
+        cards::assign_group(c, uid, id, f.group)
+    });
+    back(id, res.await, "#zustaendig")
+}
+
+/// Formular: annehmen oder ablehnen.
+#[derive(Debug, Deserialize)]
+pub struct AnswerForm {
+    csrf: String,
+    /// `ja` oder `nein`.
+    accept: String,
+    /// Wie bei [`AssignForm`].
+    #[serde(default)]
+    from: String,
+}
+
+/// Eigene Zuweisung annehmen oder ablehnen.
+pub async fn answer(
+    State(state): State<Arc<AppState>>,
+    Extension(current): Extension<Current>,
+    Path(id): Path<i64>,
+    Form(f): Form<AnswerForm>,
+) -> Response {
+    let accept = f.accept == "ja";
+    let res = change(&state, &current, &f.csrf, false, None, move |c, uid| {
+        cards::answer(c, uid, id, accept)
+    });
+    let ok = if accept {
+        "?ok=angenommen"
+    } else {
+        "?ok=abgelehnt"
+    };
+    match (res.await, aufgaben::back_to(&f.from)) {
+        (Ok(()), Some(to)) => done(false, &format!("{to}{ok}")),
+        (res, _) => back(id, res, ok),
+    }
 }
 
 /// Formular: neuer Punkt.

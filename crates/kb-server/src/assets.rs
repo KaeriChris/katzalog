@@ -49,6 +49,11 @@ const ASSETS: &[Asset] = &[
         body: include_bytes!("../assets/live.js"),
     },
     Asset {
+        name: "bell.js",
+        mime: "text/javascript; charset=utf-8",
+        body: include_bytes!("../assets/bell.js"),
+    },
+    Asset {
         name: "similar.js",
         mime: "text/javascript; charset=utf-8",
         body: include_bytes!("../assets/similar.js"),

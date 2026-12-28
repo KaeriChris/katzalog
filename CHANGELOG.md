@@ -4,6 +4,11 @@ Eine Überschrift je Version. Der Abschnitt wird beim Release zur Beschreibung a
 
 ## Noch nicht veröffentlicht
 
+- **Meine Aufgaben:** Die neue Startseite sammelt offene Karten aus allen Boards: neu zugewiesene, eigene, freie und die, die man anderen gegeben hat. Die Ablage steht im Menü gleich daneben.
+- **Annehmen oder ablehnen:** Wer eine Karte zugewiesen bekommt, nimmt sie an oder lehnt sie ab. Lehnen alle ab, gilt die Karte wieder als frei. **Nach dem Update** gelten alle bisherigen Zuweisungen als angenommen.
+- **Erinnerungen:** Karten können erinnern, einmal oder regelmäßig, nur einen selbst oder alle Zuständigen. Eine Glocke in der Kopfzeile zeigt, was fällig ist, auf Wunsch auch der Browser. Mails verschickt die App nicht. Die Zeitzone steht unter „Verwaltung › Einstellungen“, Standard ist `Europe/Berlin`.
+- **Gruppen:** Admins fassen Konten zu Gruppen zusammen, Karten lassen sich dann der ganzen Gruppe zuweisen. Rechte gibt eine Gruppe nicht.
+- **Vorgesetzte:** Mit dieser Rolle und als Admin sieht man in der Team-Übersicht, wer welche Aufgaben hat, und kann freie verteilen. Sie zeigt nur geteilte Bereiche, in denen man selbst Mitglied ist, nie private.
 - **Backup erstellen:** Lässt sich ein altes Backup nicht löschen, gilt das neue, fertige nicht mehr als fehlgeschlagen. Das Log meldet, was liegen blieb.
 - **Backup einspielen:** Ist der Ordner für Dateien oder Datenbank extra eingebunden, lehnt die App das Einspielen vorher mit einer klaren Meldung ab. Bisher blieb sie auf halbem Weg stehen.
 - **Schlanker:** Seiten laden eine Bibliothek weniger, die nicht mehr gebraucht wurde. Bibliotheken und Rust sind auf neuem Stand, die Anleitung ist kürzer.

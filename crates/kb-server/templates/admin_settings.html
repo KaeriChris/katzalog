@@ -78,6 +78,22 @@
 </section>
 
 <section class="card">
+  <h2>Zeitzone</h2>
+  <form method="post" action="/admin/zeitzone" class="inline-form">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <label>Zeitzone für Erinnerungen
+      <select name="zone">
+        {%- for z in v.zones %}
+        <option{% if *z == v.zone %} selected{% endif %}>{{ z }}</option>
+        {%- endfor %}
+      </select>
+    </label>
+    <button type="submit" class="btn-quiet">Speichern</button>
+  </form>
+  <p class="hint">Gilt für alle Konten, die Sommerzeit ist berücksichtigt. Geplante Erinnerungen behalten ihre Uhrzeit. Zeiten mit dem Zusatz „UTC“ ändern sich nicht.</p>
+</section>
+
+<section class="card">
   <h2>Ähnliche Inhalte <span class="badge">experimentell</span></h2>
   <p>Findet zu einer Suche auch Einträge, die davon handeln, ohne die Wörter zu enthalten, und zeigt an Einträgen ähnliche. Ein kleines Sprachmodell rechnet dafür im Container, nichts verlässt den Server.</p>
   {%- match v.similar %}

@@ -1,0 +1,87 @@
+{% extends "base.html" %}
+{% block title %}Meine Aufgaben{% endblock %}
+{% block content %}
+<h1>Meine Aufgaben</h1>
+<p class="lead">Offene Karten aus allen Boards, die du sehen darfst.</p>
+{%- if team %}
+{%- let tab = "meine" %}
+{% include "aufgaben_tabs.html" %}
+{%- endif %}
+{%- if let Some(n) = notice %}
+<p class="ok" role="status">{{ n }}</p>
+{%- endif %}
+{%- if !asked.rows.is_empty() %}
+<section class="card">
+  <h2>Neu für dich <span class="badge">{{ asked.rows.len() }}{% if asked.more %}+{% endif %}</span></h2>
+  <ul class="link-list">
+    {%- for a in asked.rows %}
+    {%- let t = a.task %}
+    <li>
+      <span>{% include "aufgabe.html" %}{% if let Some(b) = a.by %} <span class="hint">· zugewiesen von {{ b }}</span>{% endif %}</span>
+      <form method="post" action="/karte/{{ t.id }}/antwort" class="row-buttons">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <input type="hidden" name="from" value="aufgaben">
+        <button name="accept" value="ja" class="btn">Annehmen<span class="sr-only">: {{ t.title }}</span></button>
+        <button name="accept" value="nein" class="btn-quiet">Ablehnen<span class="sr-only">: {{ t.title }}</span></button>
+      </form>
+    </li>
+    {%- endfor %}
+  </ul>
+</section>
+{%- endif %}
+<section class="card">
+  <h2><span class="icon icon-aufgaben" aria-hidden="true"></span>Aktiv{% if !active.rows.is_empty() %} <span class="badge">{{ active.rows.len() }}{% if active.more %}+{% endif %}</span>{% endif %}</h2>
+  {%- if active.rows.is_empty() %}
+  <div class="empty is-done" role="status">Nichts offen.</div>
+  {%- else %}
+  <ul class="link-list">
+    {%- for a in active.rows %}
+    {%- let t = a.task %}
+    <li><span>{% include "aufgabe.html" %}</span></li>
+    {%- endfor %}
+  </ul>
+  {%- if active.more %}
+  <p class="hint">Hier stehen nur die dringendsten {{ active.rows.len() }}.</p>
+  {%- endif %}
+  {%- endif %}
+</section>
+<section class="card">
+  <h2>Frei{% if !free.rows.is_empty() %} <span class="badge">{{ free.rows.len() }}{% if free.more %}+{% endif %}</span>{% endif %}</h2>
+  <p class="hint">Karten, für die niemand zuständig ist.</p>
+  {%- if !free.rows.is_empty() %}
+  <ul class="link-list">
+    {%- for t in free.rows %}
+    <li>
+      <span>{% include "aufgabe.html" %}</span>
+      <form method="post" action="/karte/{{ t.id }}/zustaendig">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <input type="hidden" name="user" value="{{ me }}">
+        <input type="hidden" name="from" value="aufgaben">
+        <button name="on" value="ja" class="btn-quiet">Übernehmen<span class="sr-only">: {{ t.title }}</span></button>
+      </form>
+    </li>
+    {%- endfor %}
+  </ul>
+  {%- if free.more %}
+  <p class="hint">Hier stehen nur die dringendsten {{ free.rows.len() }}, alle anderen auf den Boards.</p>
+  {%- endif %}
+  {%- endif %}
+</section>
+{%- if !delegated.rows.is_empty() %}
+<section class="card">
+  <h2>Von dir zugewiesen</h2>
+  <ul class="link-list">
+    {%- for a in delegated.rows %}
+    {%- let t = a.task %}
+    <li>
+      <span>{% include "aufgabe.html" %}</span>
+      <span class="answer">{{ a.person.name }}<br><span class="badge{% if a.answer == Answer::Declined %} warn{% endif %}">{{ a.answer.label() }}</span></span>
+    </li>
+    {%- endfor %}
+  </ul>
+  {%- if delegated.more %}
+  <p class="hint">Hier stehen nur die ersten {{ delegated.rows.len() }}.</p>
+  {%- endif %}
+</section>
+{%- endif %}
+{% endblock %}

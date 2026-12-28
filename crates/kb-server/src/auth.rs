@@ -19,7 +19,7 @@ use crate::{
     devices, live,
     pages::{self, Layout},
     password::{self, Verified},
-    recent,
+    recent, reminders,
     session::{self, Current, Origin},
     sorting,
     store::Phase,
@@ -161,6 +161,7 @@ pub async fn gate(State(state): State<Arc<AppState>>, mut req: Request, next: Ne
             let mut found = session::lookup(c, &cookie, life, origin)?;
             if let Some(current) = found.as_mut().filter(|_| page) {
                 current.unsorted = sorting::count(c, current.user.id)?;
+                current.reminders = reminders::count(c, current.user.id, token::now())?;
             }
             Ok(found)
         }),
