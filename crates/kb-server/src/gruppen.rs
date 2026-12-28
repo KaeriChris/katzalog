@@ -19,7 +19,7 @@ use crate::{
     groups::{self, Group},
     pages::{self, Layout},
     session::Current,
-    users,
+    teamboard, users,
 };
 
 /// Daten der Seite (Name `v` wie bei den anderen Verwaltungsseiten).
@@ -111,9 +111,48 @@ pub async fn page(
         "umbenannt" => Some("Gruppe umbenannt."),
         "geloescht" => Some("Gruppe gelöscht. Vorhandene Zuweisungen bleiben."),
         "mitglieder" => Some("Mitglieder gespeichert."),
+        "team-board" => Some("Gruppe für das Team-Board gespeichert."),
         _ => None,
     };
     show(&state, &current, notice, None).await
+}
+
+/// Formular: Gruppe für das Team-Board.
+#[derive(Debug, Deserialize)]
+pub struct TeamBoardForm {
+    csrf: String,
+    /// Nummer; leer: keine Gruppe.
+    #[serde(default)]
+    group: String,
+}
+
+/// Legt fest, welche Gruppe das Team-Board bearbeitet.
+pub async fn team_board(
+    State(state): State<Arc<AppState>>,
+    Extension(current): Extension<Current>,
+    Form(form): Form<TeamBoardForm>,
+) -> Response {
+    if !current.csrf_ok(&form.csrf) {
+        return pages::csrf_failed(&state);
+    }
+    let Some(db) = state.store.db() else {
+        return StatusCode::SERVICE_UNAVAILABLE.into_response();
+    };
+    let group = match form.group.as_str() {
+        "" => None,
+        s => match s.parse::<i64>() {
+            Ok(id) => Some(id),
+            Err(_) => return StatusCode::BAD_REQUEST.into_response(),
+        },
+    };
+    match db.call(move |c| teamboard::set_group(c, group)).await {
+        Ok(true) => {
+            tracing::info!(by = %current.user.username, group, "Gruppe für das Team-Board geändert");
+            Redirect::to("/admin/gruppen?ok=team-board").into_response()
+        }
+        Ok(false) => StatusCode::NOT_FOUND.into_response(),
+        Err(e) => internal(&e),
+    }
 }
 
 /// Formular einer Gruppe.

@@ -2,7 +2,8 @@
 //!
 //! Eine Gruppe ist eine benannte Liste von Konten: zum Zuweisen mehrerer Personen
 //! auf einmal und als Filter der Team-Übersicht. **Rechte gibt sie keine**, die
-//! kommen weiter nur aus den Bereichen ([`crate::spaces`]).
+//! kommen weiter nur aus den Bereichen ([`crate::spaces`]). Einzige Ausnahme: Eine
+//! Gruppe bearbeitet das Team-Board ([`crate::teamboard`]).
 
 use std::collections::{HashMap, HashSet};
 
@@ -26,6 +27,8 @@ pub struct Group {
     pub name: String,
     /// Mitglieder nach Namen.
     pub members: Vec<Person>,
+    /// Bearbeitet sie das Team-Board?
+    pub team_board: bool,
 }
 
 /// Warum eine Änderung nicht geht.
@@ -58,12 +61,18 @@ pub fn list(c: &Connection) -> Result<Vec<Group>, DbError> {
         let (id, p) = row?;
         members.entry(id).or_default().push(p);
     }
+    let team: Option<i64> = c
+        .query_row("SELECT id FROM groups WHERE team_board = 1", [], |r| {
+            r.get(0)
+        })
+        .optional()?;
     Ok(names(c)?
         .into_iter()
         .map(|(id, name)| Group {
             id,
             name,
             members: members.remove(&id).unwrap_or_default(),
+            team_board: team == Some(id),
         })
         .collect())
 }

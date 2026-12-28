@@ -19,7 +19,7 @@ use rusqlite::{Connection, OptionalExtension, params};
 use crate::{
     app::AppState,
     boards::{Outcome, Refused},
-    cards::{self, Card},
+    cards::{self, Card, OPEN},
     db::DbError,
     schedule::{self, Repeat, Rule},
     spaces::{self, Denied, Role},
@@ -125,7 +125,7 @@ fn item(r: &rusqlite::Row<'_>) -> rusqlite::Result<Item> {
 /// Offene Einträge der eigenen Liste, deren Karte offen und lesbar ist.
 fn hits_where() -> String {
     format!(
-        "h.user_id = ?1 AND k.done_at IS NULL AND e.space_id IN ({})",
+        "h.user_id = ?1 AND {OPEN} AND e.space_id IN ({})",
         spaces::READABLE_IDS_SQL
     )
 }
@@ -168,7 +168,7 @@ pub fn hits(c: &Connection, user: i64) -> Result<Vec<Hit>, DbError> {
 pub fn upcoming(c: &Connection, user: i64) -> Result<Vec<Item>, DbError> {
     let mut stmt = c.prepare(&format!(
         "SELECT {ITEM_COLS}, {RULE_COLS} FROM reminders r {ITEM_FROM} \
-         WHERE r.next_at IS NOT NULL AND k.done_at IS NULL AND e.space_id IN ({}) \
+         WHERE r.next_at IS NOT NULL AND {OPEN} AND e.space_id IN ({}) \
            AND (r.created_by = ?1 OR (r.for_all = 1 AND EXISTS (SELECT 1 FROM card_members m \
                 WHERE m.card_id = r.card_id AND m.user_id = ?1 AND m.state <> 'declined'))) \
          ORDER BY r.paused, r.next_at, r.id LIMIT {MAX_LISTED}",
@@ -207,6 +207,9 @@ pub fn create(
     };
     if card.done_at.is_some() {
         return Ok(Err(Refused::No(CARD_DONE)));
+    }
+    if card.archived_at.is_some() {
+        return Ok(Err(Refused::No(cards::ARCHIVED)));
     }
     // Vergangene, die nur noch jemand abhaken muss, zählen nicht: Löschen ließen sie sich nicht.
     let have: i64 = tx.query_row(
@@ -502,7 +505,7 @@ pub fn fire(c: &mut Connection, now: i64) -> Result<usize, DbError> {
             "SELECT r.id, r.card_id, e.space_id, r.created_by, r.for_all, r.next_at, {RULE_COLS} \
              FROM reminders r JOIN cards k ON k.entry_id = r.card_id \
              JOIN entries e ON e.id = r.card_id \
-             WHERE r.next_at <= ?1 AND r.paused = 0 AND k.done_at IS NULL \
+             WHERE r.next_at <= ?1 AND r.paused = 0 AND {OPEN} \
              ORDER BY r.next_at LIMIT {BATCH}"
         ))?;
         let rows = stmt.query_map([now], |r| {

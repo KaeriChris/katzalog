@@ -23,7 +23,7 @@ use crate::{
     pages::{self, Layout, Section},
     session::Current,
     suche::german_date,
-    tasks::{self, Assigned, Cut, Filter, Load, Task},
+    tasks::{self, Assigned, Cut, Filter, For, Load, Task},
 };
 
 /// Seite, zu der ein Formular der Karte nach dem Speichern zurückführt.
@@ -45,7 +45,7 @@ fn notice_text(q: &Notice) -> Option<&'static str> {
 }
 
 /// Darf das Konto die Team-Übersicht öffnen?
-fn sees_team(current: &Current) -> bool {
+pub fn sees_team(current: &Current) -> bool {
     current.user.is_lead || current.user.is_admin
 }
 
@@ -69,7 +69,8 @@ struct TasksPage {
     asked: Cut<Assigned>,
     free: Cut<Task>,
     delegated: Cut<Assigned>,
-    team: bool,
+    /// Reiter „Team-Übersicht“ zeigen?
+    team_view: bool,
     notice: Option<&'static str>,
 }
 
@@ -88,7 +89,7 @@ pub async fn page(
             Ok((
                 tasks::mine(c, uid, Answer::Accepted)?,
                 tasks::mine(c, uid, Answer::Open)?,
-                tasks::free(c, uid, false)?,
+                tasks::free(c, uid, For::Taking)?,
                 tasks::delegated(c, uid)?,
             ))
         })
@@ -106,7 +107,7 @@ pub async fn page(
             asked,
             free,
             delegated,
-            team: sees_team(&current),
+            team_view: sees_team(&current),
             notice: notice_text(&q),
         },
         StatusCode::OK,
@@ -140,6 +141,7 @@ struct TeamPage {
     free: Cut<Task>,
     /// Wer in einem Bereich zuständig sein kann.
     assignable: HashMap<i64, Vec<Person>>,
+    team_view: bool,
     notice: Option<&'static str>,
 }
 
@@ -191,7 +193,7 @@ pub async fn team(
     let uid = current.user.id;
     let loaded = db
         .call(move |c| {
-            let free = tasks::free(c, uid, true)?;
+            let free = tasks::free(c, uid, For::Sharing)?;
             let mut assignable = HashMap::new();
             for t in &free.rows {
                 if let Entry::Vacant(e) = assignable.entry(t.space.0) {
@@ -225,6 +227,7 @@ pub async fn team(
             rows,
             free,
             assignable,
+            team_view: true,
             notice: notice_text(&Notice { ok: q.ok }),
         },
         StatusCode::OK,

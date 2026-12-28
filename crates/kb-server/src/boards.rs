@@ -3,7 +3,8 @@
 //! Ein Board gehört zu genau einem Bereich, und nur von dort kommen die Rechte:
 //! ansehen mit „Lesen“, alles andere mit „Schreiben“. Jede Funktion mit einer
 //! Nummer von außen prüft sie über den Bereich des Boards; Nummern ohne Zugriff
-//! verhalten sich wie solche, die es nicht gibt.
+//! verhalten sich wie solche, die es nicht gibt. Das Team-Board hat eigene Regeln,
+//! siehe [`crate::teamboard`].
 
 use std::collections::HashSet;
 
@@ -32,6 +33,8 @@ pub const TOO_MANY_LISTS: &str =
 pub const LIST_CHANGED: &str = "In der Liste liegen inzwischen andere Karten. Bitte das Board neu laden und noch einmal prüfen.";
 pub const PLACE_GONE: &str =
     "Das Board hat sich inzwischen geändert. Bitte neu laden und noch einmal verschieben.";
+
+pub const TEAM_FIXED: &str = "Name und Listen des Team-Boards stehen fest.";
 
 /// Warum eine Änderung nicht geht.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -71,6 +74,8 @@ pub struct List {
     pub id: i64,
     /// Name.
     pub title: String,
+    /// Für verliehene Geräte, nur auf dem Team-Board.
+    pub loans: bool,
 }
 
 /// Liest ein Board (braucht mindestens `need`).
@@ -90,12 +95,14 @@ pub fn get(
     let Some((space, title, revision)) = found else {
         return Ok(Err(Denied::NotFound));
     };
-    Ok(spaces::require(c, user, space, need)?.map(|space| Board {
-        id,
-        title,
-        space,
-        revision,
-    }))
+    Ok(
+        spaces::require_board(c, user, space, need)?.map(|space| Board {
+            id,
+            title,
+            space,
+            revision,
+        }),
+    )
 }
 
 /// Board einer Liste, wenn `user` dort mindestens `need` darf.
@@ -105,27 +112,44 @@ pub fn of_list(
     list: i64,
     need: Role,
 ) -> Result<Result<Board, Denied>, DbError> {
-    let board: Option<i64> = c
-        .query_row(
-            "SELECT board_id FROM board_lists WHERE id = ?1",
-            [list],
-            |r| r.get(0),
-        )
-        .optional()?;
-    match board {
+    match board_of(c, list)? {
         Some(b) => get(c, user, b, need),
         None => Ok(Err(Denied::NotFound)),
     }
 }
 
+fn board_of(c: &Connection, list: i64) -> Result<Option<i64>, DbError> {
+    Ok(c.query_row(
+        "SELECT board_id FROM board_lists WHERE id = ?1",
+        [list],
+        |r| r.get(0),
+    )
+    .optional()?)
+}
+
+/// Ein Board, dessen Namen und Listen `user` ändern darf. Die des Team-Boards
+/// stehen fest.
+fn shapeable(c: &Connection, user: i64, id: Option<i64>) -> Outcome<Board> {
+    let Some(id) = id else {
+        return Ok(Err(Denied::NotFound.into()));
+    };
+    Ok(match get(c, user, id, Role::Write)? {
+        Ok(b) if b.space.team => Err(Refused::No(TEAM_FIXED)),
+        Ok(b) => Ok(b),
+        Err(d) => Err(d.into()),
+    })
+}
+
 /// Listen eines Boards von links nach rechts. Rechte prüft der Aufrufer.
 pub fn lists(c: &Connection, board: i64) -> Result<Vec<List>, DbError> {
-    let mut stmt =
-        c.prepare("SELECT id, title FROM board_lists WHERE board_id = ?1 ORDER BY position, id")?;
+    let mut stmt = c.prepare(
+        "SELECT id, title, loans FROM board_lists WHERE board_id = ?1 ORDER BY position, id",
+    )?;
     let rows = stmt.query_map([board], |r| {
         Ok(List {
             id: r.get(0)?,
             title: r.get(1)?,
+            loans: r.get(2)?,
         })
     })?;
     Ok(rows.collect::<Result<_, _>>()?)
@@ -195,8 +219,8 @@ pub fn create(
 /// Benennt ein Board um (braucht „Schreiben“).
 pub fn rename(c: &mut Connection, user: i64, id: i64, title: &str) -> Outcome<()> {
     let tx = c.transaction()?;
-    if let Err(d) = get(&tx, user, id, Role::Write)? {
-        return Ok(Err(d.into()));
+    if let Err(r) = shapeable(&tx, user, Some(id))? {
+        return Ok(Err(r));
     }
     let Some(title) = normalize_title(title) else {
         return Ok(Err(Refused::No(BAD_TITLE)));
@@ -213,8 +237,8 @@ pub fn rename(c: &mut Connection, user: i64, id: i64, title: &str) -> Outcome<()
 /// Einträge der Karten löscht ein Trigger mit (Migration 0023).
 pub fn delete(c: &mut Connection, user: i64, id: i64) -> Outcome<()> {
     let tx = c.transaction()?;
-    if let Err(d) = get(&tx, user, id, Role::Write)? {
-        return Ok(Err(d.into()));
+    if let Err(r) = shapeable(&tx, user, Some(id))? {
+        return Ok(Err(r));
     }
     tx.execute("DELETE FROM boards WHERE id = ?1", [id])?;
     tx.commit()?;
@@ -225,8 +249,8 @@ pub fn delete(c: &mut Connection, user: i64, id: i64) -> Outcome<()> {
 /// Hängt rechts eine Liste an (braucht „Schreiben“).
 pub fn add_list(c: &mut Connection, user: i64, board: i64, title: &str) -> Outcome<i64> {
     let tx = c.transaction()?;
-    if let Err(d) = get(&tx, user, board, Role::Write)? {
-        return Ok(Err(d.into()));
+    if let Err(r) = shapeable(&tx, user, Some(board))? {
+        return Ok(Err(r));
     }
     let Some(title) = normalize_title(title) else {
         return Ok(Err(Refused::No(BAD_TITLE)));
@@ -248,9 +272,9 @@ pub fn add_list(c: &mut Connection, user: i64, board: i64, title: &str) -> Outco
 /// Benennt eine Liste um (braucht „Schreiben“). Liefert das Board.
 pub fn rename_list(c: &mut Connection, user: i64, list: i64, title: &str) -> Outcome<i64> {
     let tx = c.transaction()?;
-    let board = match of_list(&tx, user, list, Role::Write)? {
+    let board = match shapeable(&tx, user, board_of(&tx, list)?)? {
         Ok(b) => b.id,
-        Err(d) => return Ok(Err(d.into())),
+        Err(r) => return Ok(Err(r)),
     };
     let Some(title) = normalize_title(title) else {
         return Ok(Err(Refused::No(BAD_TITLE)));
@@ -283,9 +307,9 @@ pub fn place(order: &mut Vec<i64>, id: i64, before: Option<i64>) -> Option<()> {
 /// (braucht „Schreiben“). Liefert das Board.
 pub fn move_list(c: &mut Connection, user: i64, list: i64, before: Option<i64>) -> Outcome<i64> {
     let tx = c.transaction()?;
-    let board = match of_list(&tx, user, list, Role::Write)? {
+    let board = match shapeable(&tx, user, board_of(&tx, list)?)? {
         Ok(b) => b.id,
-        Err(d) => return Ok(Err(d.into())),
+        Err(r) => return Ok(Err(r)),
     };
     let mut order: Vec<i64> = lists(&tx, board)?.into_iter().map(|l| l.id).collect();
     if place(&mut order, list, before).is_none() {
@@ -307,9 +331,9 @@ pub fn move_list(c: &mut Connection, user: i64, list: i64, before: Option<i64>) 
 /// andere, passiert nichts. Liefert das Board.
 pub fn delete_list(c: &mut Connection, user: i64, list: i64, seen: &[i64]) -> Outcome<i64> {
     let tx = c.transaction()?;
-    let board = match of_list(&tx, user, list, Role::Write)? {
+    let board = match shapeable(&tx, user, board_of(&tx, list)?)? {
         Ok(b) => b.id,
-        Err(d) => return Ok(Err(d.into())),
+        Err(r) => return Ok(Err(r)),
     };
     let have: HashSet<i64> = tx
         .prepare("SELECT entry_id FROM cards WHERE list_id = ?1")?
@@ -342,7 +366,8 @@ pub struct Listed {
     pub updated_at: i64,
 }
 
-/// Zuletzt geänderte Boards aus allen lesbaren Bereichen oder nur aus `space`.
+/// Zuletzt geänderte Boards aus allen lesbaren Bereichen oder nur aus `space`. Das
+/// Team-Board steht nicht dabei, es hat seinen Platz unter „Aufgaben“.
 pub fn recent(
     c: &Connection,
     user: i64,
@@ -352,9 +377,9 @@ pub fn recent(
     let mut stmt = c.prepare(&format!(
         "SELECT b.id, b.title, s.name, s.kind = 'private', b.updated_at, \
                 (SELECT count(*) FROM board_lists l JOIN cards k ON k.list_id = l.id \
-                 WHERE l.board_id = b.id AND k.done_at IS NULL) \
+                 WHERE l.board_id = b.id AND k.done_at IS NULL AND k.archived_at IS NULL) \
          FROM boards b JOIN spaces s ON s.id = b.space_id \
-         WHERE b.space_id IN ({}) AND (?3 IS NULL OR b.space_id = ?3) \
+         WHERE s.team = 0 AND b.space_id IN ({}) AND (?3 IS NULL OR b.space_id = ?3) \
          ORDER BY b.updated_at DESC, b.id DESC LIMIT ?2",
         spaces::READABLE_IDS_SQL
     ))?;

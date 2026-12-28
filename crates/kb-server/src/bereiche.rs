@@ -245,6 +245,8 @@ async fn show_detail(
     };
     let me = current.user.id;
     match db.call(move |c| load(c, me, id)).await {
+        // Dort gibt es nur das Board, und die Mitglieder pflegt niemand.
+        Ok(Ok((space, ..))) if space.team => Redirect::to("/team-board").into_response(),
         Ok(Ok((space, members, list, boards, books))) => pages::render_status(
             &DetailPage {
                 layout: Layout::new(state, Some(Section::Bereiche), current),

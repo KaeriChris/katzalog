@@ -3,10 +3,8 @@
 {% block content %}
 <h1>Meine Aufgaben</h1>
 <p class="lead">Offene Karten aus allen Boards, die du sehen darfst.</p>
-{%- if team %}
 {%- let tab = "meine" %}
 {% include "aufgaben_tabs.html" %}
-{%- endif %}
 {%- if let Some(n) = notice %}
 <p class="ok" role="status">{{ n }}</p>
 {%- endif %}

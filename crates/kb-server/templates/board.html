@@ -1,8 +1,14 @@
 {% extends "base.html" %}
 {% block title %}{{ title }}{% endblock %}
 {% block content %}
+{%- if team %}
+<h1 class="entry-title">{{ title }}</h1>
+{%- let tab = "board" %}
+{% include "aufgaben_tabs.html" %}
+{%- else %}
 <p class="crumbs"><a href="/arbeitsbereich">Arbeitsbereich</a> › <a href="/bereiche/{{ space_id }}">{{ space_name }}</a></p>
 <h1 class="entry-title">{{ title }}</h1>
+{%- endif %}
 {%- if let Some(n) = notice %}
 <p class="ok" role="status">{{ n }}</p>
 {%- endif %}
@@ -10,6 +16,23 @@
 {% include "live.html" %}
 {%- if can_write %}
 <p class="alert" role="alert" data-board-alert hidden></p>
+{%- endif %}
+{%- if team %}
+{%- if let Some(g) = group %}
+<p class="hint">Die Gruppe „{{ g }}“ bearbeitet dieses Board. Alle anderen sehen es, können freie Aufgaben übernehmen und an ihren eigenen mitarbeiten.</p>
+{%- else %}
+<p class="hint">Noch kann hier niemand etwas anlegen. Ein Admin legt unter „Verwaltung › Gruppen“ fest, welche Gruppe das Team-Board bearbeitet.</p>
+{%- endif %}
+<div class="button-row">
+  <a class="btn-quiet" href="/team-board/archiv">Archiv</a>
+  {%- if can_write %}
+  <form method="post" action="/team-board/archiv">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <button type="submit" class="btn-quiet">Erledigte ins Archiv</button>
+  </form>
+  {%- endif %}
+</div>
+{%- else if can_write %}
 <details class="more board-settings"><summary>Board bearbeiten</summary>
   <div class="card stack">
     <form method="post" action="/board/{{ id }}/name" class="inline-form">
@@ -28,14 +51,14 @@
 {%- if lists.is_empty() && !can_write %}
 <div class="empty" role="status">Dieses Board hat noch keine Listen.</div>
 {%- endif %}
-<div class="board"{% if can_write %} data-board="{{ csrf }}"{% endif %}>
+<div class="board"{% if can_write %} data-board="{{ csrf }}"{% if team %} data-fixed{% endif %}{% endif %}>
   {%- for l in lists %}
   <section class="board-list" id="liste-{{ l.id }}" data-list="{{ l.id }}" aria-labelledby="liste-{{ l.id }}-name">
     <div class="board-list-head">
       <h2 id="liste-{{ l.id }}-name">{{ l.title }}</h2>
       <span class="badge"><span data-count>{{ l.cards.len() }}</span><span class="sr-only"> Karten</span></span>
     </div>
-    <ol class="board-cards" data-cards="{{ l.id }}">
+    <ol class="board-cards" data-cards="{{ l.id }}"{% if l.loans %} data-loans{% endif %}>
       {%- for k in l.cards %}
       <li class="board-card{% if k.row.done %} is-done{% endif %}" data-card="{{ k.row.id }}">
         <a href="/karte/{{ k.row.id }}">{{ k.row.title }}</a>
@@ -46,9 +69,10 @@
           {%- endfor %}
         </ul>
         {%- endif %}
-        {%- if k.row.done || k.due.is_some() || k.row.checks > 0 || k.row.has_body || k.row.comments > 0 || k.row.links > 0 || !k.row.members.is_empty() %}
+        {%- if k.row.done || k.due.is_some() || k.row.checks > 0 || k.row.has_body || k.row.comments > 0 || k.row.links > 0 || k.row.borrower.is_some() || !k.row.members.is_empty() %}
         <div class="board-meta">
           {%- if k.row.done %}<span class="badge">erledigt</span>{% endif %}
+          {%- if let Some(b) = k.row.borrower %}<span>an {{ b }}</span>{% endif %}
           {%- if let Some(d) = k.due %}<span{% if k.row.overdue %} class="badge warn"{% endif %}>{% if k.row.overdue %}überfällig seit{% else %}bis{% endif %} {{ d }}</span>{% endif %}
           {%- if k.row.checks > 0 %}<span>☑ {{ k.row.checked }}/{{ k.row.checks }}<span class="sr-only"> Punkte erledigt</span></span>{% endif %}
           {%- if k.row.comments > 0 %}<span title="Kommentare"><span aria-hidden="true">✎ {{ k.row.comments }}</span><span class="sr-only">{{ k.row.comments }} Kommentare</span></span>{% endif %}
@@ -64,12 +88,16 @@
       </li>
       {%- endfor %}
     </ol>
-    {%- if can_write %}
+    {%- if can_write && l.loans %}
+    <a class="btn-quiet" href="/liste/{{ l.id }}/verleih">Gerät verleihen</a>
+    {%- else if can_write %}
     <form method="post" action="/liste/{{ l.id }}/karten" class="board-add">
       <input type="hidden" name="csrf" value="{{ csrf }}">
       <input name="title" maxlength="200" required autocomplete="off" placeholder="Neue Karte" aria-label="Neue Karte in „{{ l.title }}“">
       <button type="submit" class="btn-quiet" aria-label="Karte in „{{ l.title }}“ anlegen">+</button>
     </form>
+    {%- endif %}
+    {%- if can_write && !team %}
     <details class="more"><summary>Liste bearbeiten</summary>
       <div class="stack">
         <form method="post" action="/liste/{{ l.id }}/name" class="stack">
@@ -104,7 +132,7 @@
     {%- endif %}
   </section>
   {%- endfor %}
-  {%- if can_write %}
+  {%- if can_write && !team %}
   <form method="post" action="/board/{{ id }}/listen" class="board-list board-new stack">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <label>Neue Liste <input name="title" maxlength="100" required autocomplete="off"></label>
@@ -113,7 +141,11 @@
   {%- endif %}
 </div>
 {%- if can_write %}
+{%- if team %}
+<p class="hint">Karten lassen sich ziehen. Ohne Maus: Karte öffnen und unter „Verschieben“ das Ziel wählen.</p>
+{%- else %}
 <p class="hint">Karten und Listen lassen sich ziehen. Ohne Maus: Karte öffnen und unter „Verschieben“ das Ziel wählen, Listen unter „Liste bearbeiten“.</p>
+{%- endif %}
 <script src="{{ layout.static_base }}/sortable.min.js" defer></script>
 <script src="{{ layout.static_base }}/board.js" defer></script>
 {%- endif %}

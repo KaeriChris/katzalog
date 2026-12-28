@@ -8,7 +8,7 @@
 use rusqlite::{Connection, params, types::ToSql};
 
 use crate::{
-    cards::{Answer, OVERDUE, PERSON_COLS, Person, person},
+    cards::{Answer, FREE, OPEN, OVERDUE, PERSON_COLS, Person, person},
     db::DbError,
     spaces,
 };
@@ -101,7 +101,7 @@ fn assigned(
          FROM {TASK_FROM} JOIN card_members m ON m.card_id = k.entry_id \
          JOIN users u ON u.id = m.user_id \
          LEFT JOIN users a ON a.id = m.assigned_by AND a.id <> m.user_id \
-         WHERE k.done_at IS NULL AND e.space_id IN ({}) AND {cond} \
+         WHERE {OPEN} AND e.space_id IN ({}) AND {cond} \
          ORDER BY {order} LIMIT {}",
         spaces::READABLE_IDS_SQL,
         MAX_LISTED + 1
@@ -141,22 +141,29 @@ pub fn delegated(c: &Connection, user: i64) -> Result<Cut<Assigned>, DbError> {
     )
 }
 
-/// Für freie Aufgaben: niemand zugewiesen, oder alle haben abgelehnt.
-const FREE: &str = "NOT EXISTS (SELECT 1 FROM card_members m \
-     WHERE m.card_id = k.entry_id AND m.state <> 'declined')";
+/// Wozu die Liste der freien Aufgaben da ist.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum For {
+    /// Selbst übernehmen: alles mit „Schreiben“, dazu das Team-Board.
+    Taking,
+    /// An andere verteilen: „Schreiben“ in geteilten Bereichen.
+    Sharing,
+}
 
-/// Freie Aufgaben, die das Konto übernehmen oder verteilen darf („Schreiben“).
-/// `shared_only` lässt den privaten Bereich weg.
-pub fn free(c: &Connection, user: i64, shared_only: bool) -> Result<Cut<Task>, DbError> {
+/// Freie Aufgaben, die das Konto übernehmen oder verteilen darf. Verliehenes ist
+/// keine Aufgabe.
+pub fn free(c: &Connection, user: i64, why: For) -> Result<Cut<Task>, DbError> {
     let mut stmt = c.prepare(&format!(
         "SELECT {TASK_COLS}, {OVERDUE} FROM {TASK_FROM} \
-         WHERE k.done_at IS NULL AND {FREE} AND e.space_id IN ({}) \
+         WHERE {OPEN} AND {FREE} AND l.loans = 0 \
+           AND (e.space_id IN ({}) OR (?2 = 0 AND s.team = 1 AND e.space_id IN ({}))) \
            AND (?2 = 0 OR s.kind = 'shared') \
          ORDER BY {ORDER} LIMIT {}",
         spaces::WRITABLE_IDS_SQL,
+        spaces::READABLE_IDS_SQL,
         MAX_FREE + 1
     ))?;
-    let rows = stmt.query_map(params![user, shared_only], task)?;
+    let rows = stmt.query_map(params![user, why == For::Sharing], task)?;
     Ok(Cut::new(rows.collect::<Result<_, _>>()?, MAX_FREE))
 }
 
@@ -209,7 +216,7 @@ pub fn loads(c: &Connection, user: i64, f: Filter) -> Result<Vec<Load>, DbError>
              sum(m.state = 'open'), sum(m.state = 'declined') \
          FROM {TASK_FROM} JOIN card_members m ON m.card_id = k.entry_id \
          JOIN users u ON u.id = m.user_id \
-         WHERE k.done_at IS NULL AND e.space_id IN ({}) AND {TEAM} \
+         WHERE {OPEN} AND e.space_id IN ({}) AND {TEAM} \
          GROUP BY u.id ORDER BY u.display_name COLLATE NOCASE, u.id",
         spaces::READABLE_IDS_SQL
     ))?;
@@ -247,7 +254,7 @@ mod tests {
             let (a, b) = (card(c, &w, 0, "A"), card(c, &w, 1, "B"));
             cards::set_due(c, w.anna, b, "2020-01-01")?.unwrap();
             let free_titles = |c: &Connection, who| -> Vec<String> {
-                let all = free(c, who, true).unwrap().rows;
+                let all = free(c, who, For::Sharing).unwrap().rows;
                 all.into_iter().map(|t| t.title).collect()
             };
             // Überfälliges zuerst; wer nur liest, kann nichts übernehmen.
@@ -293,8 +300,8 @@ mod tests {
             let own = boards::create(c, w.anna, private, "Privat", &["x"])?.unwrap();
             let list = boards::lists(c, own)?[0].id;
             let (_, p) = cards::create(c, w.anna, list, "Tagebuch")?.unwrap();
-            assert_eq!(free(c, w.anna, false)?.rows[0].title, "Tagebuch");
-            assert!(free(c, w.anna, true)?.rows.is_empty());
+            assert_eq!(free(c, w.anna, For::Taking)?.rows[0].title, "Tagebuch");
+            assert!(free(c, w.anna, For::Sharing)?.rows.is_empty());
             cards::assign(c, w.anna, p, w.anna, true)?.unwrap();
             assert_eq!(mine(c, w.anna, Answer::Accepted)?.rows.len(), 2);
 
