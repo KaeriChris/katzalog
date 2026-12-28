@@ -449,6 +449,22 @@ pub fn csrf_failed(state: &AppState) -> Response {
     )
 }
 
+/// Erklärung dazu, wenn schon zu viele Anfragen in Arbeit sind.
+pub const OVERLOADED: &str = "Der Server hat gerade zu viel zu tun. Er hat diese Anfrage nicht \
+     angenommen und nichts geändert. Bitte in ein paar Sekunden noch einmal versuchen.";
+
+/// Antwort, wenn schon zu viele Anfragen in Arbeit sind.
+pub fn overloaded(state: &AppState) -> Response {
+    with_status(
+        render(&ErrorPage {
+            layout: Layout::bare(state),
+            heading: "Gerade ist zu viel los",
+            message: OVERLOADED,
+        }),
+        StatusCode::SERVICE_UNAVAILABLE,
+    )
+}
+
 /// Startseite: „Meine Aufgaben“.
 pub async fn index() -> Redirect {
     Redirect::to("/aufgaben")

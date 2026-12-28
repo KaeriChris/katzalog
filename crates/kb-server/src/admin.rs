@@ -476,6 +476,10 @@ pub struct SettingsView {
     pub quota_shared: String,
     /// Belegt in allen geteilten Bereichen, wenn gerade bekannt.
     pub shared_used: Option<String>,
+    /// Frei auf dem Datenträger, wenn gerade bekannt.
+    pub disk_free: Option<String>,
+    /// Ist er fast voll, sodass die Hintergrundarbeit wartet?
+    pub disk_low: bool,
     /// Einträge je Konto, wie im Formular (leer = Vorgabe).
     pub quota_entries: String,
     /// Was gerade gilt.
@@ -526,6 +530,13 @@ fn settings_view(state: &AppState) -> SettingsView {
         quota_gb: shown(custom.gb),
         quota_shared: shown(custom.shared_gb),
         shared_used: None,
+        disk_free: db
+            .as_ref()
+            .and_then(|db| db.blobs().disk().free().ok())
+            .map(human_size),
+        disk_low: db
+            .as_ref()
+            .is_some_and(|db| !db.blobs().disk().background()),
         quota_entries: shown(custom.entries),
         quota: custom.over(cfg.quota),
         base_quota: cfg.quota,

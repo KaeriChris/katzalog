@@ -37,9 +37,10 @@ use tokio::{
 
 use crate::{
     app::AppState,
-    blobs::{BlobError, NO_SPACE},
+    blobs::BlobError,
     conflicts::{self, Questions},
     db::Db,
+    disk::NO_SPACE,
     eintrag::{human_size, space_label},
     entries::{self, Added, Details, Filter, Listed, NewFile, PREVIEW_TYPES, StoreError},
     fields,
@@ -347,8 +348,9 @@ async fn show(
             }
         })
         .collect();
-    // Fehlende Vorschauen (z. B. nach einem Neustart) im Hintergrund nachholen.
-    if missing {
+    // Fehlende Vorschauen (nach einem Neustart oder als der Platz fehlte) im
+    // Hintergrund nachholen.
+    if missing || previews::paused() {
         previews::fill_later(db.clone(), state.extractor.clone());
     }
     // Fehlende Texte ebenso; ob welche fehlen, prüft der Durchgang selbst.

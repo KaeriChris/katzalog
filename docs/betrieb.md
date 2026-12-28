@@ -305,7 +305,14 @@ Damit niemand allein den Platz für alle verbraucht, gibt es drei Grenzen: **5 G
 - Bei den Einträgen zählen die, die ein Konto angelegt hat. Bereiche, in denen es nicht mehr schreiben darf, zählen nicht mit.
 - In den geteilten Bereichen gibt es keinen Anteil je Person: Eine Person allein kann den gemeinsamen Platz füllen, begrenzt nur durch die Zahl ihrer Einträge.
 - Wer die Grenze erreicht, kann weiter lesen, herunterladen und löschen, aber nichts Neues ablegen. Passen die Anhänge einer Mail nicht alle hinein, legt die App keinen davon ab; die Mail selbst bleibt vollständig. Fehlende Anhänge holt sie nach, sobald wieder Platz ist (siehe „Lesemodi und Text aus Dateien“).
-- Unabhängig davon nimmt die App nichts mehr an, wenn auf dem Datenträger weniger als 256 MB frei sind. So laufen Datenbank und Anmeldung weiter. Vorschaubilder, gelesene Texte und Backups zählen nicht zum Kontingent; für den Datenträger also mehr einplanen als die Summe der Konten.
+- Vorschaubilder, gelesene Texte und Backups zählen nicht zum Kontingent; für den Datenträger also mehr einplanen als die Summe der Konten.
+
+**Datenträger fast voll:** Unabhängig von den Kontingenten hält die App 256 MB frei, damit Datenbank, Anmeldung und Löschen weiter gehen. Wie viel frei ist, steht unter **Verwaltung › Einstellungen › Speicher**.
+
+- **Unter 384 MB** legt sie von selbst nichts mehr an: Vorschaubilder, Texte für die Suche, Vektoren und Anhänge aus Mails warten. Die Einstellungsseite und das Log melden das. Ist wieder Platz, geht es beim nächsten Upload oder Öffnen der Ablage von selbst weiter.
+- **Unter 256 MB** nimmt sie auch keine Dateien, Notizen und Karten mehr an. Das prüft sie bei Uploads laufend, auch wenn viele zugleich ankommen.
+- **Backups** beginnen nur, wenn genug Platz ist, und brechen ab, falls er währenddessen knapp wird. Der halbe Stand wird gelöscht.
+- Was andere Programme auf demselben Datenträger belegen, kann die App nicht begrenzen.
 
 ## Profilbilder und Logo
 
@@ -338,6 +345,8 @@ Die App prüft **selbst** jede Verbindung, unabhängig von Firewall und Docker:
 **Wichtig:** Veröffentlichte Docker-Ports umgehen `ufw`. Die Compose-Vorlage verlangt deshalb `KB_BIND_ADDRESS` ausdrücklich (LAN-Adresse des Hosts), nie `0.0.0.0`, wenn der Host am Internet hängt. Vom Docker-Host selbst die LAN-Adresse aufrufen, nicht `localhost` (das liefe über `docker-proxy` und wird abgewiesen, siehe Punkt 4).
 
 **Verbindungen:** Eine Adresse bekommt höchstens ein Viertel von `KB_MAX_CONNECTIONS`, mindestens aber 8; ein IPv6-Netz (`/64`) zusammen doppelt so viele. Weitere werden getrennt und im Log gemeldet. Für Proxys aus `KB_TRUSTED_PROXIES` gilt nur die Gesamtzahl. Teilen sich alle Clients eine Adresse (`KB_TRUST_GATEWAY=true`, NAT vor dem VPN), teilen sie sich auch dieses Viertel; bei Bedarf `KB_MAX_CONNECTIONS` erhöhen. Die App trennt Verbindungen nach 2 Minuten ohne Anfrage und nach 90 Sekunden, in denen ein Client eine bereitliegende Antwort nicht abnimmt, sofern darauf nichts anderes läuft, etwa ein Upload.
+
+**Viele Anfragen gleichzeitig:** Höchstens 512 Anfragen sind zugleich in Arbeit, davon 128 je Adresse (bei IPv6 je `/64`-Netz; hinter einem eingetragenen Proxy zählt der echte Client). Weitere bekommen sofort „Gerade ist zu viel los“ (Status 503 mit `Retry-After`), das Log meldet es höchstens einmal je Minute. So eine Anfrage hat nichts geändert und lässt sich gefahrlos wiederholen. Uploads und Downloads zählen getrennt: 256 insgesamt, 64 je Adresse; ein Download nur, bis er beginnt. Dauert eine Anfrage länger als 30 Sekunden, antwortet die App mit Status 408: Ein Schritt, der noch auf die Datenbank wartete, entfällt; einer, der schon lief, wird fertig. Vor einem neuen Versuch also nachsehen, ob die Änderung angekommen ist.
 
 Zusätzliche Netze in `KB_ALLOWED_NETWORKS` müssen mindestens `/8` (IPv4) bzw. `/32` (IPv6) groß sein; öffentliche Bereiche werden beim Start als Warnung geloggt.
 

@@ -38,8 +38,9 @@ use sha2::Sha256;
 use zeroize::Zeroizing;
 
 use crate::{
-    blobs::{self, BlobError, Hold, RESERVE, Stored, private_dir},
+    blobs::{self, BlobError, Hold, Stored, private_dir},
     db::{self, DbError},
+    disk::{Disk, Promise, RESERVE, free_space},
     keys::{MasterKey, Purpose},
     token,
 };
@@ -53,6 +54,8 @@ const MAX_VAULT: u32 = 4096;
 /// So viele Backups bleiben; ältere entfallen nach einem neuen.
 pub const KEEP: usize = 5;
 const BUFFER: usize = 256 * 1024;
+/// So viel Platz lässt sich ein Backup auf einmal zusagen.
+const STEP: usize = 16 * 1024 * 1024;
 
 /// Fehler bei Backup, Prüfung und Wiederherstellung.
 #[derive(Debug)]
@@ -360,7 +363,7 @@ fn sync_dir(p: &Path) -> io::Result<()> {
 
 /// Bricht ab, wenn nach `need` Byte weniger als [`RESERVE`] frei wäre.
 fn require_space(dir: &Path, need: u64) -> Result<(), BackupError> {
-    let free = blobs::free_space(dir)?;
+    let free = free_space(dir)?;
     let need = need.saturating_add(RESERVE);
     if free < need {
         return Err(BackupError::NoSpace { need, free });
@@ -395,6 +398,10 @@ struct MacWriter<'a> {
     out: BufWriter<File>,
     mac: Hmac<Sha256>,
     progress: &'a Progress,
+    disk: &'a Disk,
+    /// Zugesagter Platz für den laufenden Abschnitt und wie viel davon übrig ist.
+    room: Option<Promise>,
+    left: usize,
 }
 
 impl Write for MacWriter<'_> {
@@ -404,6 +411,15 @@ impl Write for MacWriter<'_> {
     }
 
     fn write_all(&mut self, buf: &[u8]) -> io::Result<()> {
+        // Seit der Prüfung am Anfang können Uploads den Platz belegt haben.
+        if self.left < buf.len() {
+            self.out.flush()?;
+            self.room = None;
+            self.left = STEP.max(buf.len());
+            let room = self.disk.promise(self.left as u64)?;
+            self.room = Some(room.ok_or(io::ErrorKind::StorageFull)?);
+        }
+        self.left -= buf.len();
         self.out.write_all(buf)?;
         self.mac.update(buf);
         self.progress.add(buf.len() as u64);
@@ -445,7 +461,7 @@ pub fn create(
         let now = token::now();
         let part = tmp.join("backup.kbb");
         write_file(
-            &part,
+            (&part, hold.disk()),
             data_dir,
             keys,
             (now, vault),
@@ -516,7 +532,7 @@ fn prune(data_dir: &Path, new: &str) -> io::Result<()> {
 }
 
 fn write_file(
-    target: &Path,
+    (target, disk): (&Path, &Disk),
     data_dir: &Path,
     keys: &Keys,
     (created, vault): (i64, &[u8]),
@@ -528,6 +544,9 @@ fn write_file(
         out: BufWriter::with_capacity(BUFFER, create_file(target)?),
         mac: keys.mac.clone(),
         progress,
+        disk,
+        room: None,
+        left: 0,
     };
     let vault_len = u32::try_from(vault.len())
         .ok()
@@ -1266,6 +1285,19 @@ mod tests {
             Condition::of(&Err(BackupError::WrongKey)),
             Condition::Healthy
         );
+    }
+
+    #[tokio::test]
+    async fn stops_when_the_disk_fills_up_meanwhile() {
+        let w = World::new().await;
+        w.put("brief.txt", b"Inhalt").await;
+        let hold = w.db.blobs().hold().await;
+        w.db.blobs().disk().pretend(Some(RESERVE));
+        let keys = w.db.backup_keys();
+        let e = create(w.data(), &keys, b"", hold, &Progress::default()).unwrap_err();
+        assert!(matches!(e, BackupError::Io(e) if e.kind() == io::ErrorKind::StorageFull));
+        assert!(!work_dir(w.data()).exists());
+        assert!(list(w.data()).unwrap().is_empty());
     }
 
     #[test]

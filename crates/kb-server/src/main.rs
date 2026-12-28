@@ -6,6 +6,7 @@ mod access;
 mod account;
 mod admin;
 mod admin_backup;
+mod admission;
 mod aehnlich;
 mod app;
 mod assets;
@@ -28,6 +29,7 @@ mod db;
 mod demo;
 mod devices;
 mod diff;
+mod disk;
 mod download;
 mod eintrag;
 mod embedder;
@@ -115,6 +117,10 @@ use crate::{
 
 /// Abstand der Prüfungen des selbst signierten Zertifikats.
 const CERT_CHECK: Duration = Duration::from_secs(24 * 60 * 60);
+/// Threads für blockierende Arbeit. Weitere Aufträge warten. Deutlich unter der
+/// Prozessgrenze des Containers (`pids_limit`), damit Hilfsprozess und Healthcheck
+/// immer starten können.
+const MAX_BLOCKING_THREADS: usize = 64;
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 fn main() -> ExitCode {
@@ -156,6 +162,7 @@ fn init_logging() {
 fn run(config: Config, demo: bool) -> ExitCode {
     let runtime = match tokio::runtime::Builder::new_multi_thread()
         .enable_all()
+        .max_blocking_threads(MAX_BLOCKING_THREADS)
         .build()
     {
         Ok(rt) => rt,

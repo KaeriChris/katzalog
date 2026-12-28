@@ -12,7 +12,7 @@ use std::{
 };
 
 use rusqlite::{Connection, OpenFlags, OptionalExtension, backup::Backup};
-use tokio::sync::watch;
+use tokio::sync::{Semaphore, watch};
 use zeroize::Zeroizing;
 
 use crate::{
@@ -188,10 +188,12 @@ impl From<std::io::Error> for DbError {
 }
 
 /// Geteilte Datenbankverbindung samt verschlüsselter Dateiablage.
-/// DB-Zugriffe laufen über `spawn_blocking`.
+/// DB-Zugriffe laufen über `spawn_blocking`, immer nur einer.
 #[derive(Debug, Clone)]
 pub struct Db {
     conn: Arc<Mutex<Connection>>,
+    /// Hier wartet, wer die Verbindung braucht, der Reihe nach und ohne Thread.
+    turn: Arc<Semaphore>,
     blobs: Arc<BlobStore>,
     backup_keys: Arc<backup::Keys>,
     base_quota: Quota,
@@ -226,6 +228,7 @@ impl Db {
         let zone = schedule::zone_name(&conn)?;
         Ok(Self {
             conn: Arc::new(Mutex::new(conn)),
+            turn: Arc::new(Semaphore::new(1)),
             blobs: Arc::new(blobs),
             backup_keys: Arc::new(backup::Keys::new(master)?),
             base_quota: Quota::default(),
@@ -334,14 +337,21 @@ impl Db {
     }
 
     /// Führt eine Funktion mit der Verbindung in einem Blocking-Thread aus.
+    ///
+    /// Gibt der Aufrufer auf, solange er noch wartet, läuft die Funktion nie. Hat
+    /// sie begonnen, läuft sie zu Ende, auch wenn niemand mehr das Ergebnis abholt.
     pub async fn call<T, F>(&self, f: F) -> Result<T, DbError>
     where
         T: Send + 'static,
         F: FnOnce(&mut Connection) -> Result<T, DbError> + Send + 'static,
     {
+        let turn = self.turn.clone().acquire_owned().await;
+        let turn = turn.map_err(|e| DbError::Io(std::io::Error::other(e)))?;
         let conn = self.conn.clone();
         let changes = self.changes.clone();
         tokio::task::spawn_blocking(move || {
+            // Gehört zur Arbeit, nicht zum Aufrufer: frei erst, wenn sie fertig ist.
+            let _turn = turn;
             let mut guard = conn
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -503,7 +513,11 @@ fn backup(conn: &Connection, key: &[u8; 32], dir: &Path, version: u32) -> Result
         .map(|d| d.as_secs())
         .unwrap_or(0);
     let file = dir.join(format!("pre-migration-v{version}-{ts}.db"));
-    copy_to(conn, key, &file)?;
+    if let Err(e) = copy_to(conn, key, &file) {
+        // Sonst füllt jeder weitere Startversuch den Datenträger mit einer halben Kopie.
+        let _ = fs::remove_file(&file);
+        return Err(e);
+    }
     prune_backups(dir)?;
     Ok(file)
 }
@@ -589,6 +603,39 @@ mod tests {
             Db::open(dir.path(), &key(2)),
             Err(DbError::WrongKey)
         ));
+    }
+
+    #[tokio::test]
+    async fn abandoned_calls_never_run_and_started_ones_finish() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = Db::open(dir.path(), &key(1)).unwrap();
+        let put = |k: &'static str| move |c: &mut Connection| meta_set(c, k, Some("1"));
+        let short = std::time::Duration::from_millis(20);
+        let (go, gate) = std::sync::mpsc::channel::<()>();
+        let (started, begun) = tokio::sync::oneshot::channel();
+        let first = tokio::spawn({
+            let db = db.clone();
+            async move {
+                db.call(move |c| {
+                    let _ = started.send(());
+                    gate.recv().unwrap();
+                    put("erster")(c)
+                })
+                .await
+            }
+        });
+        begun.await.unwrap();
+        let mut waiting = Box::pin(db.call(put("aufgegeben")));
+        assert!(tokio::time::timeout(short, &mut waiting).await.is_err());
+        drop(waiting);
+        first.abort();
+        assert!(first.await.unwrap_err().is_cancelled());
+        // Der Aufrufer ist weg, die Arbeit nicht: Der Nächste wartet auf sie.
+        let mut next =
+            Box::pin(db.call(|c| Ok((meta_get(c, "erster")?, meta_get(c, "aufgegeben")?))));
+        assert!(tokio::time::timeout(short, &mut next).await.is_err());
+        go.send(()).unwrap();
+        assert_eq!(next.await.unwrap(), (Some("1".into()), None));
     }
 
     #[test]

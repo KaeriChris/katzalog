@@ -52,7 +52,7 @@ const CLOSE_GRACE: Duration = Duration::from_secs(10);
 const MAX_CHUNK: usize = 32 * 1024;
 /// So viel einer HTTP/2-Antwort darf gepuffert sein.
 const MAX_SEND_BUF: usize = 128 * 1024;
-/// Abgewiesene Verbindungen kommen höchstens so oft ins Log.
+/// Abgewiesenes kommt höchstens so oft ins Log.
 const REFUSED_LOG: Duration = Duration::from_secs(60);
 const SHUTDOWN_GRACE: Duration = Duration::from_secs(15);
 const MAX_HEADER_BUF: usize = 64 * 1024;
@@ -314,9 +314,9 @@ impl Drop for PeerPlace {
     }
 }
 
-/// Zählt abgewiesene Verbindungen, damit sie das Log nicht füllen.
-#[derive(Default)]
-struct Refused {
+/// Zählt Abgewiesenes, damit es das Log nicht füllt.
+#[derive(Debug, Default)]
+pub(crate) struct Refused {
     count: u64,
     logged: Option<Instant>,
 }
@@ -324,7 +324,7 @@ struct Refused {
 impl Refused {
     /// Zählt eine; `Some` mit der Zahl seit der letzten Meldung, wenn wieder
     /// eine fällig ist.
-    fn count(&mut self) -> Option<u64> {
+    pub(crate) fn count(&mut self) -> Option<u64> {
         self.count += 1;
         if self.logged.is_some_and(|t| t.elapsed() < REFUSED_LOG) {
             return None;
