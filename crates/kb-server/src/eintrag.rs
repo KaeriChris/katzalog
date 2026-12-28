@@ -967,7 +967,14 @@ pub async fn file(
         }
     };
     let name = entry.file_name.unwrap_or(entry.title);
-    let mut res = Body::new(download::body(reader, stored.size, slot)).into_response();
+    // Ein Download dauert länger als die Prüfung oben gilt: Sperre, Abmelden,
+    // entzogene Rechte und Löschen sollen ihn beenden.
+    let session = current.ticket(state.config.session);
+    let allowed = move |c: &rusqlite::Connection| {
+        Ok(session.is_open(c)? && entries::get(c, session.user(), id, Role::Read)?.is_ok())
+    };
+    let body = download::body(reader, stored.size, slot, download::ask(db, allowed));
+    let mut res = Body::new(body).into_response();
     let h = res.headers_mut();
     h.insert(
         header::CONTENT_TYPE,

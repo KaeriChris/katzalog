@@ -170,11 +170,15 @@ impl Vault {
 
     /// Leitet den Hauptschlüssel aus der Passphrase ab (blockiert nicht den Server).
     pub async fn derive(&self, passphrase: Zeroizing<String>) -> Result<MasterKey, VaultError> {
-        let _slot = SLOT.acquire().await.map_err(|_| VaultError::Kdf)?;
+        let slot = SLOT.acquire().await.map_err(|_| VaultError::Kdf)?;
         let v = self.clone();
-        tokio::task::spawn_blocking(move || v.derive_blocking(passphrase.as_bytes()))
-            .await
-            .map_err(|_| VaultError::Kdf)?
+        tokio::task::spawn_blocking(move || {
+            // Wandert mit: belegt, bis die Rechnung endet, auch nach einem Abbruch.
+            let _slot = slot;
+            v.derive_blocking(passphrase.as_bytes())
+        })
+        .await
+        .map_err(|_| VaultError::Kdf)?
     }
 
     /// Wie [`Self::derive`], ohne Laufzeitumgebung.
