@@ -18,9 +18,9 @@ use crate::{
     diff::{self, Diff},
     links, markdown,
     notes::{self, Content, Saved, VersionInfo},
-    notiz::{DeleteForm, Notice, db_error, denied, layout, load, store},
+    notiz::{DeleteForm, Notice, db_error, denied, layout, load, store_sized},
     pages::{self, Layout},
-    quota::At,
+    quota::{At, Usage},
     session::Current,
     slots::Slots,
     spaces::{Denied, Role},
@@ -295,15 +295,19 @@ pub async fn restore(
         return StatusCode::SERVICE_UNAVAILABLE.into_response();
     };
     let (uid, base) = (current.user.id, form.stand);
-    // Eine Version ändert sich nie mehr, ihre Größe darf vorab gelesen werden.
-    let size = match db.call(move |c| notes::version(c, id, number)).await {
-        Ok(Some(old)) => old.body.len(),
-        Ok(None) => return no_version(&state, &current),
-        Err(e) => return db_error(&e),
-    };
-    let stored = store(&db, uid, At::Entry(id), size, 0, move |c| {
-        notes::restore(c, uid, id, base, number)
-    });
+    let stored = store_sized(
+        &db,
+        uid,
+        At::Entry(id),
+        move |c| {
+            let bytes = match notes::version(c, id, number)? {
+                Some(old) => notes::growth(c, uid, id, base, &old)?,
+                None => 0,
+            };
+            Ok(Usage { bytes, entries: 0 })
+        },
+        move |c| notes::restore(c, uid, id, base, number),
+    );
     match stored.await {
         Ok(Ok(Ok(Saved::Done))) => {
             Redirect::to(&format!("/notiz/{id}?ok=zurueckgesetzt")).into_response()

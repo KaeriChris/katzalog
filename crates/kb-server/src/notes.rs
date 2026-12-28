@@ -81,6 +81,34 @@ pub fn record(
     Ok(())
 }
 
+/// Um wie viel Byte der Verlauf wächst, wenn `new` gespeichert wird: um die neue
+/// Version, abzüglich derer, die [`record`] dafür löscht. 0, wenn [`update`]
+/// nichts speichert, weil sich nichts ändert, `base` veraltet ist oder das Recht
+/// fehlt.
+pub fn growth(
+    c: &Connection,
+    user: i64,
+    id: i64,
+    base: i64,
+    new: &Content,
+) -> Result<u64, DbError> {
+    let Ok(note) = get(c, user, id, Role::Write)? else {
+        return Ok(0);
+    };
+    if keeps(&note, base, &new.title, &new.body).is_some() {
+        return Ok(0);
+    }
+    let dropped: i64 = c.query_row(
+        "SELECT coalesce(sum(octet_length(body)), 0) FROM note_versions \
+         WHERE entry_id = ?1 AND number NOT IN \
+         (SELECT number FROM note_versions WHERE entry_id = ?1 \
+          ORDER BY number DESC LIMIT ?2)",
+        params![id, MAX_VERSIONS - 1],
+        |r| r.get(0),
+    )?;
+    Ok((new.body.len() as u64).saturating_sub(dropped.unsigned_abs()))
+}
+
 /// Legt eine Notiz an (braucht „Schreiben“ im Bereich).
 pub fn create(
     c: &mut Connection,
@@ -209,6 +237,17 @@ pub fn restore(
     Ok(Ok(saved))
 }
 
+/// Warum die Notiz bleibt, wie sie ist; `None`, wenn gespeichert wird.
+fn keeps(note: &Note, base: i64, title: &str, body: &str) -> Option<Saved> {
+    if note.entry.title == title && note.body == body {
+        Some(Saved::Unchanged)
+    } else if note.version != base {
+        Some(Saved::Conflict)
+    } else {
+        None
+    }
+}
+
 fn replace(
     c: &Connection,
     user: i64,
@@ -218,11 +257,8 @@ fn replace(
     body: &str,
     restored_from: Option<i64>,
 ) -> Result<Saved, DbError> {
-    if note.entry.title == title && note.body == body {
-        return Ok(Saved::Unchanged);
-    }
-    if note.version != base {
-        return Ok(Saved::Conflict);
+    if let Some(kept) = keeps(note, base, title, body) {
+        return Ok(kept);
     }
     let id = note.entry.id;
     c.execute(
@@ -526,6 +562,46 @@ mod tests {
             // Ein gelöschtes Konto lässt die Version stehen.
             users::delete(c, bob)?;
             assert_eq!(history(c, id)?.first().unwrap().author, None);
+            Ok(())
+        })
+        .await
+        .unwrap();
+    }
+
+    #[tokio::test]
+    async fn growth_counts_what_really_gets_added() {
+        let (_dir, db, anna, bob, space) = setup().await;
+        db.call(move |c| {
+            let content = |title: &str, body: &str| Content {
+                title: title.into(),
+                body: body.into(),
+            };
+            let id = create(c, anna, space, "Plan", "äb")?.unwrap();
+            assert_eq!(growth(c, anna, id, 1, &content("Plan", "äbc"))?, 4);
+            assert_eq!(growth(c, anna, id, 1, &content("Neu", "äb"))?, 3);
+            // Unverändert, veraltet, ohne Recht: nichts wird gespeichert.
+            assert_eq!(growth(c, anna, id, 0, &content("Plan", "äb"))?, 0);
+            assert_eq!(growth(c, anna, id, 0, &content("Plan", "x"))?, 0);
+            assert_eq!(growth(c, bob, id, 1, &content("Plan", "x"))?, 0);
+            // Voller Verlauf: Die älteste Version macht Platz.
+            for n in 1..MAX_VERSIONS {
+                update(c, anna, id, n, "Plan", &format!("{n:03}"))?.unwrap();
+            }
+            let size = |c: &Connection| -> Result<i64, DbError> {
+                Ok(c.query_row(
+                    "SELECT sum(octet_length(body)) FROM note_versions",
+                    [],
+                    |r| r.get(0),
+                )?)
+            };
+            let before = size(c)?;
+            for (body, want) in [("neu", 0), ("a", 0), ("länger", 4)] {
+                let new = content("Plan", body);
+                assert_eq!(growth(c, anna, id, MAX_VERSIONS, &new)?, want, "{body}");
+            }
+            update(c, anna, id, MAX_VERSIONS, "Plan", "länger")?.unwrap();
+            assert_eq!(size(c)?, before + 4);
+            assert_eq!(history(c, id)?.len(), 200);
             Ok(())
         })
         .await

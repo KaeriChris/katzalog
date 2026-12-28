@@ -227,7 +227,10 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/eintrag/{id}/loeschen", post(eintrag::delete))
         .route("/eintrag/{id}/vorschau/{size}", get(eintrag::preview))
         .route("/eintrag/{id}/einordnen", post(eintrag::classify))
-        .route("/eintrag/{id}/ordner", post(eintrag::move_to_folder))
+        .route(
+            "/eintrag/{id}/ordner",
+            get(eintrag::folders_page).post(eintrag::move_to_folder),
+        )
         .route("/eintrag/{id}/inhaltssuche", post(eintrag::content_search))
         .route(
             "/eintrag/{id}/mail",

@@ -242,6 +242,8 @@ pub struct Place {
     /// Ordner zur Auswahl: feste Stelle und freie Ordner darunter
     /// (Wert leer = direkt im Bereich).
     folders: Vec<(String, String)>,
+    /// Es gibt mehr Ordner, als hier stehen.
+    more_folders: bool,
     /// Aktueller Ordner als Formularwert.
     folder_value: String,
     /// „Ohne Auslesen“.
@@ -282,34 +284,95 @@ impl Place {
     }
 }
 
-/// Hängt einen festen Ordner und die freien darunter mit vollem Weg an.
-fn add_choices(
-    c: &rusqlite::Connection,
-    space: i64,
-    top: Option<i64>,
-    out: &mut Vec<(Option<i64>, String)>,
-) -> Result<(), DbError> {
-    let base = match top {
-        Some(l) => folders::path(c, l)?
-            .into_iter()
-            .map(|f| f.label)
-            .collect::<Vec<_>>()
-            .join(" › "),
-        None => String::new(),
-    };
-    for (id, label) in folders::targets_below(c, space, top)? {
-        let shown = match (base.is_empty(), label.is_empty()) {
-            (true, true) => "Direkt im Bereich".to_owned(),
-            (false, true) => base.clone(),
-            (true, false) => label,
-            (false, false) => format!("{base} › {label}"),
-        };
-        out.push((id, shown));
-    }
-    Ok(())
+/// So viele freie Ordner bietet die Seite eines Eintrags direkt an; alle zeigt die
+/// eigene Seite der Auswahl.
+const SHOWN_FOLDERS: usize = 200;
+
+/// Ordner zur Auswahl für einen Eintrag.
+#[derive(Debug, Default)]
+struct FolderChoices {
+    /// Formularwert und voller Weg.
+    list: Vec<(String, String)>,
+    /// Gibt es weitere?
+    more: bool,
 }
 
-fn load_place(c: &rusqlite::Connection, e: &Entry) -> Result<Place, DbError> {
+fn path_label(c: &rusqlite::Connection, folder: Option<i64>) -> Result<String, DbError> {
+    let Some(id) = folder else {
+        return Ok(String::new());
+    };
+    let labels: Vec<_> = folders::path(c, id)?.into_iter().map(|f| f.label).collect();
+    Ok(labels.join(" › "))
+}
+
+/// Der feste Ordner für den Eintrag und höchstens `limit` freie darunter. Der
+/// jetzige Ordner steht immer dabei.
+fn folder_choices(
+    c: &rusqlite::Connection,
+    e: &Entry,
+    limit: usize,
+) -> Result<FolderChoices, DbError> {
+    let mut out = FolderChoices::default();
+    if !e.filed {
+        return Ok(out);
+    }
+    let year = folders::filing_year(c, e.doc_date.as_deref(), e.folder_id, e.created_at)?;
+    let leaf = folders::find_leaf(c, e.space_id, e.doc_type_id, year)?;
+    // Liegt der Eintrag noch in einem Ordner einer früheren Grundstruktur: auch
+    // dessen Umgebung anbieten.
+    let above = match e.folder_id {
+        Some(f) => folders::path(c, f)?
+            .iter()
+            .rfind(|f| !f.is_free())
+            .map(|f| f.id),
+        None => None,
+    };
+    let old = (leaf != Some(above)).then_some(above);
+    let mut choices: Vec<(Option<i64>, String)> = Vec::new();
+    for (top, is_old) in leaf
+        .map(|l| (l, false))
+        .into_iter()
+        .chain(old.map(|o| (o, true)))
+    {
+        let base = path_label(c, top)?;
+        let room = limit.saturating_sub(choices.len());
+        let (below, more) = folders::targets_below(c, e.space_id, top, room)?;
+        out.more |= more;
+        for (id, label) in below {
+            // Der alte feste Ordner selbst ist kein Ziel mehr, außer als jetziger Ort.
+            if is_old && id == above && id != e.folder_id {
+                continue;
+            }
+            let shown = match (base.is_empty(), label.is_empty()) {
+                (true, true) => "Direkt im Bereich".to_owned(),
+                (false, true) => base.clone(),
+                (true, false) => label,
+                (false, false) => format!("{base} › {label}"),
+            };
+            choices.push((id, shown));
+        }
+    }
+    if !choices.iter().any(|(id, _)| *id == e.folder_id) {
+        choices.push((e.folder_id, path_label(c, e.folder_id)?));
+    }
+    out.list = choices
+        .into_iter()
+        .map(|(id, label)| (folder_value(id), label))
+        .collect();
+    if leaf.is_none() {
+        let label = folders::leaf_label(c, e.doc_type_id, year)?;
+        out.list
+            .push((FIXED.to_owned(), format!("{label} (wird angelegt)")));
+    }
+    Ok(out)
+}
+
+/// Ordner als Formularwert; leer: direkt im Bereich.
+fn folder_value(id: Option<i64>) -> String {
+    id.map(|i| i.to_string()).unwrap_or_default()
+}
+
+fn load_place(c: &rusqlite::Connection, e: &Entry, can_write: bool) -> Result<Place, DbError> {
     let path = match e.folder_id {
         Some(f) => folders::path(c, f)?
             .into_iter()
@@ -317,38 +380,12 @@ fn load_place(c: &rusqlite::Connection, e: &Entry) -> Result<Place, DbError> {
             .collect(),
         None => Vec::new(),
     };
-    let mut choices = Vec::new();
-    let mut missing = None;
-    if e.filed {
-        let year = folders::filing_year(c, e.doc_date.as_deref(), e.folder_id, e.created_at)?;
-        if let Some(leaf) = folders::find_leaf(c, e.space_id, e.doc_type_id, year)? {
-            add_choices(c, e.space_id, leaf, &mut choices)?;
-        } else {
-            let label = folders::leaf_label(c, e.doc_type_id, year)?;
-            missing = Some((FIXED.to_owned(), format!("{label} (wird angelegt)")));
-        }
-        // Liegt der Eintrag noch in einem Ordner einer früheren Grundstruktur:
-        // auch dessen Umgebung anbieten.
-        if !choices.iter().any(|(id, _)| *id == e.folder_id) {
-            let above = match e.folder_id {
-                Some(f) => folders::path(c, f)?
-                    .iter()
-                    .rfind(|f| !f.is_free())
-                    .map(|f| f.id),
-                None => None,
-            };
-            let mut old = Vec::new();
-            add_choices(c, e.space_id, above, &mut old)?;
-            // Der feste Ordner selbst ist kein Ziel mehr, außer als jetziger Ort.
-            old.retain(|(id, _)| *id != above || *id == e.folder_id);
-            choices.append(&mut old);
-        }
-    }
-    let choices = choices
-        .into_iter()
-        .map(|(id, label)| (id.map(|i| i.to_string()).unwrap_or_default(), label))
-        .chain(missing)
-        .collect();
+    // Die Auswahl sieht nur, wer verschieben darf.
+    let choices = if can_write {
+        folder_choices(c, e, SHOWN_FOLDERS)?
+    } else {
+        FolderChoices::default()
+    };
     let values = fields::of_entry(c, e.id)?;
     Ok(Place {
         masks: fields::masks(fields::by_type(c)?, e.doc_type_id, &values),
@@ -358,8 +395,9 @@ fn load_place(c: &rusqlite::Connection, e: &Entry) -> Result<Place, DbError> {
         doc_date: e.doc_date.clone().unwrap_or_default(),
         path,
         placed: e.filed,
-        folders: choices,
-        folder_value: e.folder_id.map(|i| i.to_string()).unwrap_or_default(),
+        folders: choices.list,
+        more_folders: choices.more,
+        folder_value: folder_value(e.folder_id),
         secret: e.secret,
         secret_input: e.secret,
         paused: c.query_row(
@@ -407,7 +445,7 @@ async fn load(db: &crate::db::Db, user: i64, id: i64) -> Result<Result<Loaded, D
             Ok(t) => t,
             Err(d) => return Ok(Err(d)),
         };
-        let place = load_place(c, &entry)?;
+        let place = load_place(c, &entry, space.role >= Role::Write)?;
         let related = parts::related(c, id)?;
         let tags = crate::tags::of_entry(c, id)?;
         let used_by = links::used_by(c, user, id)?;
@@ -856,6 +894,54 @@ pub async fn move_to_folder(
         })
         .await;
     after_place(&state, &current, id, res, "ordner").await
+}
+
+#[derive(Template)]
+#[template(path = "eintrag_ordner.html")]
+struct FoldersPage {
+    layout: Layout,
+    csrf: String,
+    id: i64,
+    title: String,
+    folders: Vec<(String, String)>,
+    folder_value: String,
+}
+
+/// Auswahl aus allen Ordnern, wenn die Seite des Eintrags nicht alle zeigt.
+pub async fn folders_page(
+    State(state): State<Arc<AppState>>,
+    Extension(current): Extension<Current>,
+    Path(id): Path<i64>,
+) -> Response {
+    let Some(db) = state.store.db() else {
+        return StatusCode::SERVICE_UNAVAILABLE.into_response();
+    };
+    let uid = current.user.id;
+    let loaded = db
+        .call(move |c| {
+            Ok(match entries::get(c, uid, id, Role::Write)? {
+                Ok(e) if e.kind == Kind::File => {
+                    let choices = folder_choices(c, &e, usize::MAX)?;
+                    Ok((e, choices.list))
+                }
+                Ok(_) => Err(Denied::NotFound),
+                Err(d) => Err(d),
+            })
+        })
+        .await;
+    let (e, folders) = match loaded {
+        Ok(Ok(v)) => v,
+        Ok(Err(d)) => return denied(&state, &current, d),
+        Err(e) => return db_error(&e),
+    };
+    pages::render(&FoldersPage {
+        layout: Layout::new(&state, Some(Section::Ablage), &current),
+        csrf: current.csrf.clone(),
+        id,
+        title: e.title,
+        folders,
+        folder_value: folder_value(e.folder_id),
+    })
 }
 
 /// Löschen (mit Häkchen zur Bestätigung).

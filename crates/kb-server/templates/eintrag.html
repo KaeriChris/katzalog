@@ -217,6 +217,9 @@
       </select>
     </label>
     <button type="submit" class="btn-quiet">In Ordner legen</button>
+    {%- if place.more_folders %}
+    <p class="hint">Das sind nicht alle Ordner. <a href="/eintrag/{{ e.id }}/ordner">Alle anzeigen</a></p>
+    {%- endif %}
   </form>
   {%- endif %}
   {%- endif %}
