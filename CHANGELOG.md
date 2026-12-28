@@ -2,7 +2,9 @@
 
 Eine Überschrift je Version. Der Abschnitt wird beim Release zur Beschreibung auf GitHub.
 
-## Noch nicht veröffentlicht
+## 0.5.0-beta
+
+Aufgaben über alle Boards, Erinnerungen, Gruppen und eine Übersicht für Vorgesetzte. Vor dem Update ein Backup erstellen und herunterladen.
 
 - **Meine Aufgaben:** Die neue Startseite sammelt offene Karten aus allen Boards: neu zugewiesene, eigene, freie und die, die man anderen gegeben hat. Die Ablage steht im Menü gleich daneben.
 - **Annehmen oder ablehnen:** Wer eine Karte zugewiesen bekommt, nimmt sie an oder lehnt sie ab. Lehnen alle ab, gilt die Karte wieder als frei. **Nach dem Update** gelten alle bisherigen Zuweisungen als angenommen.
@@ -13,6 +15,8 @@ Eine Überschrift je Version. Der Abschnitt wird beim Release zur Beschreibung a
 - **Backup einspielen:** Ist der Ordner für Dateien oder Datenbank extra eingebunden, lehnt die App das Einspielen vorher mit einer klaren Meldung ab. Bisher blieb sie auf halbem Weg stehen.
 - **Schlanker:** Seiten laden eine Bibliothek weniger, die nicht mehr gebraucht wurde. Bibliotheken und Rust sind auf neuem Stand, die Anleitung ist kürzer.
 - **Schneller bei vielen Einträgen:** Ablage, Galerie und Suche öffnen sich bei Zehntausenden Einträgen zwei- bis viermal so schnell. Die App hält dafür bis zu 64 MB der Datenbank im Arbeitsspeicher.
+
+Noch nicht dabei: Anmeldung über einen zentralen Dienst (SSO), zeitgesteuerte Backups, Text in Bildern durchsuchen.
 
 ## 0.4.0-beta
 
