@@ -9,6 +9,8 @@ Eine Überschrift je Version. Der Abschnitt wird beim Release zur Beschreibung a
 - **Konto sperren und Geräte abmelden:** Das beendet jetzt auch Uploads und Downloads, die schon laufen. Dasselbe gilt für Downloads, wenn jemand den Zugriff verliert oder die Datei gelöscht wird.
 - **Anmeldung:** Abgebrochene Anmeldungen zählen weiter als laufend, bis der Server mit der Passwortprüfung fertig ist. So kann niemand mehr Prüfungen gleichzeitig anstoßen als vorgesehen.
 - **Browser-Bibliotheken:** pdf.js, SortableJS und CodeMirror werden vor jedem Release und jede Woche auf bekannte Schwachstellen geprüft. Am Release hängt dazu eine eigene Stückliste.
+- **Viele Anfragen gleichzeitig:** Kommen mehr Anfragen, als der Server schafft, lehnt er weitere sofort mit „Gerade ist zu viel los“ ab. Bisher stauten sie sich und konnten den Server lahmlegen. Eine einzelne Adresse belegt höchstens ein Viertel der Plätze, und was niemand mehr abwartet, wird nicht mehr abgearbeitet.
+- **Datenträger fast voll:** Unter 384 MB freiem Platz warten Vorschaubilder, Texte für die Suche und Anhänge aus Mails, bis wieder Platz ist. So bleiben die 256 MB für Datenbank und Anmeldung wirklich frei, auch bei vielen Uploads gleichzeitig und während eines Backups. Die Einstellungen zeigen, wie viel frei ist.
 
 ## 0.5.0-beta
 

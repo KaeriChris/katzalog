@@ -286,7 +286,7 @@ async fn fill(
     skip: &mut HashMap<Source, Instant>,
 ) -> Result<(), DbError> {
     let mut failures = 0;
-    while db.similar() {
+    while db.similar() && db.blobs().disk().background() {
         skip.retain(|_, since| since.elapsed() < RETRY);
         let known: HashSet<Source> = skip.keys().copied().collect();
         let next = db.call(move |c| {
@@ -855,6 +855,10 @@ mod tests {
         let id = w.file(w.team, "Rechnung", "Strom", searchable()).await;
         let model = tempfile::tempdir().unwrap();
         let embedder = constant(model.path());
+        w.db.blobs().disk().pretend(Some(crate::disk::RESERVE));
+        fill(&w.db, &embedder, &mut HashMap::new()).await.unwrap();
+        assert_eq!(w.missing().await, Some(Source::Entry(id)));
+        w.db.blobs().disk().pretend(None);
         fill(&w.db, &embedder, &mut HashMap::new()).await.unwrap();
         assert_eq!(w.missing().await, None);
         let count = || {

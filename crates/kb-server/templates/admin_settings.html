@@ -58,6 +58,12 @@
 <section class="card">
   <h2>Speicher</h2>
   <p>Zurzeit gelten {{ v.quota.gb() }} GB für jeden privaten Bereich, {{ v.quota.shared_gb() }} GB für alle geteilten Bereiche zusammen{% if let Some(n) = v.shared_used %} (belegt: {{ n }}){% endif %} und {{ v.quota.entries }} Einträge je Konto.</p>
+  {%- if let Some(n) = v.disk_free %}
+  <p>Frei auf dem Datenträger: {{ n }}.</p>
+  {%- endif %}
+  {%- if v.disk_low %}
+  <p class="alert" role="alert">Der Datenträger ist fast voll. Vorschaubilder, Texte für die Suche und Anhänge aus Mails warten, bis wieder Platz ist. Unter 256 MB nimmt die App auch keine Dateien und Notizen mehr an.</p>
+  {%- endif %}
   <form method="post" action="/admin/speicher" class="stack narrow-form">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <label>Privater Bereich je Konto, in GB

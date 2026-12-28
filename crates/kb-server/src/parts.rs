@@ -247,6 +247,9 @@ pub async fn fill(db: &Db, x: &Extractor) -> usize {
         return 0;
     }
     loop {
+        if !db.blobs().disk().background() {
+            break;
+        }
         let skip = db.waiting_parts().ids();
         let mail = match db.call(move |c| next(c, &skip)).await {
             Ok(Some(m)) => m,
@@ -339,6 +342,11 @@ pub async fn fill(db: &Db, x: &Extractor) -> usize {
                 wait(id, Why::Quota { user, add });
                 continue;
             }
+            // Datenträger voll: beim nächsten Durchgang mit genug Platz.
+            Err(StoreError::Blob(blobs::BlobError::NoSpace)) => {
+                tracing::warn!("Anhänge: zu wenig Platz auf dem Datenträger, später erneut");
+                break;
+            }
             Err(e) => {
                 tracing::error!(error = %e, "Anhänge: Ablegen fehlgeschlagen");
                 wait(id, later());
@@ -405,6 +413,8 @@ async fn store_parts(
     {
         return Ok(Stored::NoRoom { created: 0, add });
     }
+    // Reicht der Datenträger nicht, gar nicht erst anfangen.
+    drop(db.blobs().promise(add.bytes)?);
     let mut created = 0;
     for part in files {
         let file_name = entries::normalize_file_name(&part.name).unwrap_or_else(|| "Anhang".into());
@@ -612,6 +622,10 @@ pub(crate) mod tests {
         .unwrap();
 
         crate::texts::fill(&db, &x).await;
+        // Datenträger fast voll: nichts anlegen, später nachholen.
+        db.blobs().disk().pretend(Some(crate::disk::RESERVE));
+        assert_eq!(fill(&db, &x).await, 0);
+        db.blobs().disk().pretend(None);
         assert_eq!(fill(&db, &x).await, 1);
         // Zweiter Durchgang: nichts doppelt.
         assert_eq!(fill(&db, &x).await, 0);

@@ -4,9 +4,13 @@
 //! sie im Hintergrund, eine nach der anderen, im isolierten Hilfsprozess: das
 //! Original wird dort dekodiert und als neues PNG ohne Metadaten kodiert, in
 //! zwei Größen. Ausgeliefert wird nur diese Vorschau, nie das Original.
-//! Gelingt das nicht, wird das vermerkt und nicht wieder versucht.
+//! Gelingt das nicht, wird das vermerkt und nicht wieder versucht. Ist der
+//! Datenträger fast voll ([`crate::disk`]), wartet alles, bis wieder Platz ist.
 
-use std::time::{Duration, Instant};
+use std::{
+    sync::atomic::{AtomicBool, Ordering},
+    time::{Duration, Instant},
+};
 
 use rusqlite::{Connection, OptionalExtension, params};
 use tokio::sync::Semaphore;
@@ -22,6 +26,14 @@ use crate::{
 
 /// Es läuft höchstens ein Durchgang gleichzeitig.
 static WORK: Semaphore = Semaphore::const_new(1);
+
+/// Brach der letzte Durchgang ab, weil der Datenträger fast voll war?
+static PAUSED: AtomicBool = AtomicBool::new(false);
+
+/// Warten Vorschaubilder auf freien Platz?
+pub fn paused() -> bool {
+    PAUSED.load(Ordering::Relaxed)
+}
 
 /// Vorschau eines Eintrags, wenn `user` ihn lesen darf. `Ok(Ok(None))`: keine
 /// Vorschau (noch nicht fertig oder nicht möglich).
@@ -91,7 +103,8 @@ pub async fn wait(db: &Db, id: i64) -> Result<Outcome, DbError> {
     let end = Instant::now() + WAIT;
     loop {
         let now = db.call(move |c| outcome(c, id)).await?;
-        if now != Outcome::Pending || Instant::now() >= end {
+        let waiting = Instant::now() < end && db.blobs().disk().background();
+        if now != Outcome::Pending || !waiting {
             return Ok(now);
         }
         tokio::time::sleep(Duration::from_millis(100)).await;
@@ -213,7 +226,13 @@ async fn fill(db: &Db, x: &Extractor) {
     let Ok(_turn) = WORK.acquire().await else {
         return;
     };
+    PAUSED.store(false, Ordering::Relaxed);
     loop {
+        // Es fehlt dann weiter und kommt beim nächsten Durchgang mit Platz dran.
+        if !db.blobs().disk().background() {
+            PAUSED.store(true, Ordering::Relaxed);
+            break;
+        }
         let skip = skipped();
         let next = match db.call(move |c| next_missing(c, &skip)).await {
             Ok(Some(n)) => n,
@@ -303,6 +322,12 @@ mod tests {
         let img = add("Bild", "image/png", RED_PIXEL).await;
         let fake = add("Kaputt", "image/png", b"\x89PNG nicht wirklich").await;
         let text = add("Text", "text/plain", b"hallo").await;
+        // Datenträger fast voll: nichts anlegen, später nachholen.
+        db.blobs().disk().pretend(Some(crate::disk::RESERVE));
+        fill(&db, &extractor()).await;
+        let done = db.call(move |c| outcome(c, img)).await.unwrap();
+        assert_eq!(done, Outcome::Pending);
+        db.blobs().disk().pretend(None);
         fill(&db, &extractor()).await;
         let get = |user, id, size| {
             let db = db.clone();

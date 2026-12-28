@@ -222,6 +222,10 @@ pub(crate) async fn fill(db: &Db, x: &Extractor) {
         return;
     };
     loop {
+        // Es fehlt dann weiter und kommt beim nächsten Durchgang mit Platz dran.
+        if !db.blobs().disk().background() {
+            break;
+        }
         let skip = SKIPPED
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -379,6 +383,11 @@ pub(crate) mod tests {
             async move { db.call(move |c| for_entry(c, user, id)).await.unwrap() }
         };
         assert_eq!(state(anna, txt).await.unwrap(), State::Pending);
+        // Datenträger fast voll: nichts anlegen, später nachholen.
+        db.blobs().disk().pretend(Some(crate::disk::RESERVE));
+        fill(&db, &extractor()).await;
+        assert_eq!(state(anna, txt).await.unwrap(), State::Pending);
+        db.blobs().disk().pretend(None);
         fill(&db, &extractor()).await;
         let State::Ready { excerpt, more } = state(anna, txt).await.unwrap() else {
             panic!("kein Text");

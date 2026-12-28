@@ -16,11 +16,12 @@ use serde::Deserialize;
 
 use crate::{
     app::AppState,
-    blobs::{BlobError, NO_SPACE},
+    blobs::BlobError,
     boards::{self, Refused},
     boardseite::refused,
     books::{self, Chapter},
     db::{Db, DbError},
+    disk::NO_SPACE,
     eintrag::space_label,
     entries,
     links::{self, UsedBy},
@@ -543,8 +544,8 @@ pub async fn store_sized<T: Send + 'static>(
     size: impl FnOnce(&Connection) -> Result<Usage, DbError> + Send + 'static,
     f: impl FnOnce(&mut Connection) -> Result<T, DbError> + Send + 'static,
 ) -> Result<Result<T, &'static str>, DbError> {
-    match db.blobs().require_room() {
-        Ok(()) => {}
+    match db.blobs().promise(0) {
+        Ok(_) => {}
         Err(BlobError::NoSpace) => {
             tracing::error!("Notiz: zu wenig freier Speicherplatz auf dem Datenträger");
             return Ok(Err(NO_SPACE));

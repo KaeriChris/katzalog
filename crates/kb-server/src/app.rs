@@ -17,8 +17,8 @@ use axum::{
 use tower_http::timeout::TimeoutLayer;
 
 use crate::{
-    ablage, ablage_admin, access, account, admin, admin_backup, aehnlich, assets, aufgaben, auth,
-    bereiche, bestaetigen, boardseite, buch,
+    ablage, ablage_admin, access, account, admin, admin_backup, admission, aehnlich, assets,
+    aufgaben, auth, bereiche, bestaetigen, boardseite, buch,
     config::{Config, TlsMode},
     eintrag,
     embedder::Embedder,
@@ -195,6 +195,7 @@ fn file_routes() -> Router<Arc<AppState>> {
     Router::new()
         .route("/ablage/hochladen", post(ablage::upload))
         .route("/eintrag/{id}/datei", get(eintrag::file))
+        .route_layer(middleware::from_fn(admission::transfer))
         .layer(DefaultBodyLimit::max(ablage::BODY_LIMIT))
         .layer(TimeoutLayer::with_status_code(
             StatusCode::REQUEST_TIMEOUT,
@@ -401,6 +402,10 @@ pub fn router(state: Arc<AppState>) -> Router {
         .merge(file_routes())
         .layer(middleware::from_fn_with_state(state.clone(), auth::gate))
         .layer(middleware::from_fn(auth::same_origin_guard))
+        .layer(middleware::from_fn_with_state(
+            admission::Limit::new(state.clone()),
+            admission::limit,
+        ))
         .layer(middleware::from_fn_with_state(state.clone(), access_guard))
         // Obergrenze für alles, auch die Schutzschichten; die Routen haben kürzere.
         .layer(TimeoutLayer::with_status_code(

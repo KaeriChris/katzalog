@@ -128,6 +128,11 @@ fn outcome(name: &str, created: bool, r: Report) -> Outcome {
 fn failure(job: &Job, e: &BackupError) -> Outcome {
     let text = match (job, e) {
         (_, BackupError::NoSpace { .. }) => format!("{e}."),
+        (Job::Create, BackupError::Io(e)) if e.kind() == std::io::ErrorKind::StorageFull => {
+            "Während des Backups wurde der Speicherplatz auf dem Server knapp. Es wurde \
+             abgebrochen, der halbe Stand ist wieder gelöscht."
+                .into()
+        }
         (Job::Create, _) => {
             "Das Backup ist fehlgeschlagen. Der Grund steht im Protokoll des Servers.".into()
         }

@@ -38,6 +38,7 @@ use tokio::{
 };
 
 use crate::{
+    disk::{Disk, Promise},
     keys::{MasterKey, Purpose},
     token,
 };
@@ -52,21 +53,6 @@ const HEADER_LEN: usize = MAGIC.len() + PREFIX_LEN;
 const CHUNK: usize = 64 * 1024;
 /// Länge des Authentifizierungs-Tags.
 const TAG: usize = 16;
-
-/// So viel Platz bleibt auf dem Datenträger für Datenbank und Betrieb frei.
-pub const RESERVE: u64 = 256 * 1024 * 1024;
-/// Nach so vielen Blöcken (16 MiB) prüft ein Upload den freien Platz erneut.
-const SPACE_CHECK_EVERY: u32 = 256;
-
-/// Freier Platz auf dem Datenträger von `dir` in Byte.
-pub fn free_space(dir: &Path) -> std::io::Result<u64> {
-    let s = rustix::fs::statvfs(dir)?;
-    Ok(s.f_bavail.saturating_mul(s.f_frsize))
-}
-
-/// Meldung für die Seite, wenn nur noch die Reserve frei ist.
-pub const NO_SPACE: &str =
-    "Auf dem Server ist nicht mehr genug Speicherplatz frei. Bitte der Verwaltung Bescheid geben.";
 
 /// Fehler der Dateiablage.
 #[derive(Debug)]
@@ -162,6 +148,7 @@ pub struct BlobStore {
     lock: Arc<Mutex<()>>,
     /// Laufende Backups; solange löscht das Aufräumen nichts.
     holds: Arc<AtomicUsize>,
+    disk: Disk,
 }
 
 impl fmt::Debug for BlobStore {
@@ -181,11 +168,21 @@ pub struct Guard {
 
 /// Solange es lebt, löscht das Aufräumen keine Dateien (siehe [`BlobStore::hold`]).
 #[derive(Debug)]
-pub struct Hold(Arc<AtomicUsize>);
+pub struct Hold {
+    count: Arc<AtomicUsize>,
+    disk: Disk,
+}
+
+impl Hold {
+    /// Der Datenträger der Ablage.
+    pub fn disk(&self) -> &Disk {
+        &self.disk
+    }
+}
 
 impl Drop for Hold {
     fn drop(&mut self) {
-        self.0.fetch_sub(1, Ordering::AcqRel);
+        self.count.fetch_sub(1, Ordering::AcqRel);
     }
 }
 
@@ -225,6 +222,7 @@ impl BlobStore {
             let _ = std::fs::remove_file(e?.path());
         }
         Ok(Self {
+            disk: Disk::new(dir.clone()),
             dir,
             cipher: cipher(master),
             name_mac: Hmac::<Sha256>::new_from_slice(master.derive(Purpose::BlobNames).as_slice())
@@ -240,7 +238,10 @@ impl BlobStore {
     pub async fn hold(&self) -> Hold {
         let _guard = self.lock().await;
         self.holds.fetch_add(1, Ordering::AcqRel);
-        Hold(self.holds.clone())
+        Hold {
+            count: self.holds.clone(),
+            disk: self.disk.clone(),
+        }
     }
 
     /// Läuft gerade ein Backup? Unter der Sperre gefragt, gilt die Antwort,
@@ -267,13 +268,14 @@ impl BlobStore {
         file_in(&self.dir, name)
     }
 
-    /// Scheitert, wenn auf dem Datenträger nur noch [`RESERVE`] frei ist. Ein
-    /// voller Datenträger hielte sonst auch Datenbank und Backups an.
-    pub fn require_room(&self) -> Result<(), BlobError> {
-        if free_space(&self.dir)? < RESERVE {
-            return Err(BlobError::NoSpace);
-        }
-        Ok(())
+    /// Der Datenträger, auf dem die Ablage liegt.
+    pub fn disk(&self) -> &Disk {
+        &self.disk
+    }
+
+    /// Sagt Platz zu; scheitert, wenn sonst die Reserve angegriffen würde.
+    pub fn promise(&self, bytes: u64) -> Result<Promise, BlobError> {
+        self.disk.promise(bytes)?.ok_or(BlobError::NoSpace)
     }
 
     /// Liest `input` bis höchstens `max` Byte, verschlüsselt blockweise in eine
@@ -294,6 +296,7 @@ impl BlobStore {
         header.extend_from_slice(MAGIC);
         header.extend_from_slice(&prefix);
 
+        let mut _room = self.promise(HEADER_LEN as u64)?;
         out.write_all(&header).await?;
 
         let mut hasher = Sha256::new();
@@ -303,9 +306,6 @@ impl BlobStore {
         // ob der aktuelle der letzte ist.
         let mut current = read_chunk(&mut input).await?;
         loop {
-            if index.is_multiple_of(SPACE_CHECK_EVERY) {
-                self.require_room()?;
-            }
             size += current.len() as u64;
             if size > max {
                 return Err(BlobError::TooLarge);
@@ -327,7 +327,12 @@ impl BlobStore {
                     },
                 )
                 .map_err(|_| BlobError::Corrupt)?;
+            // Erst wenn der Block da ist: Ein Upload, der stockt, belegt so nichts, was
+            // er noch nicht geschickt hat. Die Zusage für den vorigen Block endet
+            // danach, denn tokio schreibt einen Block im Hintergrund zu Ende.
+            let next_room = self.promise(ct.len() as u64)?;
             out.write_all(&ct).await?;
+            _room = next_room;
             if last {
                 break;
             }
@@ -686,6 +691,31 @@ mod tests {
         out.write_all(b"letzter Block").await.unwrap();
         let e = persist(out).await.unwrap_err();
         assert_eq!(e.kind(), std::io::ErrorKind::StorageFull);
+    }
+
+    #[tokio::test]
+    async fn parallel_uploads_leave_the_reserve() {
+        let (_d, s) = store();
+        let block = (CHUNK + TAG) as u64;
+        s.disk().pretend(Some(crate::disk::RESERVE + 2 * block));
+        let (mut tx, rx) = tokio::io::duplex(CHUNK);
+        let mut first = Box::pin(s.write(rx, u64::MAX));
+        let short = std::time::Duration::from_millis(5);
+        // Was angekündigt, aber noch nicht da ist, belegt nichts.
+        assert!(tokio::time::timeout(short, &mut first).await.is_err());
+        assert!(s.promise(block).is_ok());
+        // Ein Block ist da, ein zweiter hat begonnen: Für ihn bleibt Platz zugesagt.
+        let data = vec![7; CHUNK + 1];
+        let mut send = Box::pin(tx.write_all(&data));
+        while s.promise(2 * block).is_ok() {
+            let _ = tokio::time::timeout(short, &mut first).await;
+            let _ = tokio::time::timeout(short, &mut send).await;
+        }
+        s.write(&b"klein"[..], u64::MAX).await.unwrap();
+        assert!(matches!(
+            s.write(&vec![1; 2 * CHUNK][..], u64::MAX).await,
+            Err(BlobError::NoSpace)
+        ));
     }
 
     #[tokio::test]
