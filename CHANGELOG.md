@@ -8,6 +8,7 @@ Eine Überschrift je Version. Der Abschnitt wird beim Release zur Beschreibung a
 - **Abbruch im letzten Moment:** Ist eine Datei schon ganz übertragen, wird sie zu Ende abgelegt, auch wenn der Browser genau dann abbricht. In seltenen Fällen entstand dabei ein Eintrag, dessen Datei fehlte.
 - **Konto sperren und Geräte abmelden:** Das beendet jetzt auch Uploads und Downloads, die schon laufen. Dasselbe gilt für Downloads, wenn jemand den Zugriff verliert oder die Datei gelöscht wird.
 - **Anmeldung:** Abgebrochene Anmeldungen zählen weiter als laufend, bis der Server mit der Passwortprüfung fertig ist. So kann niemand mehr Prüfungen gleichzeitig anstoßen als vorgesehen.
+- **Browser-Bibliotheken:** pdf.js, SortableJS und CodeMirror werden vor jedem Release und jede Woche auf bekannte Schwachstellen geprüft. Am Release hängt dazu eine eigene Stückliste.
 
 ## 0.5.0-beta
 

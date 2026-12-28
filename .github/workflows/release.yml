@@ -11,6 +11,11 @@ on:
 permissions:
   contents: read
 
+# Wie in ci.yml: mit `pipefail`.
+defaults:
+  run:
+    shell: bash
+
 concurrency:
   group: release
   cancel-in-progress: false
@@ -47,11 +52,9 @@ jobs:
           repo="$(sed -n 's/^repository = "https:\/\/github\.com\/\(.*\)"$/\1/p' Cargo.toml)"
           [ "$repo" = "$GITHUB_REPOSITORY" ] \
             || { echo "::error::Repository heißt $GITHUB_REPOSITORY, in Cargo.toml steht $repo."; exit 1; }
-          tags="$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/v$version" --jq '.[].ref')"
-          if grep -qxF "refs/tags/v$version" <<<"$tags"; then
-            echo "::error::v$version gibt es schon. Erst die Version in Cargo.toml erhöhen."
-            exit 1
-          fi
+          # Gibt es die Version schon auf diesem Commit, setzt der Lauf sie fort.
+          stand="$(.github/release-stand.sh "$version" "$GITHUB_SHA")"
+          echo "Stand: $stand"
           .github/release-notes.sh "$version" > notes.md
           cat notes.md
           echo "version=$version" >> "$GITHUB_OUTPUT"
@@ -86,6 +89,13 @@ jobs:
           mkdir out
           mv crates/kb-server/sbom.json out/sbom-katzalog.cdx.json
           mv crates/kb-extract/sbom.json out/sbom-kb-extract.cdx.json
+      - name: CycloneDX-Liste der Browser-Bibliotheken
+        run: |
+          out="$PWD/out/sbom-browser.cdx.json"
+          cd crates/kb-server/assets/vendor/npm
+          npm ci --ignore-scripts
+          npm sbom --sbom-format cyclonedx --omit dev --omit optional > "$out"
+          grep -q '"pdfjs-dist"' "$out"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: sbom
@@ -131,14 +141,39 @@ jobs:
           test "$(label version)" = "$VERSION"
           test "$(label revision)" = "$GITHUB_SHA"
           skopeo login ghcr.io -u "$GITHUB_ACTOR" --password-stdin <<<"$GH_TOKEN"
-          skopeo copy --digestfile digest.txt "$ARCHIV" "docker://$image:$VERSION"
-          digest="$(cat digest.txt)"
+          # Den Git-Tag gibt es erst nach der geprüften Signatur. Ist er da, bleibt das
+          # Image von damals: Ein neu gebautes hätte eine andere Prüfsumme als die, die
+          # vielleicht schon veröffentlicht ist. Hier neu fragen, denn „Re-run failed
+          # jobs“ wiederholt die Prüfung am Anfang nicht.
+          stand="$(.github/release-stand.sh "$VERSION" "$GITHUB_SHA")"
+          if [ "$stand" = angefangen ]; then
+            remote="docker://$image:$VERSION"
+            digest="$(skopeo inspect "$remote" --format '{{.Digest}}')"
+            revision="$(skopeo inspect "docker://$image@$digest" \
+              --format '{{index .Labels "org.opencontainers.image.revision"}}')"
+            test "$revision" = "$GITHUB_SHA"
+            echo "Image $digest ist schon hochgeladen und signiert"
+            # Auch die Paketliste gehört zum Image von damals; seither kann Debian
+            # Updates gebracht haben. Nur gelesen, das Image wird nicht gestartet.
+            skopeo copy "docker://$image@$digest" docker-archive:damals.tar:katzalog:damals
+            docker load -i damals.tar
+            docker create --name damals katzalog:damals
+            docker cp damals:/var/lib/dpkg/status dpkg-status
+            awk '/^Package: / { p = $2 } /^Version: / { print p, $2 }' dpkg-status \
+              > dl/image/debian-pakete.txt
+            test -s dl/image/debian-pakete.txt
+          else
+            skopeo copy --digestfile digest.txt "$ARCHIV" "docker://$image:$VERSION"
+            digest="$(cat digest.txt)"
+          fi
           [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+          echo "stand=$stand" >> "$GITHUB_OUTPUT"
           echo "image=$image" >> "$GITHUB_OUTPUT"
           echo "digest=$digest" >> "$GITHUB_OUTPUT"
       # Vor Git-Tag und Release: Ohne gültige Signatur gibt es beides nicht. Das
       # Image liegt dann schon in der Registry, aber kein Release verweist darauf.
       - name: Image signieren
+        if: steps.image.outputs.stand == 'neu'
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
           subject-name: ${{ steps.image.outputs.image }}
@@ -153,7 +188,8 @@ jobs:
             --repo "$GITHUB_REPOSITORY" \
             --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release.yml" \
             --source-ref refs/heads/main
-      # Der Tag kann von einem abgebrochenen Lauf stammen; dann muss er passen.
+      # Der Tag kann von einem abgebrochenen Lauf stammen; auf einem anderen Commit
+      # lehnt GitHub das Verschieben ab.
       - name: Git-Tag setzen
         run: |
           gh auth setup-git
@@ -186,7 +222,15 @@ jobs:
         env:
           IMAGE: ${{ steps.image.outputs.image }}
           DIGEST: ${{ steps.image.outputs.digest }}
-        run: skopeo copy "docker://$IMAGE@$DIGEST" "docker://$IMAGE:$KANAL"
+        run: |
+          # Ein wiederholter Lauf eines älteren Releases darf ihn nicht zurückschieben.
+          neueste="$(gh api --paginate "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/v" \
+            --jq '.[].ref | ltrimstr("refs/tags/")' | .github/neueste-im-kanal.sh "$KANAL")"
+          if [ "$neueste" != "$VERSION" ]; then
+            echo "$KANAL bleibt bei $neueste"
+            exit 0
+          fi
+          skopeo copy "docker://$IMAGE@$DIGEST" "docker://$IMAGE:$KANAL"
       - name: Abmelden
         if: always()
         run: skopeo logout ghcr.io

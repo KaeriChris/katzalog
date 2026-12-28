@@ -29,6 +29,12 @@ env:
   CARGO_INCREMENTAL: "0"
   RUSTFLAGS: "-D warnings"
 
+# Ausdrücklich bash: Erst damit gilt auch `pipefail`, sonst zählt bei `a | b` nur b.
+# Deshalb kein `… | grep -q`: grep hört früh auf, und der erste Befehl scheitert.
+defaults:
+  run:
+    shell: bash
+
 jobs:
   # Prüft zuerst, ob Checkout mit dem SHA-256-Repository funktioniert.
   sha256:
@@ -108,26 +114,32 @@ jobs:
         run: command -v cargo-audit || cargo install --locked cargo-audit@0.23.0
       - run: cargo audit --deny warnings
 
-  editor:
-    name: CodeMirror nachbauen
+  browser:
+    name: Browser-Bibliotheken
     needs: sha256
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     defaults:
       run:
-        working-directory: crates/kb-server/assets/vendor/codemirror
+        working-directory: crates/kb-server/assets/vendor/npm
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # Die eingecheckte Datei muss genau aus den festgelegten Paketen entstehen.
+      # Die eingecheckten Dateien müssen genau aus den festgelegten Paketen entstehen.
       - run: npm ci --ignore-scripts
       - run: npm run build
-      - run: git diff --exit-code
+      - name: Nichts geändert, nichts übrig
+        run: |
+          git status --porcelain -- ..
+          test -z "$(git status --porcelain -- ..)"
+      # Bekannte Schwachstellen in pdf.js, SortableJS, CodeMirror und dem Bauwerkzeug.
+      - run: node --test
+      - run: node audit.mjs
 
   image:
     name: Container-Image
-    needs: [rust, deny, audit, editor]
+    needs: [rust, deny, audit, browser]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -156,23 +168,18 @@ jobs:
             s="$(docker inspect -f '{{.State.Health.Status}}' kb)"
             [ "$s" = healthy ] && break; sleep 2
           done
-          docker inspect -f '{{.State.Health.Status}}' kb | grep -qx healthy
+          test "$(docker inspect -f '{{.State.Health.Status}}' kb)" = healthy
           test "$(docker exec kb id -u)" = 10001
           # Selbst signiert: -k ist hier gewollt, geprüft wird TLS 1.3 und die Header.
           curl -fsSk --tlsv1.3 -D - -o /dev/null https://127.0.0.1:8080/ablage | tee /tmp/r.txt
           grep -qi '^content-security-policy:' /tmp/r.txt
           grep -qi '^strict-transport-security:' /tmp/r.txt
-          ! grep -qi '^server:' /tmp/r.txt
-          ! curl -sk --tls-max 1.2 -o /dev/null https://127.0.0.1:8080/
-          ! curl -s -o /dev/null http://127.0.0.1:8080/
+          .github/rauchtest-verbote.sh 127.0.0.1:8080 katzalog:ci
           # Das Sprachmodell liegt bei und rechnet in der Sandbox: 384 Zahlen zu je 4 Byte.
           # Anfrage: Art (1 = Suche), Länge, Text.
           printf '\x01\x05\x00\x00\x00Katze' \
             | docker exec -i kb /usr/local/bin/kb-extract embed /usr/local/bin/kb-model > /tmp/vektor
           test "$(stat -c %s /tmp/vektor)" = 1536
-          # Das normale Image kennt den Demo-Modus nicht.
-          ! docker run --rm katzalog:ci demo 2>&1 | tee /tmp/demo.txt
-          grep -q 'Unbekannter Befehl' /tmp/demo.txt
       - name: Image für das Release aufheben
         if: inputs.version != ''
         env:
@@ -197,8 +204,9 @@ jobs:
             s="$(docker inspect -f '{{.State.Health.Status}}' knowledgebase-demo-demo-1)"
             [ "$s" = healthy ] && break; sleep 2
           done
-          docker inspect -f '{{.State.Health.Status}}' knowledgebase-demo-demo-1 | grep -qx healthy
-          docker logs knowledgebase-demo-demo-1 2>&1 | grep -q 'Demo-Konto: anna'
+          test "$(docker inspect -f '{{.State.Health.Status}}' knowledgebase-demo-demo-1)" = healthy
+          docker logs knowledgebase-demo-demo-1 > /tmp/demo.txt 2>&1
+          grep -q 'Demo-Konto: anna' /tmp/demo.txt
           curl -fsSk -o /dev/null https://localhost:8443/anmelden
       - name: Logs
         if: always()
@@ -212,7 +220,7 @@ jobs:
   build-and-test:
     name: build-and-test
     if: always()
-    needs: [sha256, rust, deny, audit, editor, image]
+    needs: [sha256, rust, deny, audit, browser, image]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:

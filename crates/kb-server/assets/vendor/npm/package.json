@@ -1,9 +1,10 @@
 {
-  "name": "katzalog-codemirror",
+  "name": "katzalog-browser",
+  "version": "0.0.0",
   "private": true,
-  "description": "Baut die CodeMirror-Datei für den Notiz-Editor, siehe ../README.md",
+  "description": "Alle Fremd-Bibliotheken, die im Browser laufen, siehe ../README.md",
   "scripts": {
-    "build": "esbuild entry.mjs --bundle --minify --format=esm --target=es2022 --legal-comments=none --outfile=../codemirror-6.min.mjs"
+    "build": "node build.mjs"
   },
   "dependencies": {
     "@codemirror/autocomplete": "6.20.4",
@@ -13,7 +14,9 @@
     "@codemirror/search": "6.7.3",
     "@codemirror/state": "6.7.6",
     "@codemirror/view": "6.44.3",
-    "@lezer/highlight": "1.2.5"
+    "@lezer/highlight": "1.2.5",
+    "pdfjs-dist": "6.5.438",
+    "sortablejs": "1.15.7"
   },
   "devDependencies": {
     "esbuild": "0.28.2"
