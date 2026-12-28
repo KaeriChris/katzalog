@@ -44,6 +44,8 @@ pub struct Current {
     /// Dateien unter „Später sortieren“, für das Menü. Nur gezählt, wenn die Anfrage
     /// eine Seite öffnet.
     pub unsorted: u32,
+    /// Fällige Erinnerungen, für die Glocke. Gezählt wie `unsorted`.
+    pub reminders: u32,
 }
 
 impl Current {
@@ -168,7 +170,7 @@ pub fn lookup(
         .query_row(
             "SELECT s.created_at, s.last_seen, s.csrf_token, u.id, u.username, \
              u.display_name, u.is_admin, v.updated_at, u.must_change_password, \
-             s.confirmed_at FROM sessions s \
+             s.confirmed_at, u.is_lead FROM sessions s \
              JOIN users u ON u.id = s.user_id LEFT JOIN avatars v ON v.user_id = u.id \
              WHERE s.token_hash = ?1 AND u.disabled = 0",
             [hash.as_slice()],
@@ -182,6 +184,7 @@ pub fn lookup(
                         username: r.get(4)?,
                         display_name: r.get(5)?,
                         is_admin: r.get(6)?,
+                        is_lead: r.get(10)?,
                         avatar_version: r.get(7)?,
                     },
                     r.get::<_, bool>(8)?,
@@ -211,6 +214,7 @@ pub fn lookup(
         must_change_password,
         confirmed_at,
         unsorted: 0,
+        reminders: 0,
     }))
 }
 

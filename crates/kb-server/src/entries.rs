@@ -2070,7 +2070,7 @@ mod tests {
             };
             let quota = Quota::default();
             type Make<'a> = &'a dyn Fn(&mut Connection);
-            let tables: [(&str, Make<'_>); 14] = [
+            let tables: [(&str, Make<'_>); 16] = [
                 ("users", &|c| {
                     users::create(c, "zoe", "Zoe", "$argon2id$dummy-hash-xx", false).unwrap();
                 }),
@@ -2130,6 +2130,15 @@ mod tests {
                 }),
                 ("card_comments", &|c| {
                     comments::add(c, anna, card, "Hallo").unwrap().unwrap();
+                }),
+                ("groups", &|c| {
+                    crate::groups::create(c, "Gruppe").unwrap().unwrap();
+                }),
+                ("reminders", &|c| {
+                    let rule = crate::reminders::tests::daily("2027-01-01");
+                    crate::reminders::create(c, anna, card, false, &rule, 0)
+                        .unwrap()
+                        .unwrap();
                 }),
             ];
             let covered: i64 = c.query_row("SELECT count(*) FROM last_ids", [], |r| r.get(0))?;

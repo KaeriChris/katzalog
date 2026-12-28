@@ -1,0 +1,13 @@
+{#- Aussetzen und Löschen. Erwartet: r (erinnerung::ReminderView), csrf, from. -#}
+<span class="row-buttons">
+  <form method="post" action="/erinnerungen/{{ r.item.id }}/aussetzen">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="from" value="{{ from }}">
+    <button name="on" value="{% if r.item.paused %}nein{% else %}ja{% endif %}" class="btn-quiet">{% if r.item.paused %}Fortsetzen{% else %}Aussetzen{% endif %}<span class="sr-only">: {{ r.item.title }}, {{ r.when }}</span></button>
+  </form>
+  <form method="post" action="/erinnerungen/{{ r.item.id }}/loeschen">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="from" value="{{ from }}">
+    <button type="submit" class="tag-remove" aria-label="Erinnerung löschen: {{ r.item.title }}, {{ r.when }}">×</button>
+  </form>
+</span>

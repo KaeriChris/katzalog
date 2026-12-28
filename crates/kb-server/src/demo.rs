@@ -12,7 +12,9 @@ use crate::{
     boards, books, cards, comments,
     db::{self, Db, DbError},
     entries::{self, Details, NewFile},
-    fields, folders, links, password, spaces, token, users,
+    fields, folders, groups, links, password, reminders,
+    schedule::{self, Repeat, Rule},
+    spaces, token, users,
 };
 
 /// Demo-Konten: Benutzername, Anzeigename, Passwort, Admin.
@@ -288,12 +290,39 @@ fn seed_board(c: &mut rusqlite::Connection, w: &World) -> Result<Result<(), Seed
             )?);
             steps.push(comments::add(c, w.ben, id, "Super, dann **Samstag**?")?);
         }
+        if n == 0 {
+            // Ben und Anna haben hier noch nicht geantwortet, sonst hat Ben angenommen.
+            steps.push(cards::assign(c, w.ben, id, user, true)?);
+        } else if n % 2 == 0 {
+            steps.push(cards::answer(c, w.ben, id, true)?);
+        }
+        if n == 3 {
+            steps.push(remind(c, user, id)?);
+        }
         steps.push(cards::set_done(c, user, id, n == 4)?);
         if let Some(r) = steps.into_iter().find_map(Result::err) {
             return Ok(Err(failed(r)));
         }
     }
     Ok(Ok(()))
+}
+
+/// Eine tägliche Erinnerung, die gleich fällig ist.
+fn remind(c: &mut rusqlite::Connection, user: i64, card: i64) -> boards::Outcome<()> {
+    let yesterday = token::now() - 24 * 3600;
+    let day = schedule::today(yesterday, &schedule::zone(c)?);
+    let (Some(start), Some(time)) = (day, schedule::parse_time("08:00")) else {
+        return Ok(Ok(()));
+    };
+    let rule = Rule {
+        start,
+        time,
+        repeat: Repeat::Daily,
+        every: 1,
+        weekdays: 0,
+        until: None,
+    };
+    Ok(reminders::create(c, user, card, false, &rule, yesterday - 24 * 3600)?.map(|_| ()))
 }
 
 /// Kapitel des Buchs im „Garten“: Titel und Text.
@@ -394,6 +423,10 @@ pub async fn seed(db: &Db) -> Result<bool, SeedError> {
                 if spaces::change_member(c, space, spaces::Change::Add(ben, role))?.is_err() {
                     return Ok(Err(SeedError("Mitglied nicht hinzugefügt".into())));
                 }
+            }
+            if let Ok(group) = groups::create(c, "Gartenteam")? {
+                groups::add(c, group, anna)?;
+                groups::add(c, group, ben)?;
             }
             Ok(Ok(World {
                 anna,

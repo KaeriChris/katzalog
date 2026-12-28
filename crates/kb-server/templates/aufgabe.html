@@ -1,0 +1,2 @@
+{#- Titel, Ort und Termin einer Aufgabe. Erwartet: t (tasks::Task). -#}
+<a href="/karte/{{ t.id }}">{{ t.title }}</a>{% if let Some(d) = t.due_text() %} <span class="badge{% if t.overdue %} warn{% endif %}">{% if t.overdue %}überfällig seit{% else %}bis{% endif %} {{ d }}</span>{% endif %}<br><span class="hint"><a href="/board/{{ t.board.0 }}">{{ t.board.1 }}</a> › {{ t.list }} · {{ t.space_name() }}</span>

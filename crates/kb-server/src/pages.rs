@@ -36,7 +36,7 @@ pub struct NavItem {
 }
 
 /// Zahl für Menü und Reiter; ohne Offenes keine.
-fn open_count(n: u32) -> Option<String> {
+pub fn open_count(n: u32) -> Option<String> {
     match n {
         0 => None,
         n if n >= sorting::MAX_COUNT => Some(format!("{}+", sorting::MAX_COUNT - 1)),
@@ -81,18 +81,22 @@ pub struct Layout {
     pub(crate) similar: bool,
     /// Zahl unter „Später sortieren“.
     pub(crate) unsorted: Option<String>,
+    /// Zahl an der Glocke: fällige Erinnerungen.
+    pub(crate) reminders: Option<String>,
 }
 
 /// Bereiche der Oberfläche.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Section {
+    Aufgaben,
     Ablage,
     Suche,
     Arbeitsbereich,
     Bereiche,
 }
 
-const SECTIONS: [(Section, &str, &str, &str); 4] = [
+const SECTIONS: [(Section, &str, &str, &str); 5] = [
+    (Section::Aufgaben, "/aufgaben", "Aufgaben", "aufgaben"),
     (Section::Ablage, "/ablage", "Ablage", "ablage"),
     (Section::Suche, "/suche", "Suche", "suche"),
     (
@@ -109,6 +113,7 @@ impl Layout {
     pub fn new(state: &AppState, active: Option<Section>, current: &Current) -> Self {
         let mut l = Self::bare(state);
         l.unsorted = open_count(current.unsorted);
+        l.reminders = open_count(current.reminders);
         l.nav = SECTIONS
             .iter()
             .map(|(s, href, label, icon)| NavItem {
@@ -144,6 +149,7 @@ impl Layout {
             back: None,
             similar: false,
             unsorted: None,
+            reminders: None,
         }
     }
 
@@ -443,9 +449,9 @@ pub fn csrf_failed(state: &AppState) -> Response {
     )
 }
 
-/// Startseite leitet zur Ablage.
+/// Startseite: „Meine Aufgaben“.
 pub async fn index() -> Redirect {
-    Redirect::to("/ablage")
+    Redirect::to("/aufgaben")
 }
 
 /// 404-Seite.

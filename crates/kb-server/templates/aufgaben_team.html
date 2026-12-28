@@ -1,0 +1,97 @@
+{% extends "base.html" %}
+{% block title %}Team-Übersicht{% endblock %}
+{% block content %}
+<h1>Team-Übersicht</h1>
+<p class="lead">Offene Aufgaben aus allen geteilten Bereichen, in denen du Mitglied bist. Private Bereiche erscheinen hier nie.</p>
+{%- let tab = "team" %}
+{% include "aufgaben_tabs.html" %}
+{%- if let Some(n) = notice %}
+<p class="ok" role="status">{{ n }}</p>
+{%- endif %}
+<section class="card">
+  <h2>Wer macht was</h2>
+  <form method="get" action="/aufgaben/team" class="inline-form">
+    {%- if !groups.is_empty() %}
+    <label>Gruppe
+      <select name="gruppe">
+        <option value="">alle</option>
+        {%- for (gid, name) in groups %}
+        <option value="{{ gid }}"{% if self.is_group(gid) %} selected{% endif %}>{{ name }}</option>
+        {%- endfor %}
+      </select>
+    </label>
+    {%- endif %}
+    <label>Person
+      <select name="person">
+        <option value="">alle</option>
+        {%- for p in people %}
+        <option value="{{ p.id }}"{% if self.is_person(p) %} selected{% endif %}>{{ p.name }}</option>
+        {%- endfor %}
+      </select>
+    </label>
+    <label>Antwort
+      <select name="antwort">
+        <option value="">alle</option>
+        {%- for a in answers %}
+        <option value="{{ a.as_str() }}"{% if self.is_answer(a) %} selected{% endif %}>{{ a.label() }}</option>
+        {%- endfor %}
+      </select>
+    </label>
+    <button type="submit" class="btn-quiet">Filtern</button>
+  </form>
+  {%- if loads.is_empty() %}
+  <div class="empty" role="status">Keine zugewiesenen Aufgaben.</div>
+  {%- else %}
+  <table class="table">
+    <thead><tr><th>Person</th><th>Angenommen</th><th>Ohne Antwort</th><th>Abgelehnt</th><th>Überfällig</th></tr></thead>
+    <tbody>
+    {%- for l in loads %}
+      {%- let p = l.person %}
+      <tr><td><span class="who">{% include "person.html" %} <span>{{ p.name }}</span></span></td><td>{{ l.accepted }}</td><td>{{ l.open }}</td><td>{{ l.declined }}</td><td>{% if l.overdue > 0 %}<span class="badge warn">{{ l.overdue }}</span>{% else %}0{% endif %}</td></tr>
+    {%- endfor %}
+    </tbody>
+  </table>
+  {%- endif %}
+  {%- if !rows.rows.is_empty() %}
+  <ul class="link-list">
+    {%- for a in rows.rows %}
+    {%- let t = a.task %}
+    <li>
+      <span>{% include "aufgabe.html" %}{% if let Some(b) = a.by %} <span class="hint">· zugewiesen von {{ b }}</span>{% endif %}</span>
+      <span class="answer">{{ a.person.name }}<br><span class="badge{% if a.answer == Answer::Declined %} warn{% endif %}">{{ a.answer.label() }}</span></span>
+    </li>
+    {%- endfor %}
+  </ul>
+  {%- if rows.more %}
+  <p class="hint">Hier stehen nur die ersten {{ rows.rows.len() }}. Der Filter grenzt ein.</p>
+  {%- endif %}
+  {%- endif %}
+</section>
+<section class="card">
+  <h2>Frei{% if !free.rows.is_empty() %} <span class="badge">{{ free.rows.len() }}{% if free.more %}+{% endif %}</span>{% endif %}</h2>
+  {%- if free.rows.is_empty() %}
+  <p class="hint">Keine freien Aufgaben in Bereichen, in denen du schreiben darfst.</p>
+  {%- else %}
+  <ul class="link-list">
+    {%- for t in free.rows %}
+    <li>
+      <span>{% include "aufgabe.html" %}</span>
+      <form method="post" action="/karte/{{ t.id }}/zustaendig" class="row-buttons">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <input type="hidden" name="from" value="team">
+        <select name="user" aria-label="Zuweisen an: {{ t.title }}">
+          {%- for p in self.for_task(t) %}
+          <option value="{{ p.id }}">{{ p.name }}</option>
+          {%- endfor %}
+        </select>
+        <button name="on" value="ja" class="btn-quiet">Zuweisen<span class="sr-only">: {{ t.title }}</span></button>
+      </form>
+    </li>
+    {%- endfor %}
+  </ul>
+  {%- if free.more %}
+  <p class="hint">Hier stehen nur die dringendsten {{ free.rows.len() }}, alle anderen auf den Boards.</p>
+  {%- endif %}
+  {%- endif %}
+</section>
+{% endblock %}
