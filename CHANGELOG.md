@@ -11,6 +11,8 @@ Eine Überschrift je Version. Der Abschnitt wird beim Release zur Beschreibung a
 - **Browser-Bibliotheken:** pdf.js, SortableJS und CodeMirror werden vor jedem Release und jede Woche auf bekannte Schwachstellen geprüft. Am Release hängt dazu eine eigene Stückliste.
 - **Viele Anfragen gleichzeitig:** Kommen mehr Anfragen, als der Server schafft, lehnt er weitere sofort mit „Gerade ist zu viel los“ ab. Bisher stauten sie sich und konnten den Server lahmlegen. Eine einzelne Adresse belegt höchstens ein Viertel der Plätze, und was niemand mehr abwartet, wird nicht mehr abgearbeitet.
 - **Datenträger fast voll:** Unter 384 MB freiem Platz warten Vorschaubilder, Texte für die Suche und Anhänge aus Mails, bis wieder Platz ist. So bleiben die 256 MB für Datenbank und Anmeldung wirklich frei, auch bei vielen Uploads gleichzeitig und während eines Backups. Die Einstellungen zeigen, wie viel frei ist.
+- **Notizen bei vollem Speicher:** Beim Speichern und Zurücksetzen zählt nur noch, was wirklich dazukommt. Hat eine Notiz schon 200 Fassungen, fällt die älteste weg und macht Platz für die neue. Unverändertes Speichern wird nicht mehr abgelehnt.
+- **Freie Ordner:** Je Bereich gehen höchstens 1300. Was schon da ist, bleibt. Die Seite einer Datei bietet direkt die ersten 200 Ordner an und öffnet sich deshalb auch bei sehr vielen Ordnern schnell.
 
 ## 0.5.0-beta
 

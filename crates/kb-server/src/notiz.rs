@@ -876,10 +876,19 @@ pub async fn save(
     // Ohne Angabe gilt das Formular als veraltet, damit nichts still verloren geht.
     let base = form.stand.unwrap_or_default();
     let own = Content { title, body };
-    let sent = own.clone();
-    let stored = store(&db, uid, At::Entry(id), own.body.len(), 0, move |c| {
-        notes::update(c, uid, id, base, &sent.title, &sent.body)
-    });
+    let (sent, new) = (own.clone(), own.clone());
+    let stored = store_sized(
+        &db,
+        uid,
+        At::Entry(id),
+        move |c| {
+            Ok(Usage {
+                bytes: notes::growth(c, uid, id, base, &new)?,
+                entries: 0,
+            })
+        },
+        move |c| notes::update(c, uid, id, base, &sent.title, &sent.body),
+    );
     match stored.await {
         Ok(Ok(Ok(Saved::Done))) => {
             Redirect::to(&format!("/notiz/{id}?ok=gespeichert")).into_response()

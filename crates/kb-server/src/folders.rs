@@ -22,6 +22,8 @@ use crate::{
 pub const MAX_NAME: usize = 64;
 /// Tiefste Verschachtelung freier Ordner unter der festen Struktur.
 pub const MAX_FREE_DEPTH: usize = 12;
+/// So viele freie Ordner gehen je Bereich. Wo es schon mehr gibt, bleiben sie.
+pub const MAX_FREE: i64 = 1300;
 /// Schutz gegen kaputte Elternketten beim Hochlaufen.
 const MAX_WALK: usize = 64;
 /// Schlüssel der Grundstruktur in `meta`.
@@ -147,6 +149,8 @@ pub enum Refusal {
     FixedLevel,
     /// Zu tief verschachtelt.
     TooDeep,
+    /// Der Bereich hat schon [`MAX_FREE`] freie Ordner.
+    TooManyFolders,
     /// Feste Ordner lassen sich nicht umbenennen.
     Fixed,
     /// Ziel passt nicht (anderer Bereich, nicht unter dem festen Ordner).
@@ -194,6 +198,9 @@ impl Refusal {
                 "Auf dieser Ebene gibt es nur die feste Struktur. Freie Ordner gehen eine Ebene tiefer."
             }
             Self::TooDeep => "So tief lassen sich Ordner nicht verschachteln.",
+            Self::TooManyFolders => {
+                "Mehr als 1300 eigene Ordner je Bereich gehen nicht. Lösche leere Ordner, die niemand mehr braucht."
+            }
             Self::Fixed => "Feste Ordner heißen wie ihre Dokumentart bzw. ihr Jahr.",
             Self::BadTarget => "Dieser Ordner passt nicht zum Eintrag.",
             Self::BadDate => "Das Datum ist ungültig.",
@@ -511,6 +518,14 @@ pub fn create_free(
     if free_name_taken(&tx, space, parent, &name, 0)? {
         return Ok(Ok(Err(Refusal::Taken)));
     }
+    let free: i64 = tx.query_row(
+        "SELECT count(*) FROM folders WHERE space_id = ?1 AND fixed IS NULL",
+        [space],
+        |r| r.get(0),
+    )?;
+    if free >= MAX_FREE {
+        return Ok(Ok(Err(Refusal::TooManyFolders)));
+    }
     tx.execute(
         "INSERT INTO folders (id, space_id, parent_id, name, created_by, created_at) \
          VALUES ((SELECT id + 1 FROM last_ids WHERE name = 'folders'), \
@@ -731,16 +746,46 @@ fn walk_free(
     Ok(())
 }
 
-/// Mögliche Ziele unter einem festen Ordner: er selbst und alle freien Ordner
+/// Ordner (`None`: direkt im Bereich) mit seinem Weg.
+type Target = (Option<i64>, String);
+
+/// Mögliche Ziele unter einem festen Ordner: er selbst und die freien Ordner
 /// darunter, mit Pfad ab dem festen Ordner (für die Auswahl am Eintrag).
+/// Höchstens `limit` freie; `true`, wenn es mehr gibt.
 pub fn targets_below(
     c: &Connection,
     space: i64,
     leaf: Option<i64>,
-) -> Result<Vec<(Option<i64>, String)>, DbError> {
+    limit: usize,
+) -> Result<(Vec<Target>, bool), DbError> {
+    // Einer mehr zeigt, ob etwas fehlt; dazu kommt der feste Ordner selbst.
+    let max = limit.saturating_add(2);
     let mut out = vec![(leaf, String::new())];
-    collect_free(c, space, leaf, "", 0, &mut out)?;
-    Ok(out)
+    collect_free(c, space, leaf, "", 0, max, &mut out)?;
+    let more = out.len() == max;
+    if more {
+        out.pop();
+    }
+    Ok((out, more))
+}
+
+/// Die ersten `limit` freien Ordner unter `parent`, alphabetisch.
+fn free_children(
+    c: &Connection,
+    space: i64,
+    parent: Option<i64>,
+    limit: usize,
+) -> Result<Vec<(i64, String)>, DbError> {
+    let mut stmt = c.prepare(
+        "SELECT id, name FROM folders \
+         WHERE space_id = ?1 AND parent_id IS ?2 AND fixed IS NULL \
+         ORDER BY name COLLATE NOCASE, id LIMIT ?3",
+    )?;
+    let limit = i64::try_from(limit).unwrap_or(i64::MAX);
+    let rows = stmt.query_map(params![space, parent, limit], |r| {
+        Ok((r.get(0)?, r.get(1)?))
+    })?;
+    Ok(rows.collect::<Result<_, _>>()?)
 }
 
 fn collect_free(
@@ -749,19 +794,23 @@ fn collect_free(
     at: Option<i64>,
     prefix: &str,
     depth: usize,
-    out: &mut Vec<(Option<i64>, String)>,
+    max: usize,
+    out: &mut Vec<Target>,
 ) -> Result<(), DbError> {
-    if depth >= MAX_FREE_DEPTH {
+    if depth >= MAX_FREE_DEPTH || out.len() >= max {
         return Ok(());
     }
-    for f in children(c, space, at)?.into_iter().filter(Folder::is_free) {
+    for (id, name) in free_children(c, space, at, max - out.len())? {
+        if out.len() >= max {
+            break;
+        }
         let label = if prefix.is_empty() {
-            f.label.clone()
+            name
         } else {
-            format!("{prefix} › {}", f.label)
+            format!("{prefix} › {name}")
         };
-        out.push((Some(f.id), label.clone()));
-        collect_free(c, space, Some(f.id), &label, depth + 1, out)?;
+        out.push((Some(id), label.clone()));
+        collect_free(c, space, Some(id), &label, depth + 1, max, out)?;
     }
     Ok(())
 }
@@ -911,5 +960,68 @@ mod tests {
         assert!(!holds_free(&[], Some(&leaf(FolderKind::Year(2024)))));
         assert_eq!(structure_of("year"), &[Level::Year]);
         assert_eq!(structure_of("unbekannt"), &[Level::Type, Level::Year]);
+    }
+
+    #[tokio::test]
+    async fn free_folders_are_limited_and_listed_in_part() {
+        use crate::{db::Db, keys::MasterKey, users};
+        let dir = tempfile::tempdir().unwrap();
+        let db = Db::open(dir.path(), &MasterKey::from_derived(&[4; 32])).unwrap();
+        db.call(|c| {
+            let anna = users::create(c, "anna", "Anna", "$argon2id$dummy-hash-xx", false)?;
+            let own = spaces::tests::private_of(c, anna);
+            let team = spaces::create_shared(c, anna, "Team")?.unwrap();
+            let leaf = fixed_leaf(c, own, None, 2025, anna)?;
+            let first = create_free(c, anna, own, leaf, "0000")?.unwrap().unwrap();
+            let deep = create_free(c, anna, own, Some(first), "tief")?
+                .unwrap()
+                .unwrap();
+            // Mehr als erlaubt, wie aus der Zeit vor der Grenze.
+            c.execute(
+                "WITH RECURSIVE n (i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ?3) \
+                 INSERT INTO folders (space_id, parent_id, name, created_at) \
+                 SELECT ?1, ?2, printf('%04d', i), 0 FROM n",
+                params![own, leaf, MAX_FREE],
+            )?;
+            let full = Ok(Err(Refusal::TooManyFolders));
+            assert_eq!(create_free(c, anna, own, leaf, "neu")?, full);
+            // Andere Bereiche und feste Ordner sind nicht betroffen.
+            let there = fixed_leaf(c, team, None, 2025, anna)?;
+            create_free(c, anna, team, there, "neu")?.unwrap().unwrap();
+            fixed_leaf(c, own, None, 2024, anna)?;
+            // Umbenennen und Löschen gehen weiter, danach ist wieder Platz.
+            rename_free(c, anna, deep, "tiefer")?.unwrap().unwrap();
+            for id in [deep, first] {
+                delete(c, anna, id)?.unwrap().unwrap();
+            }
+            assert_eq!(create_free(c, anna, own, leaf, "neu")?, full);
+            let any: i64 = c.query_row("SELECT id FROM folders WHERE name = '0007'", [], |r| {
+                r.get(0)
+            })?;
+            delete(c, anna, any)?.unwrap().unwrap();
+            let new = create_free(c, anna, own, leaf, "0001a")?.unwrap().unwrap();
+            create_free(c, anna, own, Some(new), "x")?
+                .unwrap()
+                .unwrap_err();
+
+            let labels = |limit| -> Result<(Vec<String>, bool), DbError> {
+                let (list, more) = targets_below(c, own, leaf, limit)?;
+                Ok((list.into_iter().map(|(_, l)| l).collect(), more))
+            };
+            assert_eq!(
+                labels(3)?,
+                (
+                    ["", "0001", "0001a", "0002"].map(str::to_owned).into(),
+                    true
+                )
+            );
+            let all = usize::try_from(MAX_FREE).unwrap();
+            let (list, more) = labels(all)?;
+            assert_eq!((list.len(), more), (all + 1, false));
+            assert!(labels(all - 1)?.1);
+            Ok(())
+        })
+        .await
+        .unwrap();
     }
 }

@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% block title %}Ordner wählen{% endblock %}
+{% block content %}
+<nav class="crumbs" aria-label="Pfad"><a href="/eintrag/{{ id }}">{{ title }}</a></nav>
+<h1>Ordner wählen</h1>
+{%- if folders.is_empty() %}
+<p class="hint">Diese Datei ist noch nicht eingeordnet. Wähle auf ihrer Seite zuerst eine Dokumentart.</p>
+{%- else %}
+<section class="card">
+  <form method="post" action="/eintrag/{{ id }}/ordner" class="stack narrow-form">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <label>Ordner
+      <select name="folder">
+        {%- for (value, label) in folders %}
+        <option value="{{ value }}"{% if *value == folder_value %} selected{% endif %}>{{ label }}</option>
+        {%- endfor %}
+      </select>
+    </label>
+    <button type="submit" class="btn">In Ordner legen</button>
+  </form>
+</section>
+{%- endif %}
+{% endblock %}

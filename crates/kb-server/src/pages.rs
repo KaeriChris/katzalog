@@ -249,7 +249,7 @@ struct AdminSpacesPage {
     tab: &'static str,
 }
 
-fn render(t: &impl Template) -> Response {
+pub fn render(t: &impl Template) -> Response {
     match t.render() {
         Ok(html) => Html(html).into_response(),
         Err(e) => {
