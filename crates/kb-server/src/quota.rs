@@ -17,7 +17,7 @@ use rusqlite::{Connection, OptionalExtension};
 
 use crate::{
     db::{self, DbError},
-    spaces::{self, Role, WRITABLE_IDS_SQL},
+    spaces::{self, Denied, Role, WRITABLE_IDS_SQL},
 };
 
 const GIB: u64 = 1024 * 1024 * 1024;
@@ -355,7 +355,21 @@ pub fn room(c: &Connection, user: i64, place: At, quota: Quota) -> Result<Option
     let Some(space) = place.space(c)? else {
         return Ok(None);
     };
-    let Ok(space) = spaces::require(c, user, space, Role::Write)? else {
+    let found = match place {
+        // Auf dem Team-Board kommentiert auch, wer dort nur liest. Es gehört
+        // allen, also verrät die Grenze nichts.
+        At::Entry(_) | At::List(_) => {
+            spaces::require_board(c, user, space, Role::Read)?.and_then(|s| {
+                if s.team || s.role >= Role::Write {
+                    Ok(s)
+                } else {
+                    Err(Denied::Forbidden)
+                }
+            })
+        }
+        At::Space(_) | At::Book(_) => spaces::require(c, user, space, Role::Write)?,
+    };
+    let Ok(space) = found else {
         return Ok(None);
     };
     let (pot, max, full) = if space.is_private() {

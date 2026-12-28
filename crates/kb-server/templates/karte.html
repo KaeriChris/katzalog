@@ -25,6 +25,19 @@
   </form>
   {%- endif %}
 </div>
+{#- Wird die Karte beim Schreiben archiviert, geht der Text nicht verloren. #}
+{%- if draft.error.is_some() || new_comment.error.is_some() %}
+<section class="card stack" id="entwurf">
+  <h2>Nicht gespeichert</h2>
+  {%- if let Some(e) = new_comment.error %}
+  <p class="alert" role="alert">{{ e }}</p>
+  {%- endif %}
+  <label>Dein Text zum Kopieren
+    <textarea rows="8" readonly>
+{# Der Browser verwirft den ersten Zeilenumbruch im Feld. #}{% if draft.error.is_some() %}{{ draft.body }}{% else %}{{ new_comment.body }}{% endif %}</textarea>
+  </label>
+</section>
+{%- endif %}
 {%- endif %}
 <div class="split">
 <div>

@@ -330,7 +330,7 @@ fn seed_team_board(
     for (list, title, ask) in [
         (short, "Sommerfest vorbereiten", true),
         (short, "Pinnwand aufräumen", false),
-        (long, "Neue Räume suchen", false),
+        (long, "Größere Räume suchen", false),
     ] {
         match cards::create(c, w.anna, list.id, title)? {
             Ok((_, id)) if ask => {

@@ -37,7 +37,7 @@ pub const TOO_MANY_CARDS: &str =
 pub const TOO_MANY_CHECKS: &str = "Mehr als 100 Punkte je Checkliste gehen nicht.";
 pub const NOT_A_MEMBER: &str = "Diese Person hat keinen Zugriff auf den Bereich.";
 pub const NOBODY_NEW: &str = "Aus dieser Gruppe gibt es niemanden zum Zuweisen: Alle stehen schon an der Karte oder haben keinen Zugriff auf den Bereich.";
-pub const ARCHIVED: &str = "Die Karte liegt im Archiv. Hole sie zuerst zurück.";
+pub const ARCHIVED: &str = "Die Karte liegt im Archiv, dort lässt sich nichts ändern.";
 pub const NOT_ASSIGNED: &str = "Du bist dieser Karte nicht (mehr) zugewiesen.";
 
 /// Eine Karte mit Text.
@@ -329,14 +329,12 @@ fn change_if(
         Err(d) => return Ok(Err(d.into())),
     };
     if !allowed(&card) {
-        // Nur wer hier schreibt, erfährt, dass es am Archiv liegt.
-        return Ok(Err(
-            if card.archived_at.is_some() && card.board.space.role >= Role::Write {
-                Refused::No(ARCHIVED)
-            } else {
-                Denied::Forbidden.into()
-            },
-        ));
+        // Eigene Meldung, damit ein Text im Formular nicht verloren geht.
+        return Ok(Err(if card.archived_at.is_some() {
+            Refused::No(ARCHIVED)
+        } else {
+            Denied::Forbidden.into()
+        }));
     }
     if let Err(r) = f(&tx, &card)? {
         return Ok(Err(r));

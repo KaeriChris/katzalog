@@ -179,6 +179,7 @@ mod tests {
         boards::Refused::Denied as No,
         cards::{Answer, CheckChange, Place, tests::with_board},
         comments, entries, folders, groups, links, loans, notes,
+        quota::{self, At, Full, Quota, Usage},
         reminders::{self, tests::daily},
         spaces::{self, Change, Refusal},
         tasks::{self, For},
@@ -366,6 +367,23 @@ mod tests {
             assert_eq!(archive(c, w.bob, k, true)?, forbidden);
             assert_eq!(archive_done(c, w.bob)?, forbidden);
             assert_eq!(links::set(c, w.bob, k, 1, true)?, forbidden);
+            // Die Speichergrenze gilt auch hier, für die Gruppe wie fürs Mitarbeiten.
+            let none = Quota {
+                bytes: 0,
+                shared: 0,
+                entries: 0,
+            };
+            let add = Usage {
+                bytes: 1,
+                entries: 0,
+            };
+            for (who, place) in [
+                (w.anna, At::List(lists[0])),
+                (w.anna, At::Entry(k)),
+                (w.bob, At::Entry(k)),
+            ] {
+                assert_eq!(quota::check(c, who, place, none, add)?, Err(Full::Shared));
+            }
             assert!(crate::tags::remove(c, w.bob, k, "x")?.is_err());
             // Die Gruppe räumt auch fremde Kommentare weg.
             comments::delete(c, w.anna, k, own)?.unwrap();
@@ -421,7 +439,12 @@ mod tests {
             assert_eq!(cards::set_due(c, w.anna, a, "")?, stored);
             assert_eq!(cards::update(c, w.anna, a, 1, "x", "")?.map(|_| ()), stored);
             assert_eq!(cards::answer(c, w.bob, a, true)?, stored);
-            assert_eq!(comments::add(c, w.bob, a, "x")?, Err(No(Denied::Forbidden)));
+            assert_eq!(comments::add(c, w.bob, a, "x")?, stored);
+            let tag = ["x".to_owned()];
+            assert_eq!(
+                crate::tags::add(c, w.anna, a, &tag)?,
+                Err(Denied::Forbidden)
+            );
             // Zurück ans Ende der Liste.
             archive(c, w.anna, a, false)?.unwrap();
             assert_eq!(shown(c), ["Z", "A"]);
