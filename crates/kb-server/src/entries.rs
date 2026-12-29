@@ -2126,7 +2126,7 @@ mod tests {
             };
             let quota = Quota::default();
             type Make<'a> = &'a dyn Fn(&mut Connection);
-            let tables: [(&str, Make<'_>); 16] = [
+            let tables: [(&str, Make<'_>); 17] = [
                 ("users", &|c| {
                     users::create(c, "zoe", "Zoe", "$argon2id$dummy-hash-xx", false).unwrap();
                 }),
@@ -2196,6 +2196,13 @@ mod tests {
                         [],
                     )
                     .unwrap();
+                }),
+                ("loan_devices", &|c| {
+                    let number = token::now().to_string();
+                    let number = format!("{number} {}", crate::loans::list(c).unwrap().len());
+                    crate::loans::add_device(c, &number, "Laptop")
+                        .unwrap()
+                        .unwrap();
                 }),
                 ("reminders", &|c| {
                     let rule = crate::reminders::tests::daily("2027-01-01");

@@ -94,6 +94,15 @@ pub fn today(now: i64, zone: &TimeZone) -> Option<Date> {
     )
 }
 
+/// Tag und Uhrzeit jetzt in dieser Zeitzone, als `JJJJ-MM-TT` und `HH:MM`.
+pub fn now(now: i64, zone: &TimeZone) -> Option<(String, String)> {
+    let t = Timestamp::from_second(now)
+        .ok()?
+        .to_zoned_datetime(zone.clone());
+    let time = format!("{:02}:{:02}", t.hour(), t.minute());
+    Some((t.date().to_string(), time))
+}
+
 /// Der Zeitpunkt von Tag und Uhrzeit in dieser Zeitzone.
 pub fn instant(day: Date, time: Time, zone: &TimeZone) -> Option<i64> {
     let t = day.to_datetime(time).to_zoned_datetime(zone.clone()).ok()?;

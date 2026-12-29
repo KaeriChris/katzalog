@@ -49,6 +49,7 @@ mod karte;
 mod keys;
 mod links;
 mod live;
+mod loans;
 mod lock;
 mod markdown;
 mod net;
@@ -92,6 +93,7 @@ mod upload;
 mod users;
 mod vault;
 mod verknuepfen;
+mod verleih;
 mod views;
 
 use std::{

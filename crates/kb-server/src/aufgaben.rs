@@ -131,6 +131,8 @@ struct TeamPage {
     free: Cut<Task>,
     /// Wer in einem Bereich zuständig sein kann.
     assignable: HashMap<i64, Vec<Person>>,
+    /// Zeigt den Reiter „Team-Übersicht“.
+    team: bool,
     notice: Option<&'static str>,
 }
 
@@ -209,6 +211,7 @@ pub async fn team(
             rows,
             free,
             assignable,
+            team: true,
             notice: notice_text(&Notice { ok: q.ok }),
         },
         StatusCode::OK,

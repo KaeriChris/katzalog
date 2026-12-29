@@ -257,6 +257,14 @@ Boards stehen im **Arbeitsbereich** über den Notizen und auf der Seite ihres Be
 - **Team-Übersicht** (nur Admins): wer wie viele Aufgaben hat, dazu die Aufgaben selbst und die freien, mit Filter nach Person und Antwort. Sie zeigt nur geteilte Bereiche, in denen man selbst Mitglied ist. Private Bereiche erscheinen dort nie.
 - **Grenzen:** Jede Liste zeigt höchstens 200 Aufgaben, „Frei“ höchstens 50.
 
+### Verleih
+
+**Aufgaben › Verleih** ist eine gemeinsame Liste für alle Konten: Jedes sieht und pflegt sie.
+
+- **Geräte:** mit Nummer und Art, grün für verfügbar, rot für verliehen. Jede Nummer gibt es einmal, höchstens 1000 Geräte. Löschen geht nur, wenn ein Gerät gerade nicht verliehen ist.
+- **Verleihen:** Gerät, Name, Tag und Uhrzeit, geschätzte Dauer als freier Text. Wer ausleiht, braucht kein Konto.
+- **Rückgabe:** fragt einmal nach und löscht dann den Eintrag. Einen Verlauf gibt es nicht.
+
 ## Erinnerungen
 
 Erinnerungen legt man auf einer Karte an: einmal, täglich, wöchentlich an bestimmten Tagen, monatlich oder jährlich, auch „alle 2 Wochen“ und mit Enddatum. Der 31. gilt in kürzeren Monaten als letzter Tag.
@@ -441,7 +449,7 @@ Unter **Verwaltung → Backup** (nur Admins):
 - Es läuft immer nur ein Auftrag. Nach einem neuen, heilen Backup bleiben insgesamt **5**: Zuerst löscht die App unbrauchbare, dann die mit Lücken, dann die ältesten. Hat das neue selbst Lücken (siehe „Prüfen“), löscht sie nichts, denn ältere enthalten vielleicht noch heile Fassungen. Zeitgesteuert gibt es sie noch nicht.
 - **Platz:** Jedes Backup ist etwa so groß wie Datenbank und Dateien zusammen. Reicht der Platz nicht (256 MB müssen für den Betrieb frei bleiben), beginnt es nicht.
 
-**Was drin ist:** Datenbank (Konten, Bereiche, Einträge, Notizen, Bücher, Boards, Erinnerungen, Suchindex, Vektoren, Einstellungen, Logo), alle Dateien und im Tresor-Modus die Tresor-Datei (Salz). **Nicht drin:** der Hauptschlüssel, `secrets/`, `.env`, das TLS-Zertifikat und die zusätzlichen Netze und Hostnamen aus `/data/settings/access`. Diese gesondert sichern oder nach dem Einspielen neu eintragen.
+**Was drin ist:** Datenbank (Konten, Bereiche, Einträge, Notizen, Bücher, Boards, Erinnerungen, Verleih, Suchindex, Vektoren, Einstellungen, Logo), alle Dateien und im Tresor-Modus die Tresor-Datei (Salz). **Nicht drin:** der Hauptschlüssel, `secrets/`, `.env`, das TLS-Zertifikat und die zusätzlichen Netze und Hostnamen aus `/data/settings/access`. Diese gesondert sichern oder nach dem Einspielen neu eintragen.
 
 **Schutz:** Alles darin ist verschlüsselt wie auf dem Server. Wer die Datei hat, sieht ohne Schlüssel nur Zeitpunkt, Anzahl und Größe der Dateien. Jede Änderung an der Datei fällt auf. Im Tresor-Modus schützt allein die Passphrase: Wer das Backup hat, kann Passphrasen in Ruhe durchprobieren, also eine lange wählen. Endgültig Gelöschtes bleibt in älteren Backups enthalten.
 
