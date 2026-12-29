@@ -150,15 +150,6 @@ fn admin_routes(state: &Arc<AppState>) -> Router<Arc<AppState>> {
             post(admin::logo_upload).layer(DefaultBodyLimit::max(UPLOAD_LIMIT)),
         )
         .route("/admin/logo-entfernen", post(admin::logo_delete))
-        .route("/admin/bereiche", get(admin::spaces_page))
-        .route(
-            "/admin/bereiche/{id}/verwalter",
-            post(admin::assign_manager),
-        )
-        .route(
-            "/admin/bereiche/{id}/loeschen",
-            post(admin::delete_abandoned),
-        )
         .route(
             "/admin/regeln",
             get(regel_konflikte::report).post(regel_konflikte::answer_group),
@@ -359,17 +350,9 @@ pub fn router(state: Arc<AppState>) -> Router {
             "/entsperren",
             get(setup::unlock_page).post(setup::unlock_submit),
         )
-        .route("/bereiche", get(bereiche::list).post(bereiche::create))
+        .route("/bereiche", get(bereiche::list))
         .route("/bereiche/{id}", get(bereiche::detail))
-        .route("/bereiche/{id}/name", post(bereiche::rename))
-        .route("/bereiche/{id}/mitglieder", post(bereiche::add_member))
-        .route(
-            "/bereiche/{id}/mitglieder/{uid}",
-            post(bereiche::member_action),
-        )
-        .route("/bereiche/{id}/verlassen", post(bereiche::leave))
         .route("/bereiche/{id}/ordner", post(ordner::create_in_space))
-        .route("/bereiche/{id}/loeschen", post(bereiche::delete))
         .route("/bereiche/{id}/regeln", get(regeln::list))
         .route(
             "/bereiche/{id}/regeln/neu",

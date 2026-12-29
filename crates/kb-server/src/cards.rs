@@ -853,7 +853,7 @@ pub(crate) mod tests {
             let board = boards::create(c, w.anna, w.space, "Neu", &["x"])?.unwrap();
             let list = boards::lists(c, board)?[0].id;
             fill(c, list);
-            spaces::delete_shared(c, w.space)?.unwrap();
+            c.execute("DELETE FROM spaces WHERE id = ?1", [w.space])?;
             empty(c);
             assert_eq!(count(c, "boards"), 0);
             // Privater Bereich: geht mit dem Konto.

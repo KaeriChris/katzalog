@@ -100,16 +100,6 @@ pub fn for_login(
     .optional()?)
 }
 
-/// ID eines aktiven Kontos nach Anmeldename.
-pub fn active_id(c: &Connection, username: &str) -> Result<Option<i64>, DbError> {
-    Ok(c.query_row(
-        "SELECT id FROM users WHERE username = ?1 AND disabled = 0",
-        [username],
-        |r| r.get(0),
-    )
-    .optional()?)
-}
-
 /// Gespeichertes Passwort eines aktiven Kontos.
 pub fn stored_password(c: &Connection, user_id: i64) -> Result<Option<StoredPassword>, DbError> {
     Ok(c.query_row(

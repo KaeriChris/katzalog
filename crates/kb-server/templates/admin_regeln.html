@@ -5,10 +5,10 @@
 
 <section class="card">
   <h2>Regelkonflikte</h2>
-  <p class="hint">Hier wollen Regeln eines geteilten Bereichs für dieselben Dateien verschiedene Dokumentarten setzen. Deine Wahl gilt für alle Dateien der Zeile (bis 500 auf einmal). Damit es nicht wieder passiert, sollte jemand mit „Verwalten“ im Bereich die Regeln anpassen; offene Fragen werden danach neu ausgewertet.</p>
+  <p class="hint">Hier wollen Regeln der gemeinsamen Ablage für dieselben Dateien verschiedene Dokumentarten setzen. Deine Wahl gilt für alle Dateien der Zeile (bis 500 auf einmal). Damit es nicht wieder passiert, sollte jemand mit „Verwalten“ im Bereich die Regeln anpassen; offene Fragen werden danach neu ausgewertet.</p>
   <p class="hint">Dateien und Regelnamen siehst du nur, wo du selbst „Schreiben“ hast.</p>
   {%- if v.report.groups.is_empty() %}
-  <div class="empty" role="status">Keine offenen Konflikte in geteilten Bereichen.</div>
+  <div class="empty" role="status">Keine offenen Konflikte in der gemeinsamen Ablage.</div>
   {%- else %}
   <ul class="plain-list question-list">
     {%- for g in v.report.groups %}

@@ -57,7 +57,7 @@
 
 <section class="card">
   <h2>Speicher</h2>
-  <p>Zurzeit gelten {{ v.quota.gb() }} GB für jeden privaten Bereich, {{ v.quota.shared_gb() }} GB für alle geteilten Bereiche zusammen{% if let Some(n) = v.shared_used %} (belegt: {{ n }}){% endif %} und {{ v.quota.entries }} Einträge je Konto.</p>
+  <p>Zurzeit gelten {{ v.quota.gb() }} GB für jeden privaten Bereich, {{ v.quota.shared_gb() }} GB für die gemeinsame Ablage{% if let Some(n) = v.shared_used %} (belegt: {{ n }}){% endif %} und {{ v.quota.entries }} Einträge je Konto.</p>
   {%- if let Some(n) = v.disk_free %}
   <p>Frei auf dem Datenträger: {{ n }}.</p>
   {%- endif %}
@@ -70,7 +70,7 @@
       <input type="number" name="gb" value="{{ v.quota_gb }}" min="1" max="100000" step="1" placeholder="{{ v.base_quota.gb() }}">
       <span class="hint">1 bis 100000. Leer: Vorgabe des Servers, {{ v.base_quota.gb() }} GB.</span>
     </label>
-    <label>Alle geteilten Bereiche zusammen, in GB
+    <label>Gemeinsame Ablage, in GB
       <input type="number" name="shared_gb" value="{{ v.quota_shared }}" min="1" max="100000" step="1" placeholder="{{ v.base_quota.shared_gb() }}">
       <span class="hint">1 bis 100000, mit der gemeinsamen Ablage. Leer: Vorgabe des Servers, {{ v.base_quota.shared_gb() }} GB.</span>
     </label>

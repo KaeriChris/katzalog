@@ -386,13 +386,13 @@ async fn show(
 fn save_groups(c: &rusqlite::Connection, user: i64) -> Result<Vec<SaveGroup>, crate::db::DbError> {
     let mut out = Vec::new();
     for s in spaces::list_for(c, user)? {
-        if s.space.role < Role::Write {
+        if s.role < Role::Write {
             continue;
         }
         out.push(SaveGroup {
-            name: space_label(s.space.is_private(), &s.space.name),
-            value: format!("s:{}", s.space.id),
-            folders: folders::free_targets(c, s.space.id, MAX_TARGET_FOLDERS)?
+            name: space_label(s.is_private(), &s.name),
+            value: format!("s:{}", s.id),
+            folders: folders::free_targets(c, s.id, MAX_TARGET_FOLDERS)?
                 .into_iter()
                 .map(|(id, label)| (format!("f:{id}"), label))
                 .collect(),

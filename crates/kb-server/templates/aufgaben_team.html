@@ -2,7 +2,7 @@
 {% block title %}Übersicht{% endblock %}
 {% block content %}
 <h1>Übersicht</h1>
-<p class="lead">Offene Aufgaben aus allen geteilten Bereichen, in denen du Mitglied bist. Private Bereiche erscheinen hier nie.</p>
+<p class="lead">Wer hat welche offene Aufgabe? Private Boards erscheinen hier nie.</p>
 {%- let tab = "team" %}
 {% include "aufgaben_tabs.html" %}
 {%- if let Some(n) = notice %}

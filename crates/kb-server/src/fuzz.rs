@@ -289,7 +289,6 @@ mod tests {
             let _ = crate::ablage::parse_target(&s);
             let _ = crate::folders::parse_date(&s);
             let _ = crate::folders::normalize_name(&s);
-            let _ = crate::spaces::normalize_name(&s);
             let _ = crate::users::normalize_username(&s);
             let _ = crate::users::normalize_display_name(&s);
             let _ = crate::entries::normalize_sender(&s);

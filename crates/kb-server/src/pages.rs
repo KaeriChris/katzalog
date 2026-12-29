@@ -12,7 +12,7 @@ use axum::{
 
 use crate::{
     account::AccountView,
-    admin::{SettingsView, SpacesView, UsersView},
+    admin::{SettingsView, UsersView},
     app::AppState,
     assets::STATIC_BASE,
     config::APP_NAME,
@@ -240,15 +240,6 @@ struct AdminSettingsPage {
     tab: &'static str,
 }
 
-#[derive(Template)]
-#[template(path = "admin_spaces.html")]
-struct AdminSpacesPage {
-    layout: Layout,
-    v: SpacesView,
-    csrf: String,
-    tab: &'static str,
-}
-
 pub fn render(t: &impl Template) -> Response {
     match t.render() {
         Ok(html) => Html(html).into_response(),
@@ -411,19 +402,6 @@ pub fn admin_settings(layout: Layout, v: SettingsView, status: StatusCode) -> Re
 }
 
 /// Bereichs-Übersicht der Verwaltung.
-pub fn admin_spaces(layout: Layout, v: SpacesView, status: StatusCode) -> Response {
-    let csrf = csrf_of(&layout);
-    with_status(
-        render(&AdminSpacesPage {
-            layout,
-            v,
-            csrf,
-            tab: "bereiche",
-        }),
-        status,
-    )
-}
-
 /// Kein Zugriff (z. B. Verwaltung ohne Admin-Rechte).
 pub fn forbidden(state: &AppState, current: &Current) -> Response {
     with_status(

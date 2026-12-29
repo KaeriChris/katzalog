@@ -225,10 +225,10 @@ pub fn layout(state: &AppState, current: &Current) -> Layout {
 pub fn writable(c: &Connection, user: i64) -> Result<Vec<Target>, DbError> {
     Ok(spaces::list_for(c, user)?
         .into_iter()
-        .filter(|s| s.space.role >= Role::Write)
+        .filter(|s| s.role >= Role::Write)
         .map(|s| Target {
-            name: space_label(s.space.is_private(), &s.space.name),
-            id: s.space.id,
+            name: space_label(s.is_private(), &s.name),
+            id: s.id,
         })
         .collect())
 }

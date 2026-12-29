@@ -189,7 +189,7 @@ impl Full {
                 "Dein privater Bereich hat dafür nicht genug Platz. Lösche dort, was du nicht mehr brauchst, oder frage die Verwaltung. Den Stand zeigt die Seite „Konto“."
             }
             Self::Shared => {
-                "Die geteilten Bereiche haben dafür nicht genug Platz. Lösche dort, was niemand mehr braucht, oder frage die Verwaltung."
+                "Die gemeinsame Ablage hat dafür nicht genug Platz. Lösche dort, was niemand mehr braucht, oder frage die Verwaltung."
             }
             Self::Entries => {
                 "Du hast die Höchstzahl an Einträgen erreicht. Lösche, was du nicht mehr brauchst, oder frage die Verwaltung. Den Stand zeigt die Seite „Konto“."
@@ -419,8 +419,8 @@ mod tests {
             assert_eq!(fits(c, anna, At::Entry(id), 2, 0), Err(Full::Shared));
             assert_eq!(fits(c, anna, At::Space(team), 1, 1), Err(Full::Entries));
             // Alle geteilten Bereiche teilen sich eine Grenze.
-            let common = spaces::list_for(c, bob)?[0].space.clone();
-            assert!(common.common);
+            let common = spaces::list_for(c, bob)?[0].clone();
+            assert!(!common.is_private());
             assert_eq!(fits(c, bob, At::Space(common.id), 2, 1), Err(Full::Shared));
             // Wie voll ein fremder Bereich ist, erfährt niemand.
             for place in [At::Space(own), At::Entry(id), At::Space(9999)] {

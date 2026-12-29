@@ -14,7 +14,7 @@ use crate::{
     entries::{self, Details, NewFile},
     fields, folders, links, password, reminders,
     schedule::{self, Repeat, Rule},
-    spaces, token, users,
+    token, users,
 };
 
 /// Demo-Konten: Benutzername, Anzeigename, Passwort, Admin.
@@ -94,7 +94,7 @@ const SAMPLES: [Sample; 7] = [
         ],
         media: Some("application/pdf"),
         ..sample(
-            "Familie",
+            "alle",
             "Stromrechnung Februar",
             "rechnung-strom.pdf",
             include_bytes!("../demo/rechnung-strom.pdf"),
@@ -106,7 +106,7 @@ const SAMPLES: [Sample; 7] = [
         note: Some("Original liegt im Ordner im Flur."),
         media: Some("application/pdf"),
         ..sample(
-            "Familie",
+            "alle",
             "Mietvertrag",
             "mietvertrag.pdf",
             include_bytes!("../demo/mietvertrag.pdf"),
@@ -118,14 +118,14 @@ const SAMPLES: [Sample; 7] = [
         sender: Some("Bank (Demo)"),
         note: Some("Ohne Auslesen: Inhalt wird nicht gelesen, nur diese Angaben."),
         ..sample(
-            "Familie",
+            "alle",
             "Kontoauszug",
             "kontoauszug.txt",
             include_bytes!("../demo/kontoauszug.txt"),
         )
     },
     sample(
-        "Garten",
+        "alle",
         "Pflanzplan",
         "pflanzplan.json",
         include_bytes!("../demo/pflanzplan.json"),
@@ -133,7 +133,7 @@ const SAMPLES: [Sample; 7] = [
     Sample {
         media: Some("image/png"),
         ..sample(
-            "Garten",
+            "alle",
             "Beet im Sommer",
             "garten.png",
             include_bytes!("../demo/garten.png"),
@@ -180,8 +180,7 @@ impl From<DbError> for SeedError {
 struct World {
     anna: i64,
     ben: i64,
-    family: i64,
-    garden: i64,
+    common: i64,
     anna_private: i64,
     ben_private: i64,
 }
@@ -189,8 +188,7 @@ struct World {
 impl World {
     fn space(&self, name: &str) -> i64 {
         match name {
-            "Familie" => self.family,
-            "Garten" => self.garden,
+            "alle" => self.common,
             "privat:ben" => self.ben_private,
             _ => self.anna_private,
         }
@@ -214,7 +212,7 @@ type SampleCard = (
     &'static [(&'static str, bool)],
 );
 
-/// Karten auf dem Board im „Garten“.
+/// Karten auf dem Beispiel-Board.
 const CARDS: [SampleCard; 5] = [
     (
         0,
@@ -250,7 +248,7 @@ fn files_in(c: &rusqlite::Connection, space: i64) -> Result<Vec<i64>, DbError> {
 fn seed_board(c: &mut rusqlite::Connection, w: &World) -> Result<Result<(), SeedError>, DbError> {
     let failed = |_| SeedError("Board nicht angelegt".into());
     let user = w.anna;
-    let board = match boards::create(c, user, w.garden, "Gartenjahr", &boards::DEFAULT_LISTS)? {
+    let board = match boards::create(c, user, w.common, "Gartenjahr", &boards::DEFAULT_LISTS)? {
         Ok(b) => b,
         Err(r) => return Ok(Err(failed(r))),
     };
@@ -277,7 +275,7 @@ fn seed_board(c: &mut rusqlite::Connection, w: &World) -> Result<Result<(), Seed
         }
         if n == 2 {
             // Plan und Bild aus demselben Bereich.
-            for file in files_in(c, w.garden)? {
+            for file in files_in(c, w.common)? {
                 steps.push(links::set(c, user, id, file, true)?);
             }
             steps.push(cards::assign(c, user, id, user, true)?);
@@ -322,7 +320,7 @@ fn remind(c: &mut rusqlite::Connection, user: i64, card: i64) -> boards::Outcome
     Ok(reminders::create(c, user, card, false, &rule, yesterday - 24 * 3600)?.map(|_| ()))
 }
 
-/// Kapitel des Buchs im „Garten“: Titel und Text.
+/// Kapitel des Beispiel-Buchs: Titel und Text.
 const CHAPTERS: [(&str, &str); 3] = [
     (
         "Boden vorbereiten",
@@ -341,7 +339,7 @@ const CHAPTERS: [(&str, &str); 3] = [
 /// Legt das Beispiel-Buch an.
 fn seed_book(c: &mut rusqlite::Connection, w: &World) -> Result<Result<(), SeedError>, DbError> {
     let failed = |_| SeedError("Buch nicht angelegt".into());
-    let book = match books::create(c, w.anna, w.garden, "Gartenhandbuch")? {
+    let book = match books::create(c, w.anna, w.common, "Gartenhandbuch")? {
         Ok(b) => b,
         Err(r) => return Ok(Err(failed(r))),
     };
@@ -409,28 +407,16 @@ pub async fn seed(db: &Db) -> Result<bool, SeedError> {
                 )
             };
             let (anna_private, ben_private) = (private(anna)?, private(ben)?);
-            let (Some(family), Some(garden)) = (
-                spaces::create_shared(c, anna, "Familie")?,
-                spaces::create_shared(c, anna, "Garten")?,
-            ) else {
-                return Ok(Err(SeedError("Bereiche nicht angelegt".into())));
-            };
-            // Ben: in „Familie“ nur lesen, im „Garten“ mitschreiben.
-            for (space, role) in [(family, spaces::Role::Read), (garden, spaces::Role::Write)] {
-                if spaces::change_member(c, space, spaces::Change::Add(ben, role))?.is_err() {
-                    return Ok(Err(SeedError("Mitglied nicht hinzugefügt".into())));
-                }
-            }
-            Ok(Ok(World {
+            let common = c.query_row("SELECT id FROM spaces WHERE common = 1", [], |r| r.get(0))?;
+            Ok(World {
                 anna,
                 ben,
-                family,
-                garden,
+                common,
                 anna_private,
                 ben_private,
-            }))
+            })
         })
-        .await??;
+        .await?;
     for s in &SAMPLES {
         let space = w.space(s.space);
         let user = w.owner(s.space);
@@ -538,7 +524,7 @@ mod tests {
             })
             .await
             .unwrap();
-        // Einkaufsliste ohne Ort, die beiden Dateien im Garten ohne Dokumentart.
+        // Einkaufsliste ohne Ort, die beiden Gartendateien ohne Dokumentart.
         let unsorted = db
             .call(move |c| query(c, anna, Filter::Unsorted, None, 50))
             .await
@@ -546,7 +532,7 @@ mod tests {
         let mut titles: Vec<_> = unsorted.iter().map(|e| &*e.entry.title).collect();
         titles.sort_unstable();
         assert_eq!(titles, ["Beet im Sommer", "Einkaufsliste", "Pflanzplan"]);
-        // Ben sieht seine Katze, Familie und Garten, aber nicht Annas Privates.
+        // Ben sieht seine Katze und die gemeinsame Ablage, aber nicht Annas Privates.
         let images = db
             .call(move |c| query(c, ben, Filter::Images, None, 50))
             .await
