@@ -1,4 +1,4 @@
-//! Startseite „Meine Aufgaben“ und die Team-Übersicht für Vorgesetzte und Admins.
+//! Startseite „Meine Aufgaben“ und die Team-Übersicht für Admins.
 
 use std::{
     collections::{HashMap, hash_map::Entry},
@@ -18,7 +18,6 @@ use crate::{
     app::AppState,
     boardseite::db_error,
     cards::{self, Answer, Person},
-    groups,
     notiz::Notice,
     pages::{self, Layout, Section},
     session::Current,
@@ -42,11 +41,6 @@ fn notice_text(q: &Notice) -> Option<&'static str> {
         "zugewiesen" => Some("Aufgabe zugewiesen."),
         _ => None,
     }
-}
-
-/// Darf das Konto die Team-Übersicht öffnen?
-fn sees_team(current: &Current) -> bool {
-    current.user.is_lead || current.user.is_admin
 }
 
 impl Task {
@@ -106,7 +100,7 @@ pub async fn page(
             asked,
             free,
             delegated,
-            team: sees_team(&current),
+            team: current.user.is_admin,
             notice: notice_text(&q),
         },
         StatusCode::OK,
@@ -116,8 +110,6 @@ pub async fn page(
 /// Filter der Team-Übersicht aus der Adresse. Leere Felder zählen nicht.
 #[derive(Debug, Default, Deserialize)]
 pub struct TeamQuery {
-    #[serde(default)]
-    gruppe: String,
     #[serde(default)]
     person: String,
     #[serde(default)]
@@ -131,7 +123,6 @@ struct TeamPage {
     layout: Layout,
     csrf: String,
     filter: Filter,
-    groups: Vec<(i64, String)>,
     /// Personen zur Auswahl im Filter.
     people: Vec<Person>,
     answers: [Answer; 3],
@@ -144,10 +135,6 @@ struct TeamPage {
 }
 
 impl TeamPage {
-    fn is_group(&self, id: &i64) -> bool {
-        self.filter.group == Some(*id)
-    }
-
     fn is_person(&self, p: &Person) -> bool {
         self.filter.person == Some(p.id)
     }
@@ -171,20 +158,19 @@ pub async fn team(
     Extension(current): Extension<Current>,
     Query(q): Query<TeamQuery>,
 ) -> Response {
-    if !sees_team(&current) {
+    if !current.user.is_admin {
         return pages::error_page(
             &state,
             &current,
             StatusCode::FORBIDDEN,
             "Kein Zugriff",
-            "Die Team-Übersicht ist nur für Vorgesetzte und Administratoren.",
+            "Die Team-Übersicht ist nur für Administratoren.",
         );
     }
     let Some(db) = state.store.db() else {
         return StatusCode::SERVICE_UNAVAILABLE.into_response();
     };
     let filter = Filter {
-        group: q.gruppe.parse().ok(),
         person: q.person.parse().ok(),
         answer: Answer::parse(&q.antwort),
     };
@@ -200,7 +186,6 @@ pub async fn team(
             }
             let everyone = tasks::loads(c, uid, Filter::default())?;
             Ok((
-                groups::names(c)?,
                 everyone.into_iter().map(|l| l.person).collect(),
                 tasks::loads(c, uid, filter)?,
                 tasks::team(c, uid, filter)?,
@@ -209,7 +194,7 @@ pub async fn team(
             ))
         })
         .await;
-    let (groups, people, loads, rows, free, assignable) = match loaded {
+    let (people, loads, rows, free, assignable) = match loaded {
         Ok(v) => v,
         Err(e) => return db_error(&e),
     };
@@ -218,7 +203,6 @@ pub async fn team(
             layout: Layout::new(&state, Some(Section::Aufgaben), &current),
             csrf: current.csrf.clone(),
             filter,
-            groups,
             people,
             answers: [Answer::Open, Answer::Accepted, Answer::Declined],
             loads,

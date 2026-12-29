@@ -34,7 +34,6 @@ pub const TOO_MANY_CARDS: &str =
     "Mehr als 2000 Karten je Board gehen nicht. Bitte zuerst alte Karten löschen.";
 pub const TOO_MANY_CHECKS: &str = "Mehr als 100 Punkte je Checkliste gehen nicht.";
 pub const NOT_A_MEMBER: &str = "Diese Person hat keinen Zugriff auf den Bereich.";
-pub const NOBODY_NEW: &str = "Aus dieser Gruppe gibt es niemanden zum Zuweisen: Alle stehen schon an der Karte oder haben keinen Zugriff auf den Bereich.";
 pub const NOT_ASSIGNED: &str = "Du bist dieser Karte nicht (mehr) zugewiesen.";
 
 /// Eine Karte mit Text.
@@ -487,29 +486,6 @@ pub fn assign(c: &mut Connection, user: i64, id: i64, who: i64, on: bool) -> Out
             return Ok(Err(Refused::No(NOT_A_MEMBER)));
         }
         put_member(c, user, id, who)?;
-        Ok(Ok(()))
-    })
-}
-
-/// Weist alle aus einer Gruppe zu, die den Bereich lesen dürfen und noch nicht an
-/// der Karte stehen. Wer schon abgelehnt hat, wird so nicht noch einmal gefragt.
-/// Wer später in die Gruppe kommt, ist nicht dabei.
-pub fn assign_group(c: &mut Connection, user: i64, id: i64, group: i64) -> Outcome<()> {
-    change(c, user, id, |c, card| {
-        let there: Vec<i64> = members(c, id)?.iter().map(|m| m.person.id).collect();
-        let mut new: Vec<i64> = assignable(c, card.board.space.id)?
-            .iter()
-            .map(|p| p.id)
-            .filter(|p| !there.contains(p))
-            .collect();
-        let in_group = crate::groups::member_ids(c, group)?;
-        new.retain(|p| in_group.contains(p));
-        if new.is_empty() {
-            return Ok(Err(Refused::No(NOBODY_NEW)));
-        }
-        for who in new {
-            put_member(c, user, id, who)?;
-        }
         Ok(Ok(()))
     })
 }
@@ -1127,33 +1103,6 @@ pub(crate) mod tests {
             // Sich selbst eintragen gilt als angenommen.
             assign(c, w.anna, k, w.anna, true)?.unwrap();
             assert_eq!(state(c)[0], ("anna".into(), Answer::Accepted, None));
-            Ok(())
-        })
-        .await;
-    }
-
-    #[tokio::test]
-    async fn groups_bring_only_people_with_access() {
-        with_board(|c, w| {
-            use crate::groups;
-            let k = card(c, &w, 0, "Karte");
-            let g = groups::create(c, "Garten")?.unwrap();
-            assert_eq!(assign_group(c, w.anna, k, g)?, Err(Refused::No(NOBODY_NEW)));
-            for who in [w.anna, w.bob, w.eve] {
-                assert!(groups::add(c, g, who)?);
-            }
-            assert_eq!(
-                assign_group(c, w.bob, k, g)?,
-                Err(Refused::Denied(Denied::Forbidden))
-            );
-            assign_group(c, w.anna, k, g)?.unwrap();
-            let all: Vec<_> = members(c, k)?
-                .into_iter()
-                .map(|m| (m.person.id, m.answer))
-                .collect();
-            assert_eq!(all, [(w.anna, Answer::Accepted), (w.bob, Answer::Open)]);
-            answer(c, w.bob, k, false)?.unwrap();
-            assert_eq!(assign_group(c, w.anna, k, g)?, Err(Refused::No(NOBODY_NEW)));
             Ok(())
         })
         .await;

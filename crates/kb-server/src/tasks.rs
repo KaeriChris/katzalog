@@ -1,9 +1,9 @@
 //! Aufgaben über alle Boards: „Meine Aufgaben“ und die Team-Übersicht.
 //!
 //! Eine Aufgabe ist eine offene Karte. **Rechte:** Jede Abfrage nimmt nur Karten
-//! aus Bereichen, die das Konto lesen darf, auch die Team-Übersicht: Die Rolle
-//! „Vorgesetzte“ und Admin-Rechte zeigen mehr auf einen Blick, aber nichts, was
-//! das Konto nicht auch auf den Boards sähe. Private Bereiche fehlen dort ganz.
+//! aus Bereichen, die das Konto lesen darf, auch die Team-Übersicht: Admin-Rechte
+//! zeigen mehr auf einen Blick, aber nichts, was das Konto nicht auch auf den
+//! Boards sähe. Private Bereiche fehlen dort ganz.
 
 use rusqlite::{Connection, params, types::ToSql};
 
@@ -163,25 +163,22 @@ pub fn free(c: &Connection, user: i64, shared_only: bool) -> Result<Cut<Task>, D
 /// Eingrenzung der Team-Übersicht.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Filter {
-    /// Nur Mitglieder dieser Gruppe.
-    pub group: Option<i64>,
     /// Nur diese Person.
     pub person: Option<i64>,
     /// Nur diese Antwort.
     pub answer: Option<Answer>,
 }
 
-/// Bedingung für geteilte Bereiche und den Filter; `?2` Gruppe, `?3` Person.
+/// Bedingung für geteilte Bereiche und den Filter; `?2` ist die Person.
 const TEAM: &str = "s.kind = 'shared' \
-     AND (?2 IS NULL OR m.user_id IN (SELECT user_id FROM group_members WHERE group_id = ?2)) \
-     AND (?3 IS NULL OR m.user_id = ?3)";
+     AND (?2 IS NULL OR m.user_id = ?2)";
 
 /// Alle Zuweisungen in geteilten Bereichen, die das Konto lesen darf.
 pub fn team(c: &Connection, user: i64, f: Filter) -> Result<Cut<Assigned>, DbError> {
     assigned(
         c,
-        &format!("{TEAM} AND (?4 IS NULL OR m.state = ?4)"),
-        &[&user, &f.group, &f.person, &f.answer.map(Answer::as_str)],
+        &format!("{TEAM} AND (?3 IS NULL OR m.state = ?3)"),
+        &[&user, &f.person, &f.answer.map(Answer::as_str)],
         &format!("u.display_name COLLATE NOCASE, u.id, {ORDER}"),
     )
 }
@@ -213,7 +210,7 @@ pub fn loads(c: &Connection, user: i64, f: Filter) -> Result<Vec<Load>, DbError>
          GROUP BY u.id ORDER BY u.display_name COLLATE NOCASE, u.id",
         spaces::READABLE_IDS_SQL
     ))?;
-    let rows = stmt.query_map(params![user, f.group, f.person], |r| {
+    let rows = stmt.query_map(params![user, f.person], |r| {
         Ok(Load {
             person: person(r)?,
             accepted: r.get(3)?,
@@ -231,7 +228,6 @@ mod tests {
     use crate::{
         boards,
         cards::{self, tests::card, tests::with_board},
-        groups,
         spaces::{Change, Role},
     };
 
@@ -305,24 +301,15 @@ mod tests {
             ];
             assert_eq!(titles(&team(c, w.anna, all)?.rows), both);
             assert_eq!(titles(&team(c, w.bob, all)?.rows), both);
-            // Eve gehört nicht dazu, auch nicht als Admin oder Vorgesetzte.
-            c.execute(
-                "UPDATE users SET is_admin = 1, is_lead = 1 WHERE id = ?1",
-                [w.eve],
-            )?;
+            // Eve gehört nicht dazu, auch nicht als Admin.
+            c.execute("UPDATE users SET is_admin = 1 WHERE id = ?1", [w.eve])?;
             assert!(team(c, w.eve, all)?.rows.is_empty() && loads(c, w.eve, all)?.is_empty());
 
-            let g = groups::create(c, "Garten")?.unwrap();
-            groups::add(c, g, w.bob)?;
-            let only = |group, person, answer| Filter {
-                group,
-                person,
-                answer,
-            };
+            let only = |person, answer| Filter { person, answer };
             let n = |c: &Connection, f| team(c, w.anna, f).unwrap().rows.len();
-            assert_eq!(n(c, only(Some(g), None, None)), 1);
-            assert_eq!(n(c, only(Some(g), Some(w.anna), None)), 0);
-            assert_eq!(n(c, only(None, None, Some(Answer::Accepted))), 1);
+            assert_eq!(n(c, only(Some(w.bob), None)), 1);
+            assert_eq!(n(c, only(Some(w.bob), Some(Answer::Accepted))), 0);
+            assert_eq!(n(c, only(None, Some(Answer::Accepted))), 1);
             let sums: Vec<_> = loads(c, w.anna, all)?
                 .into_iter()
                 .map(|l| (l.accepted, l.overdue, l.open, l.declined))

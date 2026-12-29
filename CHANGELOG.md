@@ -4,6 +4,9 @@ Eine Überschrift je Version. Der Abschnitt wird beim Release zur Beschreibung a
 
 ## Noch nicht veröffentlicht
 
+- **Ohne Gruppen und Vorgesetzte:** Es gibt nur noch Admins und Benutzer. Karten weist man einzelnen Personen zu, das Zuweisen ganzer Gruppen und die Rolle „Vorgesetzt“ entfallen. Vorhandene Zuweisungen bleiben. Die Team-Übersicht sehen nur noch Admins. Schon angelegte Gruppen bleiben unbenutzt in der Datenbank, die Struktur der Datenbank ändert sich nicht.
+- **Passwörter:** Neue Passwörter brauchen mindestens 10 Zeichen, davon ein Sonderzeichen, und dürfen keine Leerzeichen enthalten. Bisher waren es 15 Zeichen. Schon gesetzte gelten weiter. Die Tresor-Passphrase braucht weiter 20 Zeichen.
+- **Privater Bereich:** Höchstens 200 eigene Ordner. Wo es schon mehr gibt, bleiben sie.
 - **Abgebrochene Uploads:** Bricht ein Upload ab, verschwindet die halbe Datei sofort vom Datenträger. Bisher blieb sie je nach Verbindung bis zum nächsten Neustart liegen und belegte Platz.
 - **Abbruch im letzten Moment:** Ist eine Datei schon ganz übertragen, wird sie zu Ende abgelegt, auch wenn der Browser genau dann abbricht. In seltenen Fällen entstand dabei ein Eintrag, dessen Datei fehlte.
 - **Konto sperren und Geräte abmelden:** Das beendet jetzt auch Uploads und Downloads, die schon laufen. Dasselbe gilt für Downloads, wenn jemand den Zugriff verliert oder die Datei gelöscht wird.

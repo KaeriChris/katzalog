@@ -12,7 +12,7 @@ use crate::{
     boards, books, cards, comments,
     db::{self, Db, DbError},
     entries::{self, Details, NewFile},
-    fields, folders, groups, links, password, reminders,
+    fields, folders, links, password, reminders,
     schedule::{self, Repeat, Rule},
     spaces, token, users,
 };
@@ -423,10 +423,6 @@ pub async fn seed(db: &Db) -> Result<bool, SeedError> {
                 if spaces::change_member(c, space, spaces::Change::Add(ben, role))?.is_err() {
                     return Ok(Err(SeedError("Mitglied nicht hinzugefügt".into())));
                 }
-            }
-            if let Ok(group) = groups::create(c, "Gartenteam")? {
-                groups::add(c, group, anna)?;
-                groups::add(c, group, ben)?;
             }
             Ok(Ok(World {
                 anna,

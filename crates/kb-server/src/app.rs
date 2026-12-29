@@ -24,7 +24,7 @@ use crate::{
     embedder::Embedder,
     erinnerung,
     extract::Extractor,
-    felder, gruppen,
+    felder,
     headers::{HeaderPolicy, security_headers},
     karte,
     live::{self, Live},
@@ -145,9 +145,6 @@ fn admin_routes(state: &Arc<AppState>) -> Router<Arc<AppState>> {
         .route("/admin/speicher", post(admin::quota_save))
         .route("/admin/aehnlich", post(admin::similar_save))
         .route("/admin/zeitzone", post(admin::zone_save))
-        .route("/admin/gruppen", get(gruppen::page).post(gruppen::create))
-        .route("/admin/gruppen/{id}", post(gruppen::change))
-        .route("/admin/gruppen/{id}/mitglieder", post(gruppen::member))
         .route(
             "/admin/logo",
             post(admin::logo_upload).layer(DefaultBodyLimit::max(UPLOAD_LIMIT)),
@@ -329,7 +326,6 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/karte/{id}/erledigt", post(karte::set_done))
         .route("/karte/{id}/verschieben", post(karte::move_to))
         .route("/karte/{id}/zustaendig", post(karte::assign))
-        .route("/karte/{id}/gruppe", post(karte::assign_group))
         .route("/karte/{id}/antwort", post(karte::answer))
         .route("/karte/{id}/erinnerungen", post(erinnerung::create))
         .route(

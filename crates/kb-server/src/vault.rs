@@ -80,13 +80,11 @@ pub fn check_new(passphrase: &str, repeat: &str) -> Result<(), &'static str> {
     if passphrase != repeat {
         return Err("Die beiden Passphrasen stimmen nicht überein.");
     }
-    match password::check_new(passphrase, repeat, "") {
-        Ok(()) => Ok(()),
-        Err(password::Weakness::Common | password::Weakness::Repetitive) => {
-            Err("Diese Passphrase ist zu leicht zu erraten. Bitte eine andere wählen.")
-        }
-        Err(_) => Err("Diese Passphrase ist nicht erlaubt. Bitte eine andere wählen."),
+    if password::names_app(passphrase) {
+        return Err("Diese Passphrase ist nicht erlaubt. Bitte eine andere wählen.");
     }
+    password::check_guessable(passphrase)
+        .map_err(|_| "Diese Passphrase ist zu leicht zu erraten. Bitte eine andere wählen.")
 }
 
 impl Vault {

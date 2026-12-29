@@ -25,7 +25,7 @@ use crate::{
     eintrag::space_label,
     entries,
     erinnerung::{NewReminder, ReminderView},
-    groups, links,
+    links,
     live::LiveView,
     markdown::{self, Titles},
     notes::Saved,
@@ -58,8 +58,6 @@ struct CardPage {
     members: Vec<Member>,
     /// Wer noch zugewiesen werden kann.
     others: Vec<Person>,
-    /// Gruppen zum Zuweisen: Nummer und Name.
-    groups: Vec<(i64, String)>,
     /// Eigene Antwort, wenn das Konto zugewiesen ist.
     my_answer: Option<Answer>,
     reminders: Vec<ReminderView>,
@@ -188,7 +186,7 @@ async fn show(
             };
             let can_write = card.board.space.role >= Role::Write;
             let members = cards::members(c, id)?;
-            let (mut others, mut suggestions, mut groups) = (Vec::new(), Vec::new(), Vec::new());
+            let (mut others, mut suggestions) = (Vec::new(), Vec::new());
             if can_write {
                 others = cards::assignable(c, card.board.space.id)?;
                 // Wer abgelehnt hat, lässt sich noch einmal fragen.
@@ -197,9 +195,6 @@ async fn show(
                         .iter()
                         .any(|m| m.person == *p && m.answer != Answer::Declined)
                 });
-                if !card.board.space.is_private() {
-                    groups = groups::names(c)?;
-                }
                 suggestions = tags::suggestions(c, uid)?;
             }
             let lists = boards::lists(c, card.board.id)?;
@@ -220,14 +215,14 @@ async fn show(
                 .collect();
             let new_reminder =
                 NewReminder::new(card.due.as_deref(), schedule::zone_name(c)?, &zone);
-            let team = (members, others, groups, planned, new_reminder);
+            let team = (members, others, planned, new_reminder);
             Ok(Ok((card, lists, team, suggestions, rest)))
         })
         .await;
     let (
         card,
         lists,
-        (members, others, groups, reminders, new_reminder),
+        (members, others, reminders, new_reminder),
         suggestions,
         (checks, tag_list, all_comments, linked, titles),
     ) = match loaded {
@@ -272,7 +267,6 @@ async fn show(
                 .map(|m| m.answer),
             members,
             others,
-            groups,
             reminders,
             new_reminder,
             tags: tag_list,
@@ -494,26 +488,6 @@ pub async fn assign(
         (Ok(()), Some(to)) => done(false, &format!("{to}?ok=zugewiesen")),
         (res, _) => back(id, res, "#zustaendig"),
     }
-}
-
-/// Formular: Gruppe zuweisen.
-#[derive(Debug, Deserialize)]
-pub struct GroupForm {
-    csrf: String,
-    group: i64,
-}
-
-/// Alle aus einer Gruppe zuweisen.
-pub async fn assign_group(
-    State(state): State<Arc<AppState>>,
-    Extension(current): Extension<Current>,
-    Path(id): Path<i64>,
-    Form(f): Form<GroupForm>,
-) -> Response {
-    let res = change(&state, &current, &f.csrf, false, None, move |c, uid| {
-        cards::assign_group(c, uid, id, f.group)
-    });
-    back(id, res.await, "#zustaendig")
 }
 
 /// Formular: annehmen oder ablehnen.

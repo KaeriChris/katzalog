@@ -15,8 +15,6 @@ pub struct User {
     pub display_name: String,
     /// Administrator.
     pub is_admin: bool,
-    /// Vorgesetzte: sieht die Team-Übersicht der Aufgaben.
-    pub is_lead: bool,
     /// Version des Profilbilds, falls vorhanden.
     pub avatar_version: Option<i64>,
 }
@@ -80,7 +78,7 @@ pub fn for_login(
     username: &str,
 ) -> Result<Option<(User, StoredPassword)>, DbError> {
     Ok(c.query_row(
-        "SELECT id, username, display_name, is_admin, password_hash, password_changed_at, is_lead \
+        "SELECT id, username, display_name, is_admin, password_hash, password_changed_at \
          FROM users WHERE username = ?1 AND disabled = 0",
         [username],
         |r| {
@@ -90,7 +88,6 @@ pub fn for_login(
                     username: r.get(1)?,
                     display_name: r.get(2)?,
                     is_admin: r.get(3)?,
-                    is_lead: r.get(6)?,
                     avatar_version: None,
                 },
                 StoredPassword {
@@ -188,7 +185,7 @@ const ROW_SQL: &str = "SELECT u.id, u.username, u.display_name, u.is_admin, u.di
     u.created_at, \
     (SELECT max(at) FROM login_attempts a WHERE a.user_id = u.id AND a.success = 1), \
     (SELECT count(*) FROM sessions s WHERE s.user_id = u.id), \
-    (SELECT updated_at FROM avatars v WHERE v.user_id = u.id), u.is_lead \
+    (SELECT updated_at FROM avatars v WHERE v.user_id = u.id) \
     FROM users u";
 
 fn row(r: &rusqlite::Row<'_>) -> rusqlite::Result<Row> {
@@ -198,7 +195,6 @@ fn row(r: &rusqlite::Row<'_>) -> rusqlite::Result<Row> {
             username: r.get(1)?,
             display_name: r.get(2)?,
             is_admin: r.get(3)?,
-            is_lead: r.get(9)?,
             avatar_version: r.get(8)?,
         },
         disabled: r.get(4)?,
@@ -246,15 +242,6 @@ pub fn set_admin(c: &Connection, id: i64, admin: bool) -> Result<(), DbError> {
     c.execute(
         "UPDATE users SET is_admin = ?2 WHERE id = ?1",
         params![id, admin],
-    )?;
-    Ok(())
-}
-
-/// Vergibt oder entzieht die Rolle „Vorgesetzte“.
-pub fn set_lead(c: &Connection, id: i64, lead: bool) -> Result<(), DbError> {
-    c.execute(
-        "UPDATE users SET is_lead = ?2 WHERE id = ?1",
-        params![id, lead],
     )?;
     Ok(())
 }
