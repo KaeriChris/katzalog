@@ -29,7 +29,7 @@ use crate::{
     eintrag,
     entries::{self, Entry, Kind},
     folders::{self, Folder},
-    pages, schedule,
+    notes, pages, schedule,
     session::Current,
     spaces::{self, Role},
     token, users,
@@ -92,18 +92,27 @@ fn file_name(e: &Entry) -> (String, String) {
 /// Vergibt Pfade, jeden nur einmal. Groß- und Kleinschreibung zählt nicht, weil
 /// Windows und macOS sie nicht unterscheiden.
 #[derive(Debug, Default)]
-struct Names(HashSet<String>);
+struct Names {
+    taken: HashSet<String>,
+    /// Nächste Nummer je Name. Tausend gleiche Namen fingen sonst jedes Mal vorn an.
+    next: HashMap<String, u64>,
+}
 
 impl Names {
     /// `dir` ist leer oder endet mit `/`.
     fn unique(&mut self, dir: &str, stem: &str, ext: &str) -> String {
         let mut path = format!("{dir}{stem}{ext}");
-        let mut n = 2_u64;
-        while !self.0.insert(path.to_lowercase()) {
-            path = format!("{dir}{stem} ({n}){ext}");
-            n += 1;
+        if self.taken.insert(path.to_lowercase()) {
+            return path;
         }
-        path
+        let n = self.next.entry(path.to_lowercase()).or_insert(2);
+        loop {
+            path = format!("{dir}{stem} ({n}){ext}");
+            *n += 1;
+            if self.taken.insert(path.to_lowercase()) {
+                return path;
+            }
+        }
     }
 }
 
@@ -129,7 +138,7 @@ struct Plan {
     items: Vec<Item>,
     names: Names,
     zone: TimeZone,
-    /// Byte aller Dateien.
+    /// Etwa so viele Byte werden es, für die Mindestrate beim Senden.
     size: u64,
 }
 
@@ -157,7 +166,11 @@ fn plan(c: &Connection, space: i64, with_notes: bool) -> Result<Plan, DbError> {
         }
     }
     let mut unfiled = None;
-    let mut size = 0;
+    let mut size = if with_notes {
+        notes::bytes_in(c, space)?
+    } else {
+        0
+    };
     for e in entries::all_in(c, space)? {
         let (stem, ext, time, what) = match (e.kind, e.blob) {
             (Kind::File, Some(blob)) => {
@@ -186,6 +199,8 @@ fn plan(c: &Connection, space: i64, with_notes: bool) -> Result<Plan, DbError> {
             what,
         });
     }
+    // Dazu Köpfe und die Zeit, um jede Datei erst zu prüfen.
+    size += items.len() as u64 * 4096;
     Ok(Plan {
         space,
         items,
@@ -426,7 +441,6 @@ mod tests {
     use crate::{
         entries::{NewFile, store_file},
         keys::MasterKey,
-        notes,
         spaces::tests::private_of,
     };
 
@@ -449,6 +463,14 @@ mod tests {
         assert_eq!(n.unique("x/", "Bild", ".png"), "x/Bild.png");
         assert_eq!(n.unique("x/", "bild", ".PNG"), "x/bild (2).PNG");
         assert_eq!(n.unique("", "Bild", ".png"), "Bild.png");
+        assert_eq!(n.unique("x/", "Bild (3)", ".png"), "x/Bild (3).png");
+        assert_eq!(n.unique("x/", "Bild", ".png"), "x/Bild (4).png");
+        // Auch viele gleiche Namen gehen schnell, die Datenbank wartet so lange.
+        let mut last = String::new();
+        for _ in 0..50_000 {
+            last = n.unique("y/", "image", ".png");
+        }
+        assert_eq!(last, "y/image (50000).png");
     }
 
     async fn world() -> (tempfile::TempDir, Db, i64, i64) {

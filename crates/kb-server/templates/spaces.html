@@ -11,7 +11,7 @@
     {%- for r in rows %}
       <tr>
         <td class="wrap"><span class="icon icon-ordner" aria-hidden="true"></span> <a href="/bereiche/{{ r.id }}">{% if r.is_private() %}Privat{% else %}{{ r.name }}{% endif %}</a></td>
-        <td><span class="badge">{% if r.is_private() %}nur du{% else %}für alle{% endif %}</span></td>
+        <td><span class="badge">{% if r.is_private() %}nur du{% else if r.common %}für alle{% else %}nur Mitglieder{% endif %}</span></td>
       </tr>
     {%- endfor %}
     </tbody>

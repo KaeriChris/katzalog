@@ -3,6 +3,13 @@
 -- Es liegt in der gemeinsamen Ablage, also dürfen alle dort alles an den Karten
 -- ändern. Name und Listen stehen fest.
 
+-- Rollen in der gemeinsamen Ablage ändert niemand mehr von Hand. Wer früher
+-- entfernt oder auf „Lesen“ gesetzt wurde, käme sonst nie wieder hinein.
+INSERT INTO space_members (space_id, user_id, role, added_at)
+SELECT s.id, u.id, CASE WHEN u.is_admin = 1 THEN 'manage' ELSE 'write' END, unixepoch()
+FROM spaces s CROSS JOIN users u WHERE s.common = 1
+ON CONFLICT (space_id, user_id) DO UPDATE SET role = excluded.role;
+
 ALTER TABLE boards ADD COLUMN team INTEGER NOT NULL DEFAULT 0 CHECK (team IN (0, 1));
 CREATE UNIQUE INDEX boards_one_team ON boards (team) WHERE team = 1;
 

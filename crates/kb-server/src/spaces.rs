@@ -84,6 +84,8 @@ pub struct Space {
     pub name: String,
     /// Eigene Rolle (im privaten Bereich immer `Manage`).
     pub role: Role,
+    /// Die gemeinsame Ablage? Andere geteilte Bereiche stammen aus früheren Versionen.
+    pub common: bool,
 }
 
 impl Space {
@@ -112,6 +114,7 @@ fn map_space(r: &rusqlite::Row<'_>) -> rusqlite::Result<Option<Space>> {
             kind,
             name: r.get(2).unwrap_or_default(),
             role,
+            common: r.get(4).unwrap_or_default(),
         }))
 }
 

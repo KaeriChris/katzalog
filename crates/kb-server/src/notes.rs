@@ -55,6 +55,18 @@ pub enum Saved {
     Conflict,
 }
 
+/// Byte aller Notizen eines Bereichs in der aktuellen Fassung. Rechte prüft der
+/// Aufrufer.
+pub fn bytes_in(c: &Connection, space: i64) -> Result<u64, DbError> {
+    let n: i64 = c.query_row(
+        "SELECT coalesce(sum(octet_length(n.body)), 0) FROM entries e \
+         JOIN notes n ON n.entry_id = e.id WHERE e.space_id = ?1",
+        [space],
+        |r| r.get(0),
+    )?;
+    Ok(n.unsigned_abs())
+}
+
 /// Hält den aktuellen Stand einer Notiz als neue Version fest. Gehört in
 /// dieselbe Transaktion wie die Änderung; Rechte prüft der Aufrufer.
 pub fn record(

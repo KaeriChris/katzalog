@@ -3,7 +3,7 @@
 {% block content %}
 <p class="crumbs"><a href="/bereiche">Ablage</a></p>
 <h1>{{ space.name }}</h1>
-<p class="lead">{% if space.is_private() %}Hier siehst nur du etwas.{% else %}Für alle da: Jeder darf hier ablegen, ändern und suchen.{% endif %}</p>
+<p class="lead">{% if space.is_private() %}Hier siehst nur du etwas.{% else if space.common %}Für alle da: Jeder darf hier ablegen, ändern und suchen.{% else %}Nur für die bisherigen Mitglieder dieses Bereichs.{% endif %}</p>
 {%- if let Some(n) = notice %}
 <p class="ok" role="status">{{ n }}</p>
 {%- endif %}
