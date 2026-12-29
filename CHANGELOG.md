@@ -4,6 +4,9 @@ Eine Überschrift je Version. Der Abschnitt wird beim Release zur Beschreibung a
 
 ## Noch nicht veröffentlicht
 
+- **Team-Board:** Ein Board für alle Konten mit den Listen „Kurzfristig“, „Langfristig“ und „Verleih“. Es steht unter „Aufgaben“. Bearbeiten darf es genau eine Gruppe, alle anderen sehen zu, übernehmen freie Aufgaben und arbeiten an ihren eigenen mit: kommentieren, Checkliste abhaken, erledigt markieren. **Nach dem Update** legt ein Admin unter „Verwaltung › Gruppen“ fest, welche Gruppe das ist.
+- **Verleih:** Verliehene Geräte stehen mit Nummer, Name, Zeitpunkt und geschätzter Dauer auf dem Team-Board. Überfällige sind markiert, zurückgegebene wandern ins Archiv.
+- **Archiv:** Abgelegte Karten des Team-Boards bleiben auffindbar und lassen sich zurückholen.
 - **Abgebrochene Uploads:** Bricht ein Upload ab, verschwindet die halbe Datei sofort vom Datenträger. Bisher blieb sie je nach Verbindung bis zum nächsten Neustart liegen und belegte Platz.
 - **Abbruch im letzten Moment:** Ist eine Datei schon ganz übertragen, wird sie zu Ende abgelegt, auch wenn der Browser genau dann abbricht. In seltenen Fällen entstand dabei ein Eintrag, dessen Datei fehlte.
 - **Konto sperren und Geräte abmelden:** Das beendet jetzt auch Uploads und Downloads, die schon laufen. Dasselbe gilt für Downloads, wenn jemand den Zugriff verliert oder die Datei gelöscht wird.

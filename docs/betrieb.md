@@ -19,7 +19,9 @@ Was drin ist:
 - Die **Gemeinsame Ablage** (Anna verwaltet, Ben darf schreiben), noch leer.
 - Bereiche **Familie** (Ben darf nur lesen) und **Garten** (Ben darf mitschreiben), dazu je ein privater Bereich.
 - Familie: Stromrechnung (PDF) im freien Ordner *Rechnung › 2025 › Strom*, Mietvertrag mit Beschreibung, ein Kontoauszug mit Haken **Ohne Auslesen** (kein Textauszug).
-- Garten: Pflanzplan (JSON-Ansicht), ein Bild, das Board *Gartenjahr* mit zugewiesenen Karten und einer täglichen Erinnerung, das Buch *Gartenhandbuch* und die Gruppe *Gartenteam*. Anna privat: eine Einkaufsliste unter „Später sortieren“. Ben privat: ein Bild.
+- Garten: Pflanzplan (JSON-Ansicht), ein Bild, das Board *Gartenjahr* mit zugewiesenen Karten und einer täglichen Erinnerung, das Buch *Gartenhandbuch* und die Gruppe *Gartenteam*.
+- Team-Board: einige Aufgaben und zwei verliehene Geräte, eines überfällig. Anna bearbeitet es über die Gruppe *Planung*, Ben sieht zu und ist für eine Karte angefragt.
+- Anna privat: eine Einkaufsliste unter „Später sortieren“. Ben privat: ein Bild.
 
 Beenden mit Strg+C. Alles wieder löschen (Volume mit Schlüssel und Daten): `docker compose -f compose.demo.yaml down -v`. Erreichbar ist die Demo nur auf dem eigenen Rechner (127.0.0.1).
 
@@ -81,7 +83,7 @@ Unter **Verwaltung** (nur für Admins, auch serverseitig geprüft):
 - **Passwort bestätigen:** Liegt die letzte Eingabe des eigenen Passworts mehr als 15 Minuten zurück (die Anmeldung zählt mit), fragt die Verwaltung noch einmal danach. Formulare auf einer schon offenen Seite nimmt sie bis 30 Minuten danach an. Ein vergessenes offenes Fenster reicht so nicht, um Konten oder Einstellungen zu ändern.
 - **Benutzer:** Konten anlegen (mit erstem Passwort nach denselben Regeln), zum Admin machen oder Rechte entziehen, sperren (beendet alle Sitzungen) und entsperren, alle Sitzungen beenden, ein neues Passwort setzen (beendet die Sitzungen des Kontos) und löschen (nur mit Bestätigung; Profilbild, Sitzungen und Anmeldeprotokoll werden mitgelöscht).
 - **Vorgesetzte:** Diese Rolle gibt man in der Liste der Benutzer. Sie öffnet nur die Team-Übersicht unter [Aufgaben](#aufgaben), sonst nichts; Admins sehen die Übersicht auch ohne sie.
-- **Gruppen:** fassen Konten zusammen, etwa ein Team (bis 100 Gruppen). Auf Karten lässt sich eine Gruppe auf einmal zuweisen, die Team-Übersicht lässt sich nach ihr filtern. Rechte gibt eine Gruppe nicht. Ihren Namen sehen alle, die Karten in einem geteilten Bereich bearbeiten dürfen, und Vorgesetzte; über den Filter erkennen Vorgesetzte auch, wer dazugehört.
+- **Gruppen:** fassen Konten zusammen, etwa ein Team (bis 100 Gruppen). Auf Karten lässt sich eine Gruppe auf einmal zuweisen, die Team-Übersicht lässt sich nach ihr filtern. Rechte gibt eine Gruppe nicht, mit einer Ausnahme: Unter den Gruppen legt ein Admin fest, welche eine das [Team-Board](#team-board) bearbeitet. Den Namen dieser Gruppe zeigt das Board allen Konten. Die Namen der anderen sehen alle, die Karten in einem geteilten Bereich bearbeiten dürfen, und Vorgesetzte; über den Filter erkennen Vorgesetzte auch, wer dazugehört.
 - **Schutzregeln:** Das eigene Konto lässt sich dort weder sperren, löschen noch herabstufen, und es bleibt immer mindestens ein aktiver Admin.
 - **Einstellungen:** Untertitel (falls nicht per `KB_SUBTITLE` fest), zusätzliche Netze und Hostnamen (wie im Assistenten, wirken sofort), Speicher für private und geteilte Bereiche, die Zeitzone für [Erinnerungen](#erinnerungen) und das Logo.
 
@@ -254,11 +256,21 @@ Boards stehen im **Arbeitsbereich** über den Notizen und auf der Seite ihres Be
 **Aufgaben** ist die Startseite. Eine Aufgabe ist eine offene Karte; die Seite sammelt sie aus allen Boards, die man lesen darf, das Dringendste zuerst.
 
 - **Neu für dich:** Wer jemandem eine Karte zuweist, fragt damit an. Die Person nimmt an oder lehnt ab, hier oder auf der Karte; dafür reicht „Lesen“. Die Antwort lässt sich ändern, solange die Karte offen ist. Wer sich selbst einträgt, hat angenommen.
-- **Aktiv:** angenommene Karten. **Frei:** Karten, für die niemand zuständig ist oder die alle abgelehnt haben, soweit man dort schreiben darf; „Übernehmen“ trägt einen selbst ein. **Von dir zugewiesen:** was man anderen gegeben hat, mit deren Antwort, Abgelehntes zuerst.
+- **Aktiv:** angenommene Karten. **Frei:** Karten, für die niemand zuständig ist oder die alle abgelehnt haben, soweit man dort schreiben darf, und alle freien vom [Team-Board](#team-board); „Übernehmen“ trägt einen selbst ein. **Von dir zugewiesen:** was man anderen gegeben hat, mit deren Antwort, Abgelehntes zuerst.
 - **Abgelehnt:** Die Person bleibt mit dem Vermerk auf der Karte stehen, zählt aber auf dem Board nicht mehr als zuständig. Weist man sie einzeln noch einmal zu, wird sie neu gefragt.
 - **Gruppe zuweisen:** trägt alle ein, die den Bereich lesen dürfen und noch nicht auf der Karte stehen. Wer später in die Gruppe kommt, ist nicht dabei.
 - **Team-Übersicht** (nur Vorgesetzte und Admins): wer wie viele Aufgaben hat, dazu die Aufgaben selbst und die freien, mit Filter nach Gruppe, Person und Antwort. Sie zeigt nur geteilte Bereiche, in denen man selbst Mitglied ist. Private Bereiche erscheinen dort nie.
 - **Grenzen:** Jede Liste zeigt höchstens 200 Aufgaben, „Frei“ höchstens 50.
+
+## Team-Board
+
+Das **Team-Board** ist ein Board für alle Konten, zum Planen kurzer und langer Vorhaben. Es steht unter **Aufgaben**, ist immer da und lässt sich weder löschen noch umbauen: Die Listen sind *Kurzfristig*, *Langfristig* und *Verleih*, dazu kommt ein Archiv. Karten funktionieren wie auf anderen [Boards](#boards).
+
+- **Wer bearbeitet:** genau eine Gruppe, festgelegt unter **Verwaltung › Gruppen**. Wer drin ist, darf Karten anlegen, ändern, verschieben, zuweisen, archivieren und löschen, auch Kommentare anderer. Das gilt sofort, und es endet sofort, wenn jemand die Gruppe verlässt oder ein Admin eine andere auswählt. Solange keine festgelegt ist, kann dort niemand etwas anlegen. Admins und Vorgesetzte haben ohne diese Gruppe keine Sonderrechte.
+- **Alle anderen** sehen das ganze Board mit Archiv. Eine freie Aufgabe kann jeder übernehmen, auf der Karte oder unter „Frei“. Wer für eine Karte zuständig ist, darf dort kommentieren, Punkte der Checkliste abhaken und sie als erledigt markieren. Das endet mit „Ablehnen“.
+- **Verleih:** „Gerät verleihen“ fragt nach Art, Gerätenummer, Name der ausleihenden Person, Zeitpunkt und geschätzter Dauer. Der Name ist freier Text und für alle Konten sichtbar. Aus Tag und Dauer ergibt sich der Termin; am Tag danach (UTC) gilt das Gerät als überfällig und ist markiert. Verlängern: auf der Karte die Dauer ändern. „Zurückgegeben“ legt die Karte ins Archiv. Verliehenes zählt nicht als freie Aufgabe und bleibt in seiner Liste.
+- **Archiv:** Karten kommen einzeln oder mit „Erledigte ins Archiv“ hinein. Sie bleiben über die Suche auffindbar, erinnern nicht mehr und zählen nicht als Aufgabe. Im Archiv lässt sich an ihnen nichts ändern; die Gruppe kann sie zurückholen (ans Ende ihrer Liste) oder löschen. Ein zurückgeholtes Gerät gilt wieder als verliehen.
+- **Speicher und Grenzen:** Das Team-Board zählt zum Speicher der geteilten Bereiche. 2000 Karten auf dem Board, das Archiv zählt dabei nicht mit.
 
 ## Erinnerungen
 

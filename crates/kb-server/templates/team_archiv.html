@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+{% block title %}Archiv des Team-Boards{% endblock %}
+{% block content %}
+<p class="crumbs"><a href="/aufgaben">Aufgaben</a> › <a href="/board/{{ board }}">Team-Board</a></p>
+<h1>Archiv</h1>
+<p class="lead">Abgelegte Aufgaben und zurückgegebene Geräte, das Neueste zuerst.</p>
+{%- if let Some(n) = notice %}
+<p class="ok" role="status">{{ n }}</p>
+{%- endif %}
+<section class="card">
+  {%- if rows.is_empty() %}
+  <div class="empty" role="status">Hier liegt nichts.</div>
+  {%- else %}
+  <ul class="link-list">
+    {%- for r in rows %}
+    <li>
+      <span><a href="/karte/{{ r.card.id }}">{{ r.card.title }}</a>{% if !r.card.done %} <span class="badge">nicht erledigt</span>{% endif %}<br><span class="hint">{{ r.card.list }}{% if let Some(b) = r.card.borrower %} · an {{ b }}{% endif %} · im Archiv seit {{ r.when }}</span></span>
+      {%- if can_write %}
+      <form method="post" action="/karte/{{ r.card.id }}/archiv">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <input type="hidden" name="from" value="archiv">
+        <button name="on" value="nein" class="btn-quiet">Zurückholen<span class="sr-only">: {{ r.card.title }}</span></button>
+      </form>
+      {%- endif %}
+    </li>
+    {%- endfor %}
+  </ul>
+  {%- endif %}
+  {%- if newer.is_some() || older.is_some() %}
+  <nav class="pager" aria-label="Seiten">
+    {%- if let Some(p) = newer %}<a href="/team-board/archiv?seite={{ p }}" rel="prev">Vorige Seite</a>{% endif %}
+    {%- if let Some(p) = older %}<a href="/team-board/archiv?seite={{ p }}" rel="next">Nächste Seite</a>{% endif %}
+  </nav>
+  {%- endif %}
+</section>
+{% endblock %}

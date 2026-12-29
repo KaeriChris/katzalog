@@ -706,7 +706,11 @@ pub fn get(
     let Some(entry) = entry else {
         return Ok(Err(Denied::NotFound));
     };
-    Ok(match spaces::require(c, user, entry.space_id, need)? {
+    let allowed = match entry.kind {
+        Kind::Card => spaces::require_board(c, user, entry.space_id, need)?,
+        Kind::File | Kind::Note | Kind::Mail => spaces::require(c, user, entry.space_id, need)?,
+    };
+    Ok(match allowed {
         Ok(_) => Ok(entry),
         // Wer den Bereich nicht sieht, sieht auch den Eintrag nicht.
         Err(d) => Err(d),

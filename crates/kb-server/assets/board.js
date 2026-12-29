@@ -50,7 +50,8 @@
       var ids = Array.from(cards.querySelectorAll("[data-card]"), function (c) { return c.getAttribute("data-card"); });
       list.querySelector("[data-count]").textContent = ids.length;
       // Löschen gilt nur für die Karten, die hier zu sehen sind.
-      list.querySelector("[data-seen]").value = ids.join(",");
+      var seen = list.querySelector("[data-seen]");
+      if (seen) seen.value = ids.join(",");
     });
   }
 
@@ -93,7 +94,8 @@
   function setup() {
     sortables = Array.from(board.querySelectorAll("[data-cards]"), function (el) {
       return new window.Sortable(el, Object.assign({}, common, {
-        group: "cards",
+        // Verliehenes und Aufgaben mischen sich nicht.
+        group: el.hasAttribute("data-loans") ? "loans" : "cards",
         draggable: "[data-card]",
         onEnd: function (e) {
           if (e.from === e.to && e.oldDraggableIndex === e.newDraggableIndex) return;
@@ -105,6 +107,8 @@
         }
       }));
     });
+    // Auf dem Team-Board stehen die Listen fest.
+    if (board.hasAttribute("data-fixed")) return;
     sortables.push(new window.Sortable(board, Object.assign({}, common, {
       draggable: "[data-list]",
       handle: ".board-list-head",

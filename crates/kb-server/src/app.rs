@@ -33,7 +33,7 @@ use crate::{
     recent::Recent,
     regel_konflikte, regeln, setup, sortieren,
     store::{Phase, Store},
-    suche, tagseite,
+    suche, tagseite, teamseite,
     throttle::Throttle,
     upload, verknuepfen,
 };
@@ -146,6 +146,7 @@ fn admin_routes(state: &Arc<AppState>) -> Router<Arc<AppState>> {
         .route("/admin/aehnlich", post(admin::similar_save))
         .route("/admin/zeitzone", post(admin::zone_save))
         .route("/admin/gruppen", get(gruppen::page).post(gruppen::create))
+        .route("/admin/gruppen/team-board", post(gruppen::team_board))
         .route("/admin/gruppen/{id}", post(gruppen::change))
         .route("/admin/gruppen/{id}/mitglieder", post(gruppen::member))
         .route(
@@ -209,6 +210,20 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/", get(pages::index))
         .route("/aufgaben", get(aufgaben::page))
         .route("/aufgaben/team", get(aufgaben::team))
+        .route("/team-board", get(teamseite::open))
+        .route(
+            "/team-board/archiv",
+            get(teamseite::archive_page).post(teamseite::archive_done),
+        )
+        .route("/karte/{id}/archiv", post(teamseite::archive))
+        .route(
+            "/karte/{id}/verleih",
+            get(teamseite::loan_page).post(teamseite::loan_save),
+        )
+        .route(
+            "/liste/{id}/verleih",
+            get(teamseite::lend_page).post(teamseite::lend),
+        )
         .route("/erinnerungen", get(erinnerung::page))
         .route(erinnerung::COUNT_PATH, get(erinnerung::count))
         .route("/erinnerungen/{id}/erledigt", post(erinnerung::dismiss))

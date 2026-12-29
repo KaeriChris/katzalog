@@ -18,7 +18,7 @@ use crate::{
     auth::CsrfForm,
     boards::{self, List, Refused},
     boardseite::{
-        Cost, change, db_error, delete_confirmed, done, from_script, parse_before, refused,
+        self, Cost, change, db_error, delete_confirmed, done, from_script, parse_before, refused,
     },
     cards::{self, Answer, Card, Check, CheckChange, Member, Person, Place},
     comments::{self, Comment},
@@ -65,6 +65,16 @@ struct CardPage {
     reminders: Vec<ReminderView>,
     new_reminder: NewReminder,
     can_write: bool,
+    /// Kommentieren, abhaken, erledigt markieren.
+    can_work: bool,
+    /// Selbst übernehmen, ohne sonst etwas ändern zu dürfen.
+    can_take: bool,
+    /// Aus dem Archiv holen und von dort löschen.
+    can_restore: bool,
+    me: i64,
+    archived: Option<String>,
+    /// Verliehen am, für die Anzeige.
+    lent: Option<String>,
     tags: Vec<String>,
     tags_action: String,
     suggestions: Vec<String>,
@@ -130,10 +140,10 @@ fn comment_views(
     draft: &mut Option<CommentDraft>,
     titles: &Titles,
 ) -> Vec<CommentView> {
-    let can_write = card.board.space.role >= Role::Write;
+    let can_work = card.can_work();
     let view = |m: Comment| {
         let author = m.author.as_ref().map(|p| p.id);
-        let own = can_write && author == Some(user);
+        let own = can_work && author == Some(user);
         CommentView {
             form: own.then(|| {
                 draft
@@ -144,7 +154,7 @@ fn comment_views(
                         error: None,
                     })
             }),
-            can_delete: can_write && comments::may_delete(card, author, user),
+            can_delete: can_work && comments::may_delete(card, author, user),
             id: m.id,
             author: m.author,
             when: token::format_utc(m.created_at),
@@ -186,7 +196,7 @@ async fn show(
                 Ok(k) => k,
                 Err(d) => return Ok(Err(d)),
             };
-            let can_write = card.board.space.role >= Role::Write;
+            let can_write = card.can_edit();
             let members = cards::members(c, id)?;
             let (mut others, mut suggestions, mut groups) = (Vec::new(), Vec::new(), Vec::new());
             if can_write {
@@ -248,7 +258,7 @@ async fn show(
     let e = &card.entry;
     pages::render_status(
         &CardPage {
-            layout: notiz::layout(state, current),
+            layout: boardseite::layout(state, current, card.board.space.team),
             csrf: current.csrf.clone(),
             id,
             space_name: space_label(card.board.space.is_private(), &card.board.space.name),
@@ -256,7 +266,16 @@ async fn show(
             updated: (e.updated_at != e.created_at).then(|| token::format_utc(e.updated_at)),
             due: card.due.as_deref().map(german_date),
             html: markdown::render(&card.body, &titles),
-            can_write: card.board.space.role >= Role::Write,
+            can_write: card.can_edit(),
+            can_work: card.can_work(),
+            can_take: !card.can_edit() && card.can_take(),
+            can_restore: card.archived_at.is_some() && card.board.space.role >= Role::Write,
+            me: uid,
+            archived: card.archived_at.map(token::format_utc),
+            lent: card
+                .loan
+                .as_ref()
+                .map(|l| format!("{}, {}", german_date(&l.lent_on), l.lent_at)),
             draft: drafts.card.unwrap_or_else(|| Draft {
                 title: e.title.clone(),
                 body: card.body.clone(),
@@ -304,6 +323,8 @@ pub async fn page(
         Some("angenommen") => Some("Aufgabe angenommen."),
         Some("abgelehnt") => Some("Aufgabe abgelehnt."),
         Some("erinnerung") => Some("Erinnerung angelegt."),
+        Some("archiviert") => Some("Liegt jetzt im Archiv."),
+        Some("zurueck") => Some("Zurück auf dem Board."),
         Some("erinnerung-weg") => Some("Erinnerung gelöscht."),
         _ => None,
     };

@@ -1,7 +1,7 @@
 //! Bereiche (Spaces) und Rollen (ASVS V8). Alle Funktionen laufen in `Db::call`.
 //!
-//! **Die Rechteprüfung steht nur hier:** [`require`] ist der einzige Weg, mit dem
-//! andere Module klären, ob ein Konto einen Bereich sehen oder ändern darf. Wer
+//! **Die Rechteprüfung steht nur hier:** [`require`] und für Boards [`require_board`]
+//! sind der einzige Weg, mit dem andere Module klären, ob ein Konto einen Bereich sehen oder ändern darf. Wer
 //! keinen Zugriff hat, bekommt dieselbe Antwort wie bei einem Bereich, den es
 //! nicht gibt; so lässt sich nicht erraten, welche Bereiche existieren.
 //!
@@ -15,6 +15,11 @@
 //! - Ein geteilter Bereich ist die gemeinsame Ablage (Migration 0033): Jedes neue
 //!   Konto wird dort Mitglied (Schreiben, Admins Verwalten), löschen lässt sie sich
 //!   nicht. Sonst gelten dieselben Regeln, auch Entfernen und andere Rollen.
+//! - Ein weiterer geteilter Bereich gehört dem Team-Board (Migration 0038): Jedes
+//!   Konto liest dort, die Rolle „Schreiben“ setzen Trigger für die Mitglieder genau
+//!   einer Gruppe. Er enthält nur dieses Board mit seinen Karten. [`require`] gibt
+//!   dort höchstens „Lesen“, damit niemand etwas anderes hineinlegt; Boards und
+//!   Karten fragen [`require_board`].
 //! - Admins haben sonst keine Sonderrechte auf Inhalte. Das gilt nur, solange sie ihr
 //!   eigenes Konto benutzen: Sie können das Passwort jedes Kontos setzen und sich
 //!   damit als diese Person anmelden. Die Person merkt es, weil ihr Passwort dann
@@ -95,6 +100,8 @@ pub struct Space {
     pub role: Role,
     /// Ist das die gemeinsame Ablage, der Standard für Neues?
     pub common: bool,
+    /// Gehört der Bereich zum Team-Board?
+    pub team: bool,
 }
 
 impl Space {
@@ -124,12 +131,13 @@ fn map_space(r: &rusqlite::Row<'_>) -> rusqlite::Result<Option<Space>> {
             name: r.get(2).unwrap_or_default(),
             role,
             common: r.get(4).unwrap_or_default(),
+            team: r.get(5).unwrap_or_default(),
         }))
 }
 
 /// Gemeinsamer Teil der Abfragen: Bereiche, die `?1` sehen darf, mit Rolle.
 const VISIBLE_SQL: &str = "SELECT s.id, s.kind, s.name, \
-     CASE WHEN s.kind = 'private' THEN 'manage' ELSE m.role END, s.common \
+     CASE WHEN s.kind = 'private' THEN 'manage' ELSE m.role END, s.common, s.team \
      FROM spaces s \
      LEFT JOIN space_members m ON m.space_id = s.id AND m.user_id = ?1 \
      WHERE ((s.kind = 'private' AND s.owner_id = ?1) \
@@ -149,25 +157,54 @@ pub const WRITABLE_IDS_SQL: &str = "SELECT s.id FROM spaces s \
         OR (s.kind = 'shared' AND m.role IN ('write', 'manage')))";
 
 /// Zentrale Rechteprüfung: Darf `user_id` im Bereich `space_id` mindestens `need`?
+/// Im Bereich des Team-Boards gibt es hier nur „Lesen“, siehe [`require_board`].
 pub fn require(
     c: &Connection,
     user_id: i64,
     space_id: i64,
     need: Role,
 ) -> Result<Result<Space, Denied>, DbError> {
-    let space = c
-        .query_row(
-            &format!("{VISIBLE_SQL} AND s.id = ?2"),
-            params![user_id, space_id],
-            map_space,
-        )
-        .optional()?
-        .flatten();
-    Ok(match space {
+    Ok(match find(c, user_id, space_id)? {
+        Some(s) if s.team => at_least(
+            Space {
+                role: Role::Read,
+                ..s
+            },
+            need,
+        ),
+        Some(s) => at_least(s, need),
         None => Err(Denied::NotFound),
-        Some(s) if s.role < need => Err(Denied::Forbidden),
-        Some(s) => Ok(s),
     })
+}
+
+/// Wie [`require`], aber nur für Boards und Karten: Auf dem Team-Board zählt hier
+/// auch „Schreiben“.
+pub fn require_board(
+    c: &Connection,
+    user_id: i64,
+    space_id: i64,
+    need: Role,
+) -> Result<Result<Space, Denied>, DbError> {
+    Ok(find(c, user_id, space_id)?.map_or(Err(Denied::NotFound), |s| at_least(s, need)))
+}
+
+fn at_least(s: Space, need: Role) -> Result<Space, Denied> {
+    if s.role < need {
+        Err(Denied::Forbidden)
+    } else {
+        Ok(s)
+    }
+}
+
+/// Der Bereich aus Sicht des Kontos; `None`: gibt es nicht oder kein Zugriff.
+fn find(c: &Connection, user_id: i64, space_id: i64) -> Result<Option<Space>, DbError> {
+    Ok(c.query_row(
+        &format!("{VISIBLE_SQL} AND s.id = ?2"),
+        params![user_id, space_id],
+        map_space,
+    )
+    .optional()?
+    .flatten())
 }
 
 /// Ein Bereich in der eigenen Liste.
@@ -179,11 +216,11 @@ pub struct Summary {
     pub members: i64,
 }
 
-/// Alle Bereiche, die ein Konto sehen darf: zuerst die gemeinsame Ablage,
+/// Alle Bereiche, die ein Konto sehen darf, ohne den des Team-Boards: zuerst die gemeinsame Ablage,
 /// dann der private, dann nach Name. Der erste mit „Schreiben“ ist überall vorausgewählt.
 pub fn list_for(c: &Connection, user_id: i64) -> Result<Vec<Summary>, DbError> {
     let mut stmt = c.prepare(&format!(
-        "SELECT * FROM ({VISIBLE_SQL}) v \
+        "SELECT * FROM ({VISIBLE_SQL}) v WHERE v.team = 0 \
          ORDER BY v.common DESC, CASE WHEN v.kind = 'private' THEN 0 ELSE 1 END, v.name COLLATE NOCASE, v.id"
     ))?;
     let spaces = stmt
@@ -244,7 +281,7 @@ pub fn create_shared(c: &mut Connection, creator: i64, name: &str) -> Result<Opt
 /// Benennt einen geteilten Bereich um. Die Rechteprüfung macht der Aufrufer.
 pub fn rename(c: &Connection, space_id: i64, name: &str) -> Result<(), DbError> {
     c.execute(
-        "UPDATE spaces SET name = ?2 WHERE id = ?1 AND kind = 'shared'",
+        "UPDATE spaces SET name = ?2 WHERE id = ?1 AND kind = 'shared' AND team = 0",
         params![space_id, name],
     )?;
     Ok(())
@@ -256,7 +293,7 @@ pub fn delete_shared(c: &Connection, space_id: i64) -> Result<Result<(), Refusal
         return Ok(Err(Refusal::Common));
     }
     c.execute(
-        "DELETE FROM spaces WHERE id = ?1 AND kind = 'shared'",
+        "DELETE FROM spaces WHERE id = ?1 AND kind = 'shared' AND team = 0",
         [space_id],
     )?;
     Ok(Ok(()))
@@ -356,9 +393,10 @@ impl Refusal {
     }
 }
 
+/// Geteilt, mit Mitgliedern, die Menschen verwalten; das Team-Board also nicht.
 fn is_shared(c: &Connection, space_id: i64) -> Result<bool, DbError> {
     Ok(c.query_row(
-        "SELECT count(*) FROM spaces WHERE id = ?1 AND kind = 'shared'",
+        "SELECT count(*) FROM spaces WHERE id = ?1 AND kind = 'shared' AND team = 0",
         [space_id],
         |r| r.get::<_, i64>(0),
     )? > 0)
@@ -457,11 +495,11 @@ pub struct AdminRow {
     pub candidates: Vec<(i64, String)>,
 }
 
-/// Alle geteilten Bereiche für die Verwaltung.
+/// Alle geteilten Bereiche für die Verwaltung, ohne den des Team-Boards.
 pub fn all_shared(c: &Connection) -> Result<Vec<AdminRow>, DbError> {
     let mut stmt = c.prepare(
         "SELECT s.id, s.name, (SELECT count(*) FROM space_members m WHERE m.space_id = s.id), \
-         s.common FROM spaces s WHERE s.kind = 'shared' ORDER BY s.common DESC, s.name COLLATE NOCASE, s.id",
+         s.common FROM spaces s WHERE s.kind = 'shared' AND s.team = 0 ORDER BY s.common DESC, s.name COLLATE NOCASE, s.id",
     )?;
     let rows = stmt
         .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?

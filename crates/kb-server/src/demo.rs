@@ -12,9 +12,9 @@ use crate::{
     boards, books, cards, comments,
     db::{self, Db, DbError},
     entries::{self, Details, NewFile},
-    fields, folders, groups, links, password, reminders,
+    fields, folders, groups, links, loans, password, reminders,
     schedule::{self, Repeat, Rule},
-    spaces, token, users,
+    spaces, teamboard, token, users,
 };
 
 /// Demo-Konten: Benutzername, Anzeigename, Passwort, Admin.
@@ -307,6 +307,64 @@ fn seed_board(c: &mut rusqlite::Connection, w: &World) -> Result<Result<(), Seed
     Ok(Ok(()))
 }
 
+/// Füllt das Team-Board: Anna plant, Ben sieht zu und ist einmal gefragt.
+fn seed_team_board(
+    c: &mut rusqlite::Connection,
+    w: &World,
+) -> Result<Result<(), SeedError>, DbError> {
+    let failed = |_| SeedError("Team-Board nicht gefüllt".into());
+    let Ok(group) = groups::create(c, "Planung")? else {
+        return Ok(Err(failed(())));
+    };
+    groups::add(c, group, w.anna)?;
+    teamboard::set_group(c, Some(group))?;
+    let board = match teamboard::get(c, w.anna, spaces::Role::Write)? {
+        Ok(b) => b.id,
+        Err(_) => return Ok(Err(failed(()))),
+    };
+    let lists = boards::lists(c, board)?;
+    let [short, long, lending] = lists.as_slice() else {
+        return Ok(Err(failed(())));
+    };
+    let mut steps = Vec::new();
+    for (list, title, ask) in [
+        (short, "Sommerfest vorbereiten", true),
+        (short, "Pinnwand aufräumen", false),
+        (long, "Größere Räume suchen", false),
+    ] {
+        match cards::create(c, w.anna, list.id, title)? {
+            Ok((_, id)) if ask => {
+                steps.push(cards::add_check(c, w.anna, id, "Getränke bestellen")?);
+                steps.push(cards::assign(c, w.anna, id, w.ben, true)?);
+            }
+            Ok(_) => {}
+            Err(r) => steps.push(Err(r)),
+        }
+    }
+    let zone = schedule::zone(c)?;
+    for (kind, number, borrower, days_ago) in [
+        ("Beamer", "B-07", "Clara", 20),
+        ("Laptop", "0815", "Dario", 1),
+    ] {
+        let lent = schedule::now(token::now() - days_ago * 24 * 3600, &zone);
+        let (date, time) = lent.unwrap_or_default();
+        let raw = loans::Raw {
+            kind: kind.into(),
+            number: number.into(),
+            borrower: borrower.into(),
+            date,
+            time,
+            amount: "1".into(),
+            unit: loans::Unit::Weeks.as_str().into(),
+        };
+        steps.push(loans::lend(c, w.anna, lending.id, &raw)?.map(|_| ()));
+    }
+    Ok(match steps.into_iter().find_map(Result::err) {
+        Some(_) => Err(failed(())),
+        None => Ok(()),
+    })
+}
+
 /// Eine tägliche Erinnerung, die gleich fällig ist.
 fn remind(c: &mut rusqlite::Connection, user: i64, card: i64) -> boards::Outcome<()> {
     let yesterday = token::now() - 24 * 3600;
@@ -510,7 +568,10 @@ pub async fn seed(db: &Db) -> Result<bool, SeedError> {
     }
     db.call(move |c| {
         Ok(match seed_board(c, &w)? {
-            Ok(()) => seed_book(c, &w)?,
+            Ok(()) => match seed_book(c, &w)? {
+                Ok(()) => seed_team_board(c, &w)?,
+                Err(e) => Err(e),
+            },
             Err(e) => Err(e),
         })
     })

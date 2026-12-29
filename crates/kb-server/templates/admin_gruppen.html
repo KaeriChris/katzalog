@@ -5,7 +5,7 @@
 
 <section class="card">
   <h2>Gruppen</h2>
-  <p class="hint">Eine Gruppe fasst Konten zusammen, zum Beispiel ein Team. Auf Karten lässt sich dann die ganze Gruppe auf einmal zuweisen, und die Team-Übersicht lässt sich nach ihr filtern. Rechte gibt eine Gruppe nicht, die stehen weiter bei den Bereichen. Die Namen der Gruppen sehen alle, die Karten bearbeiten dürfen. Vorgesetzte sehen über den Filter auch, wer dazugehört.</p>
+  <p class="hint">Eine Gruppe fasst Konten zusammen, zum Beispiel ein Team. Auf Karten lässt sich dann die ganze Gruppe auf einmal zuweisen, und die Team-Übersicht lässt sich nach ihr filtern. Rechte gibt eine Gruppe nicht, die stehen weiter bei den Bereichen. Einzige Ausnahme ist die Gruppe für das Team-Board, siehe unten. Die Namen der Gruppen sehen alle, die Karten bearbeiten dürfen. Vorgesetzte sehen über den Filter auch, wer dazugehört.</p>
   {%- if v.groups.is_empty() %}
   <div class="empty" role="status">Noch keine Gruppen.</div>
   {%- else %}
@@ -14,7 +14,7 @@
     <tbody>
     {%- for g in v.groups %}
       <tr>
-        <td class="wrap"><strong>{{ g.name }}</strong></td>
+        <td class="wrap"><strong>{{ g.name }}</strong>{% if g.team_board %} <span class="badge">Team-Board</span>{% endif %}</td>
         <td class="wrap">
           {%- if g.members.is_empty() %}<span class="hint">Noch niemand.</span>{% else %}
           <ul class="tag-list flush">
@@ -73,6 +73,23 @@
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <label>Name <input name="name" maxlength="64" required autocomplete="off"></label>
     <button type="submit" class="btn">Anlegen</button>
+  </form>
+</section>
+
+<section class="card" id="team-board">
+  <h2>Team-Board</h2>
+  <p class="hint">Das <a href="/team-board">Team-Board</a> sehen alle Konten. Karten anlegen, ändern, verschieben, archivieren und löschen darf nur diese eine Gruppe, auch Admins gehören nicht von selbst dazu.</p>
+  <form method="post" action="/admin/gruppen/team-board" class="inline-form">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <label>Wer es bearbeitet
+      <select name="group">
+        <option value="">Niemand</option>
+        {%- for g in v.groups %}
+        <option value="{{ g.id }}"{% if g.team_board %} selected{% endif %}>{{ g.name }}</option>
+        {%- endfor %}
+      </select>
+    </label>
+    <button type="submit" class="btn">Speichern</button>
   </form>
 </section>
 {% endblock %}

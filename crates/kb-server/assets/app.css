@@ -291,7 +291,8 @@ fieldset.mask > legend { font-size: 1rem; }
 /* In Tabellen zählt die Zeilenhöhe. */
 .table :is(.btn, .btn-quiet, .btn-danger) { min-height: 2.1rem; padding: .25rem .9rem; }
 .button-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); margin: 0; }
-.button-row + .card { margin-top: var(--s4); }
+.button-row + :is(.card, .board) { margin-top: var(--s4); }
+.note-box { margin-bottom: var(--s4); }
 .button-row .btn-quiet { white-space: normal; overflow-wrap: anywhere; text-align: left; }
 /* „Weiter“ steht im HTML vorn, damit Enter es auslöst; angezeigt wird es rechts. */
 .actions { display: flex; flex-flow: row-reverse wrap; justify-content: flex-start; gap: var(--s3); margin-top: var(--s2); }
@@ -585,6 +586,7 @@ main:has(.editor.with-preview) { width: min(1500px, 100%); }
 
 /* Boards: Listen nebeneinander, seitlich rollbar */
 main:has(> .board) { width: 100%; }
+main:has(> .board) > .button-row { margin-top: var(--s3); }
 .board-settings { margin: 0 0 var(--s4); }
 .board-settings > .card { max-width: 36rem; margin: 0; }
 .board { display: flex; align-items: flex-start; gap: var(--s4); overflow-x: auto; padding-bottom: var(--s4); }

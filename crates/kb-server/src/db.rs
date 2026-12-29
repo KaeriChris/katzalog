@@ -124,6 +124,10 @@ const MIGRATIONS: &[(&str, &str)] = &[
         include_str!("../migrations/0036_texts_read.sql"),
     ),
     ("team", include_str!("../migrations/0037_team.sql")),
+    (
+        "team_board",
+        include_str!("../migrations/0038_team_board.sql"),
+    ),
 ];
 
 /// Anzahl aufbewahrter Backups vor Migrationen.
@@ -763,7 +767,9 @@ mod tests {
             [
                 "Team 1 manage",
                 "Gemeinsame Ablage 1 manage",
-                "Gemeinsame Ablage 2 write"
+                "Gemeinsame Ablage 2 write",
+                "Für alle 1 read",
+                "Für alle 2 read"
             ]
         );
         // Nichts Vorhandenes wandert hinein.

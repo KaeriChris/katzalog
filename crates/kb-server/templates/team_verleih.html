@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+{% block title %}{{ heading }}{% endblock %}
+{% block content %}
+<p class="crumbs"><a href="/aufgaben">Aufgaben</a> › <a href="/team-board">Team-Board</a></p>
+<h1>{{ heading }}</h1>
+{%- if let Some(e) = error %}
+<p class="alert" role="alert">{{ e }}</p>
+{%- endif %}
+<section class="card">
+  <form method="post" action="{{ action }}" class="stack">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <div class="field-row">
+      <label>Art des Geräts <input name="kind" value="{{ raw.kind }}" maxlength="{{ max_device }}" required autocomplete="off" placeholder="z. B. Laptop"></label>
+      <label>Gerätenummer <input name="number" value="{{ raw.number }}" maxlength="{{ max_device }}" required autocomplete="off"></label>
+    </div>
+    <label>Wer leiht es aus? <input name="borrower" value="{{ raw.borrower }}" maxlength="{{ max_borrower }}" required autocomplete="off"></label>
+    <p class="hint">Den Namen sehen alle Konten auf dem Team-Board.</p>
+    <div class="field-row">
+      <label>Verliehen am <input type="date" name="date" value="{{ raw.date }}" required></label>
+      <label>Uhrzeit <input type="time" name="time" value="{{ raw.time }}" required></label>
+    </div>
+    <div class="field-row">
+      <label>Geschätzte Dauer <input type="number" name="amount" value="{{ raw.amount }}" min="1" max="{{ max_amount }}" required></label>
+      <label>Einheit
+        <select name="unit">
+          {%- for u in units %}
+          <option value="{{ u.as_str() }}"{% if u.as_str() == raw.unit %} selected{% endif %}>{{ u.label() }}</option>
+          {%- endfor %}
+        </select>
+      </label>
+    </div>
+    <p class="hint">Daraus ergibt sich, bis wann das Gerät zurück sein soll. Uhrzeit in {{ zone }}.</p>
+    <div class="button-row">
+      <button type="submit" class="btn">Speichern</button>
+      <a class="btn-quiet" href="{{ back }}">Abbrechen</a>
+    </div>
+  </form>
+</section>
+{% endblock %}

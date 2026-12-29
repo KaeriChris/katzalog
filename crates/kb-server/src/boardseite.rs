@@ -16,17 +16,19 @@ use serde::Deserialize;
 
 use crate::{
     app::AppState,
+    aufgaben,
     boards::{self, DEFAULT_LISTS, Outcome, Refused},
     cards::{self, Row},
     db::DbError,
     eintrag::space_label,
     live::LiveView,
     notiz::{self, DeleteForm, NewQuery, Notice, Target},
-    pages::{self, Layout},
+    pages::{self, Layout, Section},
     quota::At,
     session::Current,
     spaces::{Denied, Role},
     suche::german_date,
+    teamboard,
 };
 
 /// Diese Kopfzeile schickt board.js mit; die Antwort ist dann nur ein Status
@@ -53,6 +55,8 @@ struct ListView {
     id: i64,
     title: String,
     cards: Vec<CardView>,
+    /// Für verliehene Geräte.
+    loans: bool,
     /// Vor dieser Liste landet sie bei „nach links“.
     left: Option<i64>,
     /// Bei „nach rechts“; `Some(None)`: ganz ans Ende.
@@ -70,6 +74,12 @@ struct BoardPage {
     space_name: String,
     lists: Vec<ListView>,
     can_write: bool,
+    /// Ist das das Team-Board? Dann stehen Name und Listen fest.
+    team: bool,
+    /// Gruppe, die es bearbeitet.
+    group: Option<String>,
+    /// Reiter „Team-Übersicht“ zeigen?
+    team_view: bool,
     live: LiveView,
     notice: Option<&'static str>,
 }
@@ -103,7 +113,7 @@ pub fn refused(state: &AppState, current: &Current, r: Refused, script: bool) ->
         Refused::Denied(Denied::Forbidden) => (
             StatusCode::FORBIDDEN,
             "Kein Zugriff",
-            "Dafür brauchst du in diesem Bereich die Rolle „Schreiben“.",
+            "Dafür brauchst du in diesem Bereich die Rolle „Schreiben“. Auf dem Team-Board darf das nur die Gruppe, die es bearbeitet.",
         ),
         Refused::No(m) => (StatusCode::UNPROCESSABLE_ENTITY, "Nicht gespeichert", m),
     };
@@ -250,6 +260,7 @@ fn list_views(lists: Vec<boards::List>, cards: Vec<Row>) -> Vec<ListView> {
             id: l.id,
             title: l.title,
             cards: Vec::new(),
+            loans: l.loans,
             left: i.checked_sub(1).and_then(|p| ids.get(p).copied()),
             right: (i + 1 < ids.len()).then(|| ids.get(i + 2).copied()),
         })
@@ -266,6 +277,15 @@ fn list_views(lists: Vec<boards::List>, cards: Vec<Row>) -> Vec<ListView> {
     out
 }
 
+/// Das Team-Board gehört zu den Aufgaben, andere Boards zum Arbeitsbereich.
+pub fn layout(state: &AppState, current: &Current, team: bool) -> Layout {
+    if team {
+        Layout::new(state, Some(Section::Aufgaben), current)
+    } else {
+        notiz::layout(state, current)
+    }
+}
+
 /// Board ansehen.
 pub async fn page(
     State(state): State<Arc<AppState>>,
@@ -280,21 +300,32 @@ pub async fn page(
     let loaded = db
         .call(move |c| {
             Ok(match boards::get(c, uid, id, Role::Read)? {
-                Ok(b) => Ok((b, boards::lists(c, id)?, cards::on_board(c, uid, id)?)),
+                Ok(b) => {
+                    let group = if b.space.team {
+                        teamboard::group_name(c)?
+                    } else {
+                        None
+                    };
+                    let lists = boards::lists(c, id)?;
+                    Ok((b, lists, cards::on_board(c, uid, id)?, group))
+                }
                 Err(d) => Err(d),
             })
         })
         .await;
-    let (board, lists, cards) = match loaded {
+    let (board, lists, cards, group) = match loaded {
         Ok(Ok(v)) => v,
         Ok(Err(d)) => return refused(&state, &current, d.into(), false),
         Err(e) => return db_error(&e),
     };
     pages::render_status(
         &BoardPage {
-            layout: notiz::layout(&state, &current),
+            layout: layout(&state, &current, board.space.team),
             csrf: current.csrf.clone(),
             id,
+            team: board.space.team,
+            group,
+            team_view: aufgaben::sees_team(&current),
             title: board.title,
             space_id: board.space.id,
             space_name: space_label(board.space.is_private(), &board.space.name),
