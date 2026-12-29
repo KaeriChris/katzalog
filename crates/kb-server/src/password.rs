@@ -1,7 +1,7 @@
 //! Passwort-Regeln und -Speicherung (ASVS 6.2, OWASP Password Storage).
 //!
-//! - Länge 10 bis 128 Zeichen mit mindestens einem Sonderzeichen, Abgleich mit
-//!   einer mitgelieferten Liste häufiger Passwörter.
+//! - Länge 10 bis 128 Zeichen mit mindestens einem Sonderzeichen, keine
+//!   Leerzeichen, Abgleich mit einer mitgelieferten Liste häufiger Passwörter.
 //! - Argon2id mit m = 46 MiB, t = 1, p = 1 (OWASP-Empfehlung).
 //! - Höchstens zwei Hash-Berechnungen gleichzeitig, damit viele Anmeldeversuche
 //!   den Speicher nicht erschöpfen.
@@ -43,6 +43,8 @@ pub enum Weakness {
     TooShort,
     /// Kein Sonderzeichen.
     NoSpecial,
+    /// Enthält ein Leerzeichen.
+    Space,
     /// Zu lang.
     TooLong,
     /// Steht in der Liste häufiger Passwörter.
@@ -62,6 +64,7 @@ impl Weakness {
             Self::TooShort => {
                 "Das Passwort braucht mindestens 10 Zeichen, davon mindestens ein Sonderzeichen."
             }
+            Self::Space => "Das Passwort darf keine Leerzeichen enthalten.",
             Self::NoSpecial => {
                 "Das Passwort braucht mindestens ein Sonderzeichen, zum Beispiel ! ? - oder #."
             }
@@ -76,8 +79,7 @@ impl Weakness {
     }
 }
 
-/// Enthält der Text ein Zeichen, das weder Buchstabe noch Ziffer ist? Auch ein
-/// Leerzeichen zählt, damit ein Satz aus mehreren Wörtern reicht.
+/// Enthält der Text ein Zeichen, das weder Buchstabe noch Ziffer ist?
 fn has_special(password: &str) -> bool {
     password.chars().any(|c| !c.is_alphanumeric())
 }
@@ -93,6 +95,9 @@ pub fn check_new(password: &str, repeat: &str, username: &str) -> Result<(), Wea
     }
     if chars > MAX_CHARS {
         return Err(Weakness::TooLong);
+    }
+    if password.chars().any(char::is_whitespace) {
+        return Err(Weakness::Space);
     }
     if !has_special(password) {
         return Err(Weakness::NoSpecial);
@@ -243,7 +248,7 @@ mod tests {
 
     #[test]
     fn rules() {
-        let good = "grüne Tasse auf dem Tisch";
+        let good = "grüne-Tasse-auf-dem-Tisch";
         assert_eq!(check_new(good, good, "anna"), Ok(()));
         assert_eq!(check_new("kurz", "kurz", "anna"), Err(Weakness::TooShort));
         let long = "a".repeat(129) + "b";
@@ -262,9 +267,13 @@ mod tests {
         assert_eq!(check_new(short, short, "anna"), Err(Weakness::TooShort));
         let plain = "grüneTasse4711";
         assert_eq!(check_new(plain, plain, "anna"), Err(Weakness::NoSpecial));
-        let named = "meine Anna ist die Beste";
+        // Leerzeichen sind gesperrt, auch am Rand und als geschütztes.
+        for spaced in ["grüne Tasse!", " Tasse#4711", "Tasse#\u{a0}4711"] {
+            assert_eq!(check_new(spaced, spaced, "anna"), Err(Weakness::Space));
+        }
+        let named = "meine-Anna-ist-die-Beste";
         assert_eq!(check_new(named, named, "anna"), Err(Weakness::ContainsName));
-        for app in ["Mein Katzalog Passwort", "Mein Knowledgebase Passwort"] {
+        for app in ["Mein-Katzalog-Passwort", "Mein-Knowledgebase-Passwort"] {
             assert_eq!(check_new(app, app, "bob"), Err(Weakness::ContainsName));
         }
         let rep = "#".repeat(16);
