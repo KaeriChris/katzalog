@@ -46,7 +46,6 @@ struct LoansPage {
     draft: Draft,
     /// Vorgaben für das Formular „Gerät verleihen“.
     loan: Loan,
-    team: bool,
     max_device: usize,
     max_borrower: usize,
     max_duration: usize,
@@ -101,7 +100,6 @@ async fn show(
             devices,
             draft,
             loan,
-            team: current.user.is_admin,
             max_device: loans::MAX_DEVICE,
             max_borrower: loans::MAX_BORROWER,
             max_duration: loans::MAX_DURATION,

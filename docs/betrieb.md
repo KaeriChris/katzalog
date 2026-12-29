@@ -243,7 +243,7 @@ Boards stehen im **Arbeitsbereich** über den Notizen und auf der Seite ihres Be
 - **Kommentare:** in Markdown (bis 5000 Zeichen), schreiben mit „Schreiben“. Ändern kann einen Kommentar nur, wer ihn geschrieben hat; löschen auch, wer den Bereich verwaltet. Wird ein Konto gelöscht, bleiben seine Kommentare ohne Namen stehen.
 - **Verknüpfungen:** Unter „Notizen und Dateien“ auf der Karte lassen sich Notizen und Dateien suchen und verknüpfen, auch aus anderen Bereichen. Das braucht „Schreiben“ an der Karte und „Lesen“ am Ziel; lösen ebenso. Notizen und Dateien zeigen unter „Verwendet in“ ihre Karten. Rechte entstehen dadurch nicht: Wer nur eine Seite lesen darf, sieht von der anderen nichts, auch nicht in der Zahl auf dem Board. Änderungen an Zielen in einem anderen Bereich meldet eine offene Karte nicht. Wird eine Seite gelöscht, verschwindet nur die Verknüpfung.
 - **Live:** Ein offenes Board zeigt Änderungen anderer sofort, angefangener Text bleibt dabei stehen. Offene Karten und Notizen melden, dass sich etwas geändert hat, und bieten das Neuladen an. Hat dort jemand das Formular zum Bearbeiten offen, steht der Name für alle mit Zugriff auf den Bereich dabei; gespeichert wird das nicht. Dafür hält jede sichtbare Seite eine Anfrage offen, höchstens 8 je Konto und zusammen höchstens die Hälfte von `KB_MAX_CONNECTIONS`. Darüber laufen nur ein Zähler und Namen, nie Inhalte. Eine offene Seite verlängert die Sitzung nicht. Ohne JavaScript und über den Grenzen geht alles wie sonst, nur mit Neuladen.
-- **Zuständige:** nur Personen mit Zugriff auf den Bereich. Wer den Bereich verlässt, ist dort für nichts mehr zuständig. Zuweisen, annehmen und ablehnen: siehe [Aufgaben](#aufgaben).
+- **Zuständige:** nur Personen mit Zugriff auf den Bereich. Wer den Bereich verlässt, ist dort für nichts mehr zuständig. Wer zugewiesen ist, ist sofort zuständig. Alle Aufgaben auf einen Blick: siehe [Aufgaben](#aufgaben).
 - **Löschen** ist endgültig. Eine Liste geht mit ihren Karten, aber nur, wenn darin noch dieselben liegen wie beim Bestätigen; ein Board geht mit allem darin. Im Protokoll steht, wer gelöscht hat, ohne Titel und Text.
 - **Grenzen:** 200 Boards je Bereich, 30 Listen und 2000 Karten je Board, 100 Punkte je Checkliste, 200 Kommentare und 50 Verknüpfungen je Karte (es zählen die, die man selbst sieht); „Verwendet in“ zeigt höchstens 100 Karten.
 
@@ -251,10 +251,8 @@ Boards stehen im **Arbeitsbereich** über den Notizen und auf der Seite ihres Be
 
 **Aufgaben** ist die Startseite. Eine Aufgabe ist eine offene Karte; die Seite sammelt sie aus allen Boards, die man lesen darf, das Dringendste zuerst.
 
-- **Neu für dich:** Wer jemandem eine Karte zuweist, fragt damit an. Die Person nimmt an oder lehnt ab, hier oder auf der Karte; dafür reicht „Lesen“. Die Antwort lässt sich ändern, solange die Karte offen ist. Wer sich selbst einträgt, hat angenommen.
-- **Aktiv:** angenommene Karten. **Frei:** Karten, für die niemand zuständig ist oder die alle abgelehnt haben, soweit man dort schreiben darf; „Übernehmen“ trägt einen selbst ein. **Von dir zugewiesen:** was man anderen gegeben hat, mit deren Antwort, Abgelehntes zuerst.
-- **Abgelehnt:** Die Person bleibt mit dem Vermerk auf der Karte stehen, zählt aber auf dem Board nicht mehr als zuständig. Weist man sie einzeln noch einmal zu, wird sie neu gefragt.
-- **Team-Übersicht** (nur Admins): wer wie viele Aufgaben hat, dazu die Aufgaben selbst und die freien, mit Filter nach Person und Antwort. Sie zeigt nur geteilte Bereiche, in denen man selbst Mitglied ist. Private Bereiche erscheinen dort nie.
+- **Aktiv:** Karten, für die man zuständig ist. **Frei:** Karten ohne Zuständige, soweit man dort schreiben darf; „Übernehmen“ trägt einen selbst ein. **Von dir zugewiesen:** was man anderen gegeben hat.
+- **Übersicht:** wer wie viele Aufgaben hat, dazu die Aufgaben selbst und die freien, mit Filter nach Person. Aufgaben aus privaten Bereichen erscheinen dort nie.
 - **Grenzen:** Jede Liste zeigt höchstens 200 Aufgaben, „Frei“ höchstens 50.
 
 ### Verleih

@@ -333,7 +333,6 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/karte/{id}/erledigt", post(karte::set_done))
         .route("/karte/{id}/verschieben", post(karte::move_to))
         .route("/karte/{id}/zustaendig", post(karte::assign))
-        .route("/karte/{id}/antwort", post(karte::answer))
         .route("/karte/{id}/erinnerungen", post(erinnerung::create))
         .route(
             "/karte/{id}/verknuepfen",

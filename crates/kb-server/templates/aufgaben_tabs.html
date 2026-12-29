@@ -1,7 +1,5 @@
 <nav class="tabs" aria-label="Aufgaben">
   <a href="/aufgaben"{% if tab == "meine" %} aria-current="page"{% endif %}>Meine Aufgaben</a>
-  {%- if team %}
-  <a href="/aufgaben/team"{% if tab == "team" %} aria-current="page"{% endif %}>Team-Übersicht</a>
-  {%- endif %}
+  <a href="/aufgaben/team"{% if tab == "team" %} aria-current="page"{% endif %}>Übersicht</a>
   <a href="/verleih"{% if tab == "verleih" %} aria-current="page"{% endif %}>Verleih</a>
 </nav>

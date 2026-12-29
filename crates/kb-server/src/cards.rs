@@ -34,7 +34,6 @@ pub const TOO_MANY_CARDS: &str =
     "Mehr als 2000 Karten je Board gehen nicht. Bitte zuerst alte Karten löschen.";
 pub const TOO_MANY_CHECKS: &str = "Mehr als 100 Punkte je Checkliste gehen nicht.";
 pub const NOT_A_MEMBER: &str = "Diese Person hat keinen Zugriff auf den Bereich.";
-pub const NOT_ASSIGNED: &str = "Du bist dieser Karte nicht (mehr) zugewiesen.";
 
 /// Eine Karte mit Text.
 #[derive(Debug, Clone)]
@@ -358,66 +357,19 @@ pub fn person(r: &rusqlite::Row<'_>) -> rusqlite::Result<Person> {
     })
 }
 
-/// Antwort einer zuständigen Person. Zuständig ist sie, bis sie ablehnt.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Answer {
-    /// Noch keine.
-    Open,
-    /// Angenommen oder selbst übernommen.
-    Accepted,
-    /// Abgelehnt: steht nur noch zur Übersicht da.
-    Declined,
-}
-
-impl Answer {
-    /// Wert in Formularen und in der DB.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Open => "open",
-            Self::Accepted => "accepted",
-            Self::Declined => "declined",
-        }
-    }
-
-    /// Liest einen Wert aus Formular oder DB.
-    pub fn parse(s: &str) -> Option<Self> {
-        [Self::Open, Self::Accepted, Self::Declined]
-            .into_iter()
-            .find(|a| a.as_str() == s)
-    }
-
-    /// Anzeigename.
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::Open => "noch keine Antwort",
-            Self::Accepted => "angenommen",
-            Self::Declined => "abgelehnt",
-        }
-    }
-}
-
-impl rusqlite::types::FromSql for Answer {
-    fn column_result(v: rusqlite::types::ValueRef<'_>) -> rusqlite::types::FromSqlResult<Self> {
-        Self::parse(v.as_str()?).ok_or(rusqlite::types::FromSqlError::InvalidType)
-    }
-}
-
-/// Wer einer Karte zugewiesen ist, mit Antwort.
+/// Wer für eine Karte zuständig ist.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Member {
     /// Person.
     pub person: Person,
-    /// Ihre Antwort.
-    pub answer: Answer,
     /// Wer sie zugewiesen hat; leer bei sich selbst und bei alten Zuweisungen.
     pub by: Option<String>,
 }
 
-/// Zugewiesene einer Karte, auch mit „abgelehnt“. Rechte prüft der Aufrufer mit
-/// [`get`].
+/// Zuständige einer Karte. Rechte prüft der Aufrufer mit [`get`].
 pub fn members(c: &Connection, id: i64) -> Result<Vec<Member>, DbError> {
     let mut stmt = c.prepare(&format!(
-        "SELECT {PERSON_COLS}, m.state, b.display_name FROM card_members m \
+        "SELECT {PERSON_COLS}, b.display_name FROM card_members m \
          JOIN users u ON u.id = m.user_id \
          LEFT JOIN users b ON b.id = m.assigned_by AND b.id <> m.user_id \
          WHERE m.card_id = ?1 ORDER BY u.display_name COLLATE NOCASE, u.id"
@@ -425,8 +377,7 @@ pub fn members(c: &Connection, id: i64) -> Result<Vec<Member>, DbError> {
     let rows = stmt.query_map([id], |r| {
         Ok(Member {
             person: person(r)?,
-            answer: r.get(3)?,
-            by: r.get(4)?,
+            by: r.get(3)?,
         })
     })?;
     Ok(rows.collect::<Result<_, _>>()?)
@@ -445,31 +396,6 @@ pub fn assignable(c: &Connection, space: i64) -> Result<Vec<Person>, DbError> {
     Ok(rows.collect::<Result<_, _>>()?)
 }
 
-/// Weist `who` zu. Wer sich selbst einträgt, hat damit angenommen; wer schon
-/// zugewiesen ist, bleibt es mit seiner Antwort, nach „abgelehnt“ wird neu gefragt.
-fn put_member(c: &Connection, user: i64, id: i64, who: i64) -> Result<(), DbError> {
-    let now = token::now();
-    if who == user {
-        c.execute(
-            "INSERT INTO card_members (card_id, user_id, state, assigned_by, assigned_at, answered_at) \
-             VALUES (?1, ?2, 'accepted', ?2, ?3, ?3) \
-             ON CONFLICT DO UPDATE SET state = 'accepted', answered_at = excluded.answered_at \
-             WHERE state <> 'accepted'",
-            [id, who, now],
-        )?;
-    } else {
-        c.execute(
-            "INSERT INTO card_members (card_id, user_id, state, assigned_by, assigned_at) \
-             VALUES (?1, ?2, 'open', ?3, ?4) \
-             ON CONFLICT DO UPDATE SET state = 'open', assigned_by = excluded.assigned_by, \
-                 assigned_at = excluded.assigned_at, answered_at = NULL \
-             WHERE state = 'declined'",
-            [id, who, user, now],
-        )?;
-    }
-    Ok(())
-}
-
 /// Macht `who` zuständig oder nimmt es zurück. Zuständig wird nur, wer den
 /// Bereich lesen darf; wer ihn verlässt, fällt durch einen Trigger heraus.
 pub fn assign(c: &mut Connection, user: i64, id: i64, who: i64, on: bool) -> Outcome<()> {
@@ -485,45 +411,13 @@ pub fn assign(c: &mut Connection, user: i64, id: i64, who: i64, on: bool) -> Out
         if spaces::require(c, who, card.board.space.id, Role::Read)?.is_err() {
             return Ok(Err(Refused::No(NOT_A_MEMBER)));
         }
-        put_member(c, user, id, who)?;
+        c.execute(
+            "INSERT INTO card_members (card_id, user_id, assigned_by, assigned_at) \
+             VALUES (?1, ?2, ?3, ?4) ON CONFLICT DO NOTHING",
+            [id, who, user, token::now()],
+        )?;
         Ok(Ok(()))
     })
-}
-
-/// Nimmt eine Zuweisung an oder lehnt sie ab. Das darf nur die Person selbst,
-/// dafür reicht „Lesen“. Die Antwort lässt sich später ändern.
-pub fn answer(c: &mut Connection, user: i64, id: i64, accept: bool) -> Outcome<()> {
-    let tx = c.transaction()?;
-    let card = match get(&tx, user, id, Role::Read)? {
-        Ok(k) => k,
-        Err(d) => return Ok(Err(d.into())),
-    };
-    let to = if accept {
-        Answer::Accepted
-    } else {
-        Answer::Declined
-    };
-    let there: bool = tx.query_row(
-        "SELECT EXISTS (SELECT 1 FROM card_members WHERE card_id = ?1 AND user_id = ?2)",
-        [id, user],
-        |r| r.get(0),
-    )?;
-    if !there {
-        return Ok(Err(Refused::No(NOT_ASSIGNED)));
-    }
-    let changed = tx.execute(
-        "UPDATE card_members SET state = ?3, answered_at = ?4 \
-         WHERE card_id = ?1 AND user_id = ?2 AND state <> ?3",
-        params![id, user, to.as_str(), token::now()],
-    )?;
-    if changed > 0 {
-        if !accept {
-            crate::reminders::forget_shared(&tx, user, id)?;
-        }
-        touch(&tx, &card)?;
-    }
-    tx.commit()?;
-    Ok(Ok(()))
 }
 
 // ------------------------------------------------------- Checkliste
@@ -646,7 +540,7 @@ pub struct Row {
     pub links: i64,
     /// Tags.
     pub tags: Vec<String>,
-    /// Zuständige, ohne die, die abgelehnt haben.
+    /// Zuständige.
     pub members: Vec<Person>,
 }
 
@@ -666,7 +560,7 @@ pub fn on_board(c: &Connection, user: i64, board: i64) -> Result<Vec<Row>, DbErr
     let mut members: HashMap<i64, Vec<Person>> = HashMap::new();
     let mut stmt = c.prepare(&format!(
         "SELECT {PERSON_COLS}, k.entry_id FROM {CARDS} \
-         JOIN card_members m ON m.card_id = k.entry_id AND m.state <> 'declined' \
+         JOIN card_members m ON m.card_id = k.entry_id \
          JOIN users u ON u.id = m.user_id \
          ORDER BY u.display_name COLLATE NOCASE, u.id"
     ))?;
@@ -1071,38 +965,21 @@ pub(crate) mod tests {
     }
 
     #[tokio::test]
-    async fn people_answer_for_themselves() {
+    async fn assigned_means_responsible() {
         with_board(|c, w| {
             let k = card(c, &w, 0, "Karte");
-            let state = |c: &Connection| -> Vec<(String, Answer, Option<String>)> {
+            let state = |c: &Connection| -> Vec<(String, Option<String>)> {
                 let all = members(c, k).unwrap();
-                all.into_iter()
-                    .map(|m| (m.person.name, m.answer, m.by))
-                    .collect()
+                all.into_iter().map(|m| (m.person.name, m.by)).collect()
             };
-            let bob = |a, by: &str| vec![("bob".to_owned(), a, Some(by.to_owned()))];
-            assert_eq!(answer(c, w.bob, k, true)?, Err(Refused::No(NOT_ASSIGNED)));
             assign(c, w.anna, k, w.bob, true)?.unwrap();
-            assert_eq!(state(c), bob(Answer::Open, "anna"));
-            // „Lesen“ reicht zum Antworten; ohne Zugriff gibt es die Karte nicht.
-            assert_eq!(
-                answer(c, w.eve, k, true)?,
-                Err(Refused::Denied(Denied::NotFound))
-            );
-            let before = get(c, w.anna, k, Role::Read)?.unwrap().revision;
-            answer(c, w.bob, k, false)?.unwrap();
-            assert_eq!(state(c), bob(Answer::Declined, "anna"));
-            assert!(get(c, w.anna, k, Role::Read)?.unwrap().revision > before);
-            assert!(on_board(c, w.anna, w.board)?[0].members.is_empty());
-            // Noch einmal zuweisen fragt neu.
+            // Noch einmal zuweisen ändert nichts; sich selbst trägt man ohne Vermerk ein.
             assign(c, w.anna, k, w.bob, true)?.unwrap();
-            assert_eq!(state(c), bob(Answer::Open, "anna"));
-            answer(c, w.bob, k, true)?.unwrap();
-            assign(c, w.anna, k, w.bob, true)?.unwrap();
-            assert_eq!(state(c), bob(Answer::Accepted, "anna"));
-            // Sich selbst eintragen gilt als angenommen.
             assign(c, w.anna, k, w.anna, true)?.unwrap();
-            assert_eq!(state(c)[0], ("anna".into(), Answer::Accepted, None));
+            assert_eq!(
+                state(c),
+                [("anna".into(), None), ("bob".into(), Some("anna".into()))]
+            );
             Ok(())
         })
         .await;
