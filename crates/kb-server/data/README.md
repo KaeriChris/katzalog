@@ -2,11 +2,13 @@
 
 ## `common-passwords.txt`
 
-Häufige Passwörter mit 15 bis 128 Zeichen, kleingeschrieben, sortiert, ohne
+Häufige Passwörter mit 10 bis 128 Zeichen, kleingeschrieben, sortiert, ohne
 Doppelte. Neue Passwörter werden dagegen geprüft (ASVS 6.2.11).
-Kürzere Einträge fehlen bewusst, weil die App ohnehin mindestens 15 Zeichen verlangt.
+Kürzere Einträge fehlen bewusst, weil die App ohnehin mindestens 10 Zeichen verlangt,
+Einträge unter 15 Zeichen stehen nur mit Sonderzeichen drin, weil sie sonst schon
+daran scheitern.
 
-Quelle: [SecLists](https://github.com/danielmiessler/SecLists) (MIT-Lizenz, siehe `SecLists-LICENSE`,
+Quelle ab 15 Zeichen: [SecLists](https://github.com/danielmiessler/SecLists) (MIT-Lizenz, siehe `SecLists-LICENSE`,
 Copyright (c) 2018 Daniel Miessler), Commit
 `5f007371eecc99c4a2c335b806f78cf5fc03cf57` vom 18.12.2026, Ordner
 `Passwords/Common-Credentials`:
@@ -18,3 +20,7 @@ Copyright (c) 2018 Daniel Miessler), Commit
 
 Erzeugt mit: UTF-8 dekodieren (ungültige Zeilen verwerfen), `str.lower()`,
 Länge 15 bis 128, nur druckbare Zeichen ohne Rand-Leerzeichen, nach Bytes sortieren.
+
+Quelle für 10 bis 14 Zeichen: `django/contrib/auth/common-passwords.txt.gz` aus
+[Django](https://pypi.org/project/Django/6.1.4/) 6.1.4 (BSD-Lizenz, siehe `Django-LICENSE`),
+nur Einträge mit mindestens einem Zeichen, das weder Buchstabe noch Ziffer ist.

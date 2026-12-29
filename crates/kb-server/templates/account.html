@@ -66,8 +66,8 @@
       <input name="current" type="password" autocomplete="current-password" maxlength="512" required>
     </label>
     <label>Neues Passwort
-      <input name="password" type="password" autocomplete="new-password" minlength="{{ min_password }}" maxlength="128" required data-strength="pw-meter">
-      <span class="meter" id="pw-meter" aria-live="polite"><span class="meter-bar"></span><span class="meter-text">Mindestens {{ min_password }} Zeichen.</span></span>
+      <input name="password" type="password" autocomplete="new-password" minlength="{{ min_password }}" maxlength="128" required data-special data-strength="pw-meter">
+      <span class="meter" id="pw-meter" aria-live="polite"><span class="meter-bar"></span><span class="meter-text">Mindestens {{ min_password }} Zeichen und ein Sonderzeichen.</span></span>
     </label>
     <label>Neues Passwort wiederholen
       <input name="password2" type="password" autocomplete="new-password" minlength="{{ min_password }}" maxlength="128" required>

@@ -77,8 +77,8 @@
       <input name="display_name" value="{{ v.new_display_name }}" maxlength="64">
     </label>
     <label>Erstes Passwort
-      <input name="password" type="password" autocomplete="new-password" minlength="{{ min_password }}" maxlength="128" required data-strength="new-meter">
-      <span class="meter" id="new-meter" aria-live="polite"><span class="meter-bar"></span><span class="meter-text">Mindestens {{ min_password }} Zeichen. Bei der ersten Anmeldung wählt die Person ein eigenes.</span></span>
+      <input name="password" type="password" autocomplete="new-password" minlength="{{ min_password }}" maxlength="128" required data-special data-strength="new-meter">
+      <span class="meter" id="new-meter" aria-live="polite"><span class="meter-bar"></span><span class="meter-text">Mindestens {{ min_password }} Zeichen und ein Sonderzeichen. Bei der ersten Anmeldung wählt die Person ein eigenes.</span></span>
     </label>
     <label>Passwort wiederholen
       <input name="password2" type="password" autocomplete="new-password" minlength="{{ min_password }}" maxlength="128" required>

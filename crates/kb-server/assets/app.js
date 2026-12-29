@@ -48,7 +48,7 @@
   function strength(input) {
     var box = document.getElementById(input.getAttribute("data-strength"));
     if (!box) return;
-    var min = parseInt(input.getAttribute("data-min") || input.getAttribute("minlength") || "15", 10);
+    var min = parseInt(input.getAttribute("data-min") || input.getAttribute("minlength") || "10", 10);
     var text = box.querySelector(".meter-text");
     var initial = text.textContent;
     input.addEventListener("input", function () {
@@ -58,6 +58,7 @@
       var level, msg, color;
       if (n === 0) { level = 0; msg = initial; color = ""; }
       else if (n < min) { level = Math.round(n / min * 40); msg = "Noch " + (min - n) + " Zeichen."; color = "var(--danger)"; }
+      else if (input.hasAttribute("data-special") && !/[^\p{L}\p{N}]/u.test(v)) { level = 50; msg = "Es fehlt noch ein Sonderzeichen."; color = "var(--danger)"; }
       else if (n < min + 5 && words < 3) { level = 65; msg = "Ausreichend. Länger ist besser."; color = "var(--warn)"; }
       else { level = 100; msg = "Stark."; color = ""; }
       box.style.setProperty("--level", level + "%");

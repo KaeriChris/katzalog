@@ -22,8 +22,11 @@ use crate::{
 pub const MAX_NAME: usize = 64;
 /// Tiefste Verschachtelung freier Ordner unter der festen Struktur.
 pub const MAX_FREE_DEPTH: usize = 12;
-/// So viele freie Ordner gehen je Bereich. Wo es schon mehr gibt, bleiben sie.
+/// So viele freie Ordner gehen je geteiltem Bereich. Wo es schon mehr gibt,
+/// bleiben sie.
 pub const MAX_FREE: i64 = 1300;
+/// So viele im privaten Bereich eines Kontos.
+pub const MAX_FREE_PRIVATE: i64 = 200;
 /// Schutz gegen kaputte Elternketten beim Hochlaufen.
 const MAX_WALK: usize = 64;
 /// Schlüssel der Grundstruktur in `meta`.
@@ -149,8 +152,10 @@ pub enum Refusal {
     FixedLevel,
     /// Zu tief verschachtelt.
     TooDeep,
-    /// Der Bereich hat schon [`MAX_FREE`] freie Ordner.
+    /// Der geteilte Bereich hat schon [`MAX_FREE`] freie Ordner.
     TooManyFolders,
+    /// Der private Bereich hat schon [`MAX_FREE_PRIVATE`] freie Ordner.
+    TooManyPrivate,
     /// Feste Ordner lassen sich nicht umbenennen.
     Fixed,
     /// Ziel passt nicht (anderer Bereich, nicht unter dem festen Ordner).
@@ -200,6 +205,9 @@ impl Refusal {
             Self::TooDeep => "So tief lassen sich Ordner nicht verschachteln.",
             Self::TooManyFolders => {
                 "Mehr als 1300 eigene Ordner je Bereich gehen nicht. Lösche leere Ordner, die niemand mehr braucht."
+            }
+            Self::TooManyPrivate => {
+                "Mehr als 200 eigene Ordner gehen im privaten Bereich nicht. Lösche leere Ordner, die du nicht mehr brauchst."
             }
             Self::Fixed => "Feste Ordner heißen wie ihre Dokumentart bzw. ihr Jahr.",
             Self::BadTarget => "Dieser Ordner passt nicht zum Eintrag.",
@@ -518,13 +526,19 @@ pub fn create_free(
     if free_name_taken(&tx, space, parent, &name, 0)? {
         return Ok(Ok(Err(Refusal::Taken)));
     }
-    let free: i64 = tx.query_row(
-        "SELECT count(*) FROM folders WHERE space_id = ?1 AND fixed IS NULL",
+    let (free, private): (i64, bool) = tx.query_row(
+        "SELECT (SELECT count(*) FROM folders WHERE space_id = s.id AND fixed IS NULL), \
+         s.kind = 'private' FROM spaces s WHERE s.id = ?1",
         [space],
-        |r| r.get(0),
+        |r| Ok((r.get(0)?, r.get(1)?)),
     )?;
-    if free >= MAX_FREE {
-        return Ok(Ok(Err(Refusal::TooManyFolders)));
+    let (max, refusal) = if private {
+        (MAX_FREE_PRIVATE, Refusal::TooManyPrivate)
+    } else {
+        (MAX_FREE, Refusal::TooManyFolders)
+    };
+    if free >= max {
+        return Ok(Ok(Err(refusal)));
     }
     tx.execute(
         "INSERT INTO folders (id, space_id, parent_id, name, created_by, created_at) \
@@ -981,13 +995,29 @@ mod tests {
                 "WITH RECURSIVE n (i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ?3) \
                  INSERT INTO folders (space_id, parent_id, name, created_at) \
                  SELECT ?1, ?2, printf('%04d', i), 0 FROM n",
-                params![own, leaf, MAX_FREE],
+                params![own, leaf, MAX_FREE_PRIVATE],
             )?;
-            let full = Ok(Err(Refusal::TooManyFolders));
+            let full = Ok(Err(Refusal::TooManyPrivate));
             assert_eq!(create_free(c, anna, own, leaf, "neu")?, full);
             // Andere Bereiche und feste Ordner sind nicht betroffen.
             let there = fixed_leaf(c, team, None, 2025, anna)?;
             create_free(c, anna, team, there, "neu")?.unwrap().unwrap();
+            // Geteilte haben eine eigene, höhere Grenze.
+            let fill = |c: &Connection, from: i64, to: i64| {
+                c.execute(
+                    "WITH RECURSIVE n (i) AS (SELECT ?3 UNION ALL SELECT i + 1 FROM n WHERE i < ?4) \
+                     INSERT INTO folders (space_id, parent_id, name, created_at) \
+                     SELECT ?1, ?2, printf('%04d', i), 0 FROM n",
+                    params![team, there, from, to],
+                )
+            };
+            fill(c, 1, MAX_FREE_PRIVATE)?;
+            create_free(c, anna, team, there, "weiter")?.unwrap().unwrap();
+            fill(c, MAX_FREE_PRIVATE + 1, MAX_FREE - 2)?;
+            assert_eq!(
+                create_free(c, anna, team, there, "voll")?,
+                Ok(Err(Refusal::TooManyFolders))
+            );
             fixed_leaf(c, own, None, 2024, anna)?;
             // Umbenennen und Löschen gehen weiter, danach ist wieder Platz.
             rename_free(c, anna, deep, "tiefer")?.unwrap().unwrap();
@@ -1015,7 +1045,7 @@ mod tests {
                     true
                 )
             );
-            let all = usize::try_from(MAX_FREE).unwrap();
+            let all = usize::try_from(MAX_FREE_PRIVATE).unwrap();
             let (list, more) = labels(all)?;
             assert_eq!((list.len(), more), (all + 1, false));
             assert!(labels(all - 1)?.1);
