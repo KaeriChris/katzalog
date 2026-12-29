@@ -9,10 +9,10 @@ use std::{io::Write as _, os::unix::fs::OpenOptionsExt as _, path::Path};
 use zeroize::Zeroizing;
 
 use crate::{
-    boards, books, cards, comments,
+    boards, cards, comments,
     db::{self, Db, DbError},
     entries::{self, Details, NewFile},
-    fields, folders, links, password, reminders,
+    fields, folders, links, notes, password, reminders,
     schedule::{self, Repeat, Rule},
     token, users,
 };
@@ -342,8 +342,8 @@ fn remind(c: &mut rusqlite::Connection, user: i64, card: i64) -> boards::Outcome
     Ok(reminders::create(c, user, card, false, &rule, yesterday - 24 * 3600)?.map(|_| ()))
 }
 
-/// Kapitel des Beispiel-Buchs: Titel und Text.
-const CHAPTERS: [(&str, &str); 3] = [
+/// Beispiel-Notizen: Titel und Text.
+const NOTES: [(&str, &str); 3] = [
     (
         "Boden vorbereiten",
         "Im März lockern, Steine heraussammeln und **Kompost** einarbeiten.\n\n- Grabegabel\n- drei Eimer Kompost je Beet",
@@ -358,16 +358,11 @@ const CHAPTERS: [(&str, &str); 3] = [
     ),
 ];
 
-/// Legt das Beispiel-Buch an.
-fn seed_book(c: &mut rusqlite::Connection, w: &World) -> Result<Result<(), SeedError>, DbError> {
-    let failed = |_| SeedError("Buch nicht angelegt".into());
-    let book = match books::create(c, w.anna, w.common, "Gartenhandbuch")? {
-        Ok(b) => b,
-        Err(r) => return Ok(Err(failed(r))),
-    };
-    for (title, body) in CHAPTERS {
-        if let Err(r) = books::create_chapter(c, w.anna, book, title, body)? {
-            return Ok(Err(failed(r)));
+/// Legt die Beispiel-Notizen an.
+fn seed_notes(c: &mut rusqlite::Connection, w: &World) -> Result<Result<(), SeedError>, DbError> {
+    for (title, body) in NOTES {
+        if notes::create(c, w.anna, w.common, title, body)?.is_err() {
+            return Ok(Err(SeedError("Notiz nicht angelegt".into())));
         }
     }
     Ok(Ok(()))
@@ -512,7 +507,7 @@ pub async fn seed(db: &Db) -> Result<bool, SeedError> {
     db.call(move |c| {
         Ok(match seed_board(c, &w)? {
             Ok(()) => match seed_team(c, &w)? {
-                Ok(()) => seed_book(c, &w)?,
+                Ok(()) => seed_notes(c, &w)?,
                 Err(e) => Err(e),
             },
             Err(e) => Err(e),
@@ -592,12 +587,8 @@ mod tests {
             .unwrap();
         let shown: Vec<_> = boards.iter().map(|b| (&*b.title, b.open)).collect();
         assert_eq!(shown, [("Gartenjahr", 4)]);
-        let books = db
-            .call(move |c| books::list(c, ben, None, 9))
-            .await
-            .unwrap();
-        let shown: Vec<_> = books.iter().map(|b| (&*b.title, b.chapters)).collect();
-        assert_eq!(shown, [("Gartenhandbuch", 3)]);
+        let notes = db.call(move |c| notes::recent(c, ben, 9)).await.unwrap();
+        assert_eq!(notes.len(), 3);
     }
 
     #[tokio::test]

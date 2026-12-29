@@ -100,7 +100,7 @@ pub fn refused(state: &AppState, current: &Current, r: Refused, script: bool) ->
         Refused::Denied(Denied::NotFound) => (
             StatusCode::NOT_FOUND,
             "Nicht gefunden",
-            "Dieses Board, dieses Buch oder diese Karte gibt es nicht, oder du hast keinen Zugriff.",
+            "Dieses Board oder diese Karte gibt es nicht, oder du hast keinen Zugriff.",
         ),
         Refused::Denied(Denied::Forbidden) => (
             StatusCode::FORBIDDEN,

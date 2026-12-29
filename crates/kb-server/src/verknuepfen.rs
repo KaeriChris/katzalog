@@ -22,7 +22,6 @@ use crate::{
     entries::Kind,
     links::{self, Target},
     pages::{self, Layout},
-    recent::LinkFor,
     search::{self, Filter},
     session::Current,
     spaces::{Denied, Role},
@@ -102,9 +101,7 @@ pub async fn search(
     }
     // Ein Zeichen mehr, damit die Prüfung „zu lang“ noch erkennt.
     let q = q.chars().take(search::MAX_QUERY + 1).collect();
-    state
-        .recent
-        .set_link(current.token_hash, LinkFor::Card(id), q);
+    state.recent.set_link(current.token_hash, id, q);
     Redirect::to(&format!("/karte/{id}/verknuepfen/suche")).into_response()
 }
 
@@ -114,7 +111,7 @@ pub async fn hits(
     Extension(current): Extension<Current>,
     Path(id): Path<i64>,
 ) -> Response {
-    match state.recent.link(current.token_hash, LinkFor::Card(id)) {
+    match state.recent.link(current.token_hash, id) {
         Some(q) => show(&state, &current, id, &q).await,
         None => Redirect::to(&format!("/karte/{id}/verknuepfen")).into_response(),
     }
@@ -129,11 +126,11 @@ pub async fn page(
     show(&state, &current, id, "").await
 }
 
-/// Sucht Einträge, die sich hinzufügen lassen: von der Karte und vom Buch aus.
+/// Sucht Einträge, die sich hinzufügen lassen.
 /// `open` prüft das Recht am Ziel und liefert es mit dem passenden Filter. Der
 /// Text ist die Meldung zu einer Eingabe, mit der sich nicht suchen lässt; `Err`
 /// ist die fertige Antwort.
-pub async fn candidates<T: Send + 'static>(
+async fn candidates<T: Send + 'static>(
     state: &AppState,
     current: &Current,
     raw: &str,
@@ -158,7 +155,7 @@ pub async fn candidates<T: Send + 'static>(
                 Ok(v) => v,
                 Err(d) => return Ok(Err(d)),
             };
-            // Auszüge zeigt keine der beiden Seiten.
+            // Auszüge zeigt die Seite nicht.
             let found = match words {
                 Some(w) => search::find(c, uid, &w, &filter, 0)?,
                 None => search::Found::default(),

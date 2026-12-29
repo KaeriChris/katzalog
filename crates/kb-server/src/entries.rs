@@ -2084,7 +2084,7 @@ mod tests {
     /// Alte Formulare kennen nur die Nummer. Sie darf nie etwas Neues treffen.
     #[tokio::test]
     async fn numbers_are_never_reused() {
-        use crate::{boards, books, cards, comments, folders, notes, rules, views};
+        use crate::{boards, cards, comments, folders, notes, rules, views};
         let (_d, db) = setup();
         let w = world(&db).await;
         let first = store_file(&db, w.anna, file(w.shared, "a"), &b"eins"[..], 100)
@@ -2176,7 +2176,13 @@ mod tests {
                         .unwrap();
                 }),
                 ("books", &|c| {
-                    books::create(c, anna, space, "Buch").unwrap().unwrap();
+                    // Wie `groups` unten: aus einer früheren Fassung, unbenutzt.
+                    c.execute(
+                        "INSERT INTO books (id, space_id, title, created_at, updated_at) \
+                         VALUES ((SELECT id + 1 FROM last_ids WHERE name = 'books'), ?1, 'x', 0, 0)",
+                        [space],
+                    )
+                    .unwrap();
                 }),
                 ("board_lists", &|c| {
                     boards::add_list(c, anna, board, "Neu").unwrap().unwrap();

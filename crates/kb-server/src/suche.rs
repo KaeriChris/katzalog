@@ -349,7 +349,6 @@ impl Search {
             to,
             field,
             linkable_to: None,
-            no_book: false,
             title_word: None,
         };
         if tag.is_some() && filter.tag.is_none() {

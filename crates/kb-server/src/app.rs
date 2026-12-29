@@ -18,7 +18,7 @@ use tower_http::timeout::TimeoutLayer;
 
 use crate::{
     ablage, ablage_admin, access, account, admin, admin_backup, admission, aehnlich, assets,
-    aufgaben, auth, bereiche, bestaetigen, boardseite, buch,
+    aufgaben, auth, bereiche, bestaetigen, boardseite,
     config::{Config, TlsMode},
     eintrag,
     embedder::Embedder,
@@ -248,7 +248,6 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/suche/ansichten/{id}", post(suche::open_view))
         .route("/suche/ansichten/{id}/loeschen", post(suche::delete_view))
         .route("/notizen", get(notiz::list))
-        .route("/buecher", get(buch::list))
         .route("/boards", get(boardseite::list))
         .route("/team-board", get(boardseite::team))
         .route(
@@ -288,21 +287,6 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/board/{id}/name", post(boardseite::rename))
         .route("/board/{id}/loeschen", post(boardseite::delete))
         .route("/board/{id}/listen", post(boardseite::add_list))
-        .route("/buch/neu", get(buch::new_page).post(buch::create))
-        .route("/buch/{id}", get(buch::page))
-        .route("/buch/{id}/live", get(live::book))
-        .route("/buch/{id}/name", post(buch::rename))
-        .route("/buch/{id}/loeschen", post(buch::delete))
-        .route(
-            "/buch/{id}/notizen",
-            get(buch::choose_page).post(buch::add_notes),
-        )
-        .route(
-            "/buch/{id}/notizen/suche",
-            get(buch::hits).post(buch::search),
-        )
-        .route("/buch/{id}/kapitel/{note}", post(buch::move_chapter))
-        .route("/notiz/{id}/buch", post(buch::assign))
         .route("/liste/{id}/name", post(boardseite::rename_list))
         .route("/liste/{id}/verschieben", post(boardseite::move_list))
         .route("/liste/{id}/loeschen", post(boardseite::delete_list))

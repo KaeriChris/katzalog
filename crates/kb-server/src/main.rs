@@ -18,8 +18,6 @@ mod bestaetigen;
 mod blobs;
 mod boards;
 mod boardseite;
-mod books;
-mod buch;
 mod cards;
 mod comments;
 mod config;
