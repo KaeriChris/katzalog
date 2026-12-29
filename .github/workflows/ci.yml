@@ -5,7 +5,7 @@ name: CI
 
 on:
   push:
-    branches: [main, 1-team-slim]
+    branches: [main]
   pull_request:
   schedule:
     - cron: "17 4 * * 1"  # montags, neue RustSec-Meldungen und Debian-Updates

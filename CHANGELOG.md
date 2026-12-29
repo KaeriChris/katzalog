@@ -2,9 +2,11 @@
 
 Eine Überschrift je Version. Der Abschnitt wird beim Release zur Beschreibung auf GitHub.
 
-## Noch nicht veröffentlicht
+## 1.0.0
 
-- **Ohne Gruppen und Vorgesetzte:** Es gibt nur noch Admins und Benutzer. Karten weist man einzelnen Personen zu, das Zuweisen ganzer Gruppen und die Rolle „Vorgesetzt“ entfallen. Vorhandene Zuweisungen bleiben. Schon angelegte Gruppen bleiben unbenutzt in der Datenbank, die Struktur der Datenbank ändert sich nicht.
+Die schlanke Fassung für kleine Teams: Ablage, Suche und Kanban, ohne Gruppen, Vorgesetzte und Bücher. Vor dem Update ein Backup erstellen und herunterladen.
+
+- **Ohne Gruppen und Vorgesetzte:** Es gibt nur noch Admins und Benutzer. Karten weist man einzelnen Personen zu, das Zuweisen ganzer Gruppen und die Rolle „Vorgesetzt“ entfallen. Vorhandene Zuweisungen bleiben. Schon angelegte Gruppen bleiben unbenutzt in der Datenbank.
 - **Aufgaben ohne Annehmen und Ablehnen:** Wer eine Karte zugewiesen bekommt, ist sofort zuständig. Die Übersicht, wer welche Aufgaben hat, sehen jetzt alle.
 - **Eine gemeinsame Ablage:** Es gibt nur noch die gemeinsame Ablage für alle und den privaten Bereich. Weitere geteilte Bereiche, Einladungen und einzelne Rollen entfallen. Alle Konten dürfen in der gemeinsamen Ablage ablegen, ändern und suchen. Bereiche, die es schon gibt, bleiben für ihre bisherigen Mitglieder offen, lassen sich aber nicht mehr verwalten.
 - **Übersichtliches Menü:** Oben stehen nur noch Ablage, Suche und Kanban, alles Weitere als Reiter darunter. Ordner, Notizen, Galerie, Hochladen und „Später sortieren“ sind in der Ablage, Aufgaben, Boards und Verleih im Kanban.
