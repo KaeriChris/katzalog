@@ -17,6 +17,10 @@ INSERT INTO board_lists (id, board_id, title, position)
 SELECT (SELECT id + 1 FROM last_ids WHERE name = 'board_lists'), id, 'Langfristig', 2
 FROM boards WHERE team = 1;
 
+-- Archiv: Seit wann die Karte abgelegt ist (Unix-Sekunden).
+ALTER TABLE cards ADD COLUMN archived_at INTEGER;
+CREATE INDEX cards_archived ON cards (archived_at, entry_id) WHERE archived_at IS NOT NULL;
+
 -- Es bleibt, auch bei einem Fehler im Code.
 CREATE TRIGGER boards_keep_team BEFORE DELETE ON boards WHEN OLD.team = 1
 BEGIN

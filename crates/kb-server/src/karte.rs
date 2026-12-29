@@ -72,6 +72,8 @@ struct CardPage {
     /// Text für „Neuer Kommentar“, wenn er nicht gespeichert werden konnte.
     new_comment: CommentDraft,
     max_comment: usize,
+    /// Im Archiv seit.
+    archived: Option<String>,
     live: LiveView,
     notice: Option<&'static str>,
 }
@@ -245,6 +247,7 @@ async fn show(
             due: card.due.as_deref().map(german_date),
             html: markdown::render(&card.body, &titles),
             can_write: card.board.space.role >= Role::Write,
+            archived: card.archived_at.map(token::format_utc),
             draft: drafts.card.unwrap_or_else(|| Draft {
                 title: e.title.clone(),
                 body: card.body.clone(),
@@ -284,6 +287,8 @@ pub async fn page(
         Some("gespeichert") => Some("Gespeichert."),
         Some("verschoben") => Some("Verschoben."),
         Some("tags") => Some("Tags gespeichert."),
+        Some("archiviert") => Some("Liegt jetzt im Archiv."),
+        Some("zurueck") => Some("Zurück auf dem Board."),
         Some("erinnerung") => Some("Erinnerung angelegt."),
         Some("erinnerung-weg") => Some("Erinnerung gelöscht."),
         _ => None,
@@ -409,6 +414,34 @@ pub async fn set_done(
         cards::set_done(c, uid, id, on)
     });
     back(id, res.await, "")
+}
+
+/// Formular: ins Archiv oder zurück.
+#[derive(Debug, Deserialize)]
+pub struct ArchiveForm {
+    csrf: String,
+    /// `ja` oder `nein`.
+    on: String,
+    /// `archiv`: Das Formular stand im Archiv, sonst auf der Karte.
+    #[serde(default)]
+    from: String,
+}
+
+/// Eine Karte ins Archiv legen oder zurückholen.
+pub async fn archive(
+    State(state): State<Arc<AppState>>,
+    Extension(current): Extension<Current>,
+    Path(id): Path<i64>,
+    Form(f): Form<ArchiveForm>,
+) -> Response {
+    let on = f.on == "ja";
+    let res = change(&state, &current, &f.csrf, false, None, move |c, uid| {
+        cards::archive(c, uid, id, on)
+    });
+    match res.await {
+        Ok(()) if f.from == "archiv" => done(false, "/team-board/archiv?ok=zurueck"),
+        res => back(id, res, if on { "?ok=archiviert" } else { "?ok=zurueck" }),
+    }
 }
 
 /// Formular: Karte verschieben.

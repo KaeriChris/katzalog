@@ -250,6 +250,7 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/notizen", get(notiz::list))
         .route("/boards", get(boardseite::list))
         .route("/team-board", get(boardseite::team))
+        .route("/team-board/archiv", get(boardseite::archive))
         .route(
             "/notiz/neu",
             get(notiz::new_page)
@@ -310,6 +311,7 @@ pub fn router(state: Arc<AppState>) -> Router {
         )
         .route("/karte/{id}/termin", post(karte::due))
         .route("/karte/{id}/erledigt", post(karte::set_done))
+        .route("/karte/{id}/archiv", post(karte::archive))
         .route("/karte/{id}/verschieben", post(karte::move_to))
         .route("/karte/{id}/zustaendig", post(karte::assign))
         .route("/karte/{id}/erinnerungen", post(erinnerung::create))

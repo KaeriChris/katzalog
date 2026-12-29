@@ -10,6 +10,7 @@ use std::collections::HashSet;
 use rusqlite::{Connection, OptionalExtension, params};
 
 use crate::{
+    cards::OPEN,
     db::{self, DbError},
     spaces::{self, Denied, Role, Space},
     text, token,
@@ -371,7 +372,7 @@ pub fn recent(
     let mut stmt = c.prepare(&format!(
         "SELECT b.id, b.title, s.name, s.kind = 'private', b.updated_at, \
                 (SELECT count(*) FROM board_lists l JOIN cards k ON k.list_id = l.id \
-                 WHERE l.board_id = b.id AND k.done_at IS NULL) \
+                 WHERE l.board_id = b.id AND {OPEN}) \
          FROM boards b JOIN spaces s ON s.id = b.space_id \
          WHERE b.team = 0 AND b.space_id IN ({}) AND (?3 IS NULL OR b.space_id = ?3) \
          ORDER BY b.updated_at DESC, b.id DESC LIMIT ?2",

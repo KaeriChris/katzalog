@@ -33,6 +33,7 @@ pub const BAD_DATE: &str = "Bitte ein gültiges Datum eingeben.";
 pub const TOO_MANY_CARDS: &str =
     "Mehr als 2000 Karten je Board gehen nicht. Bitte zuerst alte Karten löschen.";
 pub const TOO_MANY_CHECKS: &str = "Mehr als 100 Punkte je Checkliste gehen nicht.";
+pub const ONLY_TEAM: &str = "Ein Archiv gibt es nur auf dem Team-Board.";
 pub const NOT_A_MEMBER: &str = "Diese Person hat keinen Zugriff auf den Bereich.";
 
 /// Eine Karte mit Text.
@@ -50,6 +51,8 @@ pub struct Card {
     pub overdue: bool,
     /// Erledigt seit (Unix-Sekunden).
     pub done_at: Option<i64>,
+    /// Im Archiv seit (Unix-Sekunden).
+    pub archived_at: Option<i64>,
     /// Stand von Titel und Beschreibung.
     pub version: i64,
     /// Markdown.
@@ -58,8 +61,12 @@ pub struct Card {
     pub revision: i64,
 }
 
+/// Offen: weder erledigt noch im Archiv.
+pub const OPEN: &str = "(k.done_at IS NULL AND k.archived_at IS NULL)";
+
 /// Überfällig ist eine offene Karte ab dem Tag nach dem Termin (UTC).
-pub const OVERDUE: &str = "coalesce(k.due_date < date('now') AND k.done_at IS NULL, 0)";
+pub const OVERDUE: &str = "coalesce(k.due_date < date('now') AND k.done_at IS NULL \
+     AND k.archived_at IS NULL, 0)";
 
 /// Liest eine Karte (braucht mindestens `need`).
 pub fn get(
@@ -77,7 +84,7 @@ pub fn get(
         .query_row(
             &format!(
                 "SELECT l.board_id, k.list_id, k.due_date, {OVERDUE}, k.done_at, k.version, k.body, \
-                        k.revision \
+                        k.revision, k.archived_at \
                  FROM cards k JOIN board_lists l ON l.id = k.list_id WHERE k.entry_id = ?1"
             ),
             [id],
@@ -91,11 +98,13 @@ pub fn get(
                     r.get(5)?,
                     r.get(6)?,
                     r.get(7)?,
+                    r.get(8)?,
                 ))
             },
         )
         .optional()?;
-    let Some((board, list_id, due, overdue, done_at, version, body, revision)) = row else {
+    let Some((board, list_id, due, overdue, done_at, version, body, revision, archived_at)) = row
+    else {
         return Ok(Err(Denied::NotFound));
     };
     Ok(boards::get(c, user, board, need)?.map(|board| Card {
@@ -105,6 +114,7 @@ pub fn get(
         due,
         overdue,
         done_at,
+        archived_at,
         version,
         body,
         revision,
@@ -120,6 +130,17 @@ pub fn touch(c: &Connection, card: &Card) -> Result<(), DbError> {
     boards::touch(c, card.board.id)
 }
 
+/// Passt noch eine Karte auf das Board? Karten im Archiv zählen nicht.
+fn has_room(c: &Connection, board: i64) -> Result<bool, DbError> {
+    let have: i64 = c.query_row(
+        "SELECT count(*) FROM cards k JOIN board_lists l ON l.id = k.list_id \
+         WHERE l.board_id = ?1 AND k.archived_at IS NULL",
+        [board],
+        |r| r.get(0),
+    )?;
+    Ok(have < MAX_CARDS)
+}
+
 /// Hängt unten an eine Liste eine Karte an (braucht „Schreiben“).
 pub fn create(c: &mut Connection, user: i64, list: i64, title: &str) -> Outcome<(i64, i64)> {
     let tx = c.transaction()?;
@@ -130,13 +151,7 @@ pub fn create(c: &mut Connection, user: i64, list: i64, title: &str) -> Outcome<
     let Some(title) = entries::normalize_title(title) else {
         return Ok(Err(Refused::No(BAD_TITLE)));
     };
-    let have: i64 = tx.query_row(
-        "SELECT count(*) FROM cards k JOIN board_lists l ON l.id = k.list_id \
-         WHERE l.board_id = ?1",
-        [board.id],
-        |r| r.get(0),
-    )?;
-    if have >= MAX_CARDS {
+    if !has_room(&tx, board.id)? {
         return Ok(Err(Refused::No(TOO_MANY_CARDS)));
     }
     tx.execute(
@@ -276,6 +291,9 @@ pub enum Place {
 /// Verschiebt eine Karte in eine Liste desselben Boards.
 pub fn move_to(c: &mut Connection, user: i64, id: i64, list: i64, place: Place) -> Outcome<()> {
     change(c, user, id, |c, card| {
+        if card.archived_at.is_some() {
+            return Ok(Err(Refused::No(PLACE_GONE)));
+        }
         if !boards::lists(c, card.board.id)?
             .iter()
             .any(|l| l.id == list)
@@ -285,6 +303,7 @@ pub fn move_to(c: &mut Connection, user: i64, id: i64, list: i64, place: Place) 
         let mut order = {
             let mut stmt = c.prepare(
                 "SELECT entry_id FROM cards WHERE list_id = ?1 AND entry_id <> ?2 \
+                 AND archived_at IS NULL \
                  ORDER BY position, entry_id",
             )?;
             let rows = stmt.query_map([list, id], |r| r.get(0))?;
@@ -307,6 +326,70 @@ pub fn move_to(c: &mut Connection, user: i64, id: i64, list: i64, place: Place) 
         }
         Ok(Ok(()))
     })
+}
+
+/// Legt eine Karte des Team-Boards ins Archiv oder holt sie zurück, dann unten in
+/// ihre Liste: Die alte Stelle hat inzwischen eine andere Karte.
+pub fn archive(c: &mut Connection, user: i64, id: i64, on: bool) -> Outcome<()> {
+    change(c, user, id, |c, card| {
+        if !card.board.team {
+            return Ok(Err(Refused::No(ONLY_TEAM)));
+        }
+        if card.archived_at.is_some() == on {
+            return Ok(Ok(()));
+        }
+        if !on && !has_room(c, card.board.id)? {
+            return Ok(Err(Refused::No(TOO_MANY_CARDS)));
+        }
+        c.execute(
+            "UPDATE cards SET archived_at = ?2, position = CASE WHEN ?2 IS NULL \
+                 THEN 1 + (SELECT max(position) FROM cards WHERE list_id = ?3) \
+                 ELSE position END \
+             WHERE entry_id = ?1",
+            params![id, on.then(token::now), card.list_id],
+        )?;
+        Ok(Ok(()))
+    })
+}
+
+/// Karte im Archiv.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Archived {
+    /// Karte.
+    pub id: i64,
+    /// Titel.
+    pub title: String,
+    /// Liste, aus der sie kommt.
+    pub list: String,
+    /// Erledigt?
+    pub done: bool,
+    /// Im Archiv seit (Unix-Sekunden).
+    pub archived_at: i64,
+}
+
+/// Karten je Seite des Archivs.
+pub const ARCHIVE_PAGE: i64 = 50;
+
+/// Archiv eines Boards, das Neueste zuerst: eine Karte mehr als [`ARCHIVE_PAGE`],
+/// wenn es weitergeht. `page` zählt ab 0. Rechte prüft der Aufrufer.
+pub fn archived(c: &Connection, board: i64, page: i64) -> Result<Vec<Archived>, DbError> {
+    let mut stmt = c.prepare(
+        "SELECT k.entry_id, e.title, l.title, k.done_at IS NOT NULL, k.archived_at \
+         FROM cards k JOIN entries e ON e.id = k.entry_id JOIN board_lists l ON l.id = k.list_id \
+         WHERE k.archived_at IS NOT NULL AND l.board_id = ?1 \
+         ORDER BY k.archived_at DESC, k.entry_id DESC LIMIT ?2 OFFSET ?3",
+    )?;
+    let skip = page.saturating_mul(ARCHIVE_PAGE);
+    let rows = stmt.query_map([board, ARCHIVE_PAGE + 1, skip], |r| {
+        Ok(Archived {
+            id: r.get(0)?,
+            title: r.get(1)?,
+            list: r.get(2)?,
+            done: r.get(3)?,
+            archived_at: r.get(4)?,
+        })
+    })?;
+    Ok(rows.collect::<Result<_, _>>()?)
 }
 
 /// Löscht eine Karte (braucht „Schreiben“). Liefert das Board.
@@ -544,10 +627,11 @@ pub struct Row {
     pub members: Vec<Person>,
 }
 
-/// Alle Karten eines Boards, je Liste von oben nach unten. Rechte prüft der
+/// Alle Karten eines Boards außer denen im Archiv, je Liste von oben nach unten. Rechte prüft der
 /// Aufrufer mit [`boards::get`]; `user` zählt nur bei den Verknüpfungen.
 pub fn on_board(c: &Connection, user: i64, board: i64) -> Result<Vec<Row>, DbError> {
-    const CARDS: &str = "cards k JOIN board_lists l ON l.id = k.list_id AND l.board_id = ?1";
+    const CARDS: &str = "cards k JOIN board_lists l ON l.id = k.list_id AND l.board_id = ?1 \
+         AND k.archived_at IS NULL";
     let mut tags: HashMap<i64, Vec<String>> = HashMap::new();
     let mut stmt = c.prepare(&format!(
         "SELECT k.entry_id, t.tag FROM {CARDS} JOIN entry_tags t ON t.entry_id = k.entry_id \
@@ -619,7 +703,7 @@ pub(crate) mod tests {
         notes::Saved,
         search::{self, Filter, Form},
         spaces::Change,
-        users,
+        tasks, users,
     };
 
     pub(crate) struct World {
@@ -708,6 +792,62 @@ pub(crate) mod tests {
             // Unter „Weitere Boards“ steht es nicht.
             assert!(boards::recent(c, w.eve, None, 9)?.is_empty());
             delete(c, w.anna, card)?.unwrap();
+            Ok(())
+        })
+        .await;
+    }
+
+    #[tokio::test]
+    async fn the_archive_puts_a_card_away_and_back() {
+        with_board(|c, w| {
+            let team = boards::team_id(c)?;
+            let short = boards::lists(c, team)?[0].id;
+            let ids: Vec<i64> = ["Eins", "Zwei", "Drei"]
+                .map(|t| create(c, w.anna, short, t).unwrap().unwrap().1)
+                .into();
+            let on_team = |c: &Connection| -> Vec<i64> {
+                let rows = on_board(c, w.anna, team).unwrap();
+                rows.iter().map(|r| r.id).collect()
+            };
+            let k = ids[0];
+            set_due(c, w.anna, k, "2020-01-01")?.unwrap();
+            assign(c, w.anna, k, w.bob, true)?.unwrap();
+            assert_eq!(tasks::mine(c, w.bob)?.rows.len(), 1);
+            // Jedes Konto archiviert. Die Karte fehlt dann auf Board und Listen.
+            archive(c, w.eve, k, true)?.unwrap();
+            archive(c, w.eve, k, true)?.unwrap();
+            assert_eq!(on_team(c), ids[1..]);
+            assert!(tasks::mine(c, w.bob)?.rows.is_empty());
+            assert!(tasks::loads(c, w.anna, tasks::Filter::default())?.is_empty());
+            let stored = get(c, w.anna, k, Role::Read)?.unwrap();
+            assert!(stored.archived_at.is_some() && !stored.overdue);
+            let list = archived(c, team, 0)?;
+            assert_eq!(list.len(), 1);
+            assert_eq!(
+                (list[0].id, &*list[0].list, list[0].done),
+                (k, "Kurzfristig", false)
+            );
+            assert!(archived(c, team, 1)?.is_empty());
+            // Verschieben geht erst wieder auf dem Board, auch vor oder hinter andere.
+            let gone = Err(Refused::No(PLACE_GONE));
+            assert_eq!(move_to(c, w.anna, k, short, Place::Top)?, gone);
+            assert_eq!(move_to(c, w.anna, ids[2], short, Place::Before(k))?, gone);
+            move_to(c, w.anna, ids[2], short, Place::Top)?.unwrap();
+            // Zurück kommt sie nach unten, mit allem, was daran hing.
+            archive(c, w.bob, k, false)?.unwrap();
+            assert_eq!(on_team(c), [ids[2], ids[1], k]);
+            assert_eq!(tasks::mine(c, w.bob)?.rows.len(), 1);
+            assert!(archived(c, team, 0)?.is_empty());
+            // Auch aus dem Archiv lässt sich löschen.
+            archive(c, w.anna, k, true)?.unwrap();
+            delete(c, w.anna, k)?.unwrap();
+            assert!(archived(c, team, 0)?.is_empty());
+            // Andere Boards haben keins, und ohne Zugriff gibt es die Karte nicht.
+            let own = card(c, &w, 0, "Karte");
+            assert_eq!(archive(c, w.anna, own, true)?, Err(Refused::No(ONLY_TEAM)));
+            let no = |d| Err(Refused::Denied(d));
+            assert_eq!(archive(c, w.bob, own, true)?, no(Denied::Forbidden));
+            assert_eq!(archive(c, w.eve, own, true)?, no(Denied::NotFound));
             Ok(())
         })
         .await;

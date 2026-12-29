@@ -17,7 +17,7 @@ use serde::Deserialize;
 use crate::{
     app::AppState,
     boards::{self, DEFAULT_LISTS, Outcome, Refused},
-    cards::{self, Row},
+    cards::{self, Archived, Row},
     db::DbError,
     eintrag::space_label,
     live::LiveView,
@@ -332,6 +332,77 @@ pub async fn team(State(state): State<Arc<AppState>>) -> Response {
         Ok(id) => Redirect::to(&format!("/board/{id}")).into_response(),
         Err(e) => db_error(&e),
     }
+}
+
+#[derive(Template)]
+#[template(path = "archiv.html")]
+struct ArchivePage {
+    layout: Layout,
+    csrf: String,
+    rows: Vec<ArchiveRow>,
+    /// Vorige und nächste Seite.
+    newer: Option<i64>,
+    older: Option<i64>,
+    notice: Option<&'static str>,
+}
+
+/// Zeile im Archiv.
+#[derive(Debug)]
+struct ArchiveRow {
+    card: Archived,
+    when: String,
+}
+
+/// Seite des Archivs, ab 1.
+#[derive(Debug, Deserialize)]
+pub struct ArchiveQuery {
+    seite: Option<String>,
+    ok: Option<String>,
+}
+
+/// Archiv des Team-Boards.
+pub async fn archive(
+    State(state): State<Arc<AppState>>,
+    Extension(current): Extension<Current>,
+    Query(q): Query<ArchiveQuery>,
+) -> Response {
+    let Some(db) = state.store.db() else {
+        return StatusCode::SERVICE_UNAVAILABLE.into_response();
+    };
+    let number = |s: &str| s.parse().ok().filter(|n| (1..=1_000_000).contains(n));
+    let page: i64 = q.seite.as_deref().and_then(number).unwrap_or(1);
+    let uid = current.user.id;
+    let loaded = db
+        .call(move |c| {
+            let id = boards::team_id(c)?;
+            Ok(match boards::get(c, uid, id, Role::Read)? {
+                Ok(b) => Ok(cards::archived(c, b.id, page - 1)?),
+                Err(d) => Err(d),
+            })
+        })
+        .await;
+    let mut rows = match loaded {
+        Ok(Ok(v)) => v,
+        Ok(Err(d)) => return refused(&state, &current, d.into(), false),
+        Err(e) => return db_error(&e),
+    };
+    let max = usize::try_from(cards::ARCHIVE_PAGE).unwrap_or(usize::MAX);
+    let more = rows.len() > max;
+    rows.truncate(max);
+    pages::render(&ArchivePage {
+        layout: layout(&state, &current),
+        csrf: current.csrf.clone(),
+        rows: rows
+            .into_iter()
+            .map(|card| ArchiveRow {
+                when: token::format_utc(card.archived_at),
+                card,
+            })
+            .collect(),
+        newer: (page > 1).then_some(page - 1),
+        older: more.then_some(page + 1),
+        notice: (q.ok.as_deref() == Some("zurueck")).then_some("Zurück auf dem Board."),
+    })
 }
 
 /// Board ansehen.

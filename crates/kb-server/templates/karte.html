@@ -15,6 +15,17 @@
 {%- endif %}
 {%- let l = live %}
 {% include "live.html" %}
+{%- if let Some(a) = archived %}
+<div class="card" role="status">
+  <p>Im Archiv seit {{ a }}. Auf dem Board und bei den Aufgaben fehlt die Karte so lange.</p>
+  {%- if can_write %}
+  <form method="post" action="/karte/{{ id }}/archiv">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <button name="on" value="nein" class="btn-quiet">Zurückholen</button>
+  </form>
+  {%- endif %}
+</div>
+{%- endif %}
 <div class="split">
 <div>
 <section class="card">
@@ -183,6 +194,12 @@
     <button type="submit" class="btn-quiet">Speichern</button>
   </form>
   <p class="hint">Leeres Datum: kein Termin.</p>
+  {%- if card.board.team && archived.is_none() %}
+  <form method="post" action="/karte/{{ id }}/archiv">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <button name="on" value="ja" class="btn-quiet">Ins Archiv</button>
+  </form>
+  {%- endif %}
   {%- endif %}
 </section>
 
@@ -240,6 +257,8 @@
   {%- endif %}
   {%- if card.done_at.is_some() %}
   <p class="hint">Erledigte Karten erinnern nicht.</p>
+  {%- else if archived.is_some() %}
+  <p class="hint">Karten im Archiv erinnern nicht.</p>
   {%- else %}
   <details class="more"><summary>Neue Erinnerung</summary>
     <form method="post" action="/karte/{{ id }}/erinnerungen" class="stack reminder-form">
@@ -281,6 +300,7 @@
 </section>
 
 {%- if can_write %}
+{%- if archived.is_none() %}
 <section class="card">
   <h2>Verschieben</h2>
   <form method="post" action="/karte/{{ id }}/verschieben" class="stack">
@@ -301,6 +321,7 @@
     <button type="submit" class="btn-quiet">Verschieben</button>
   </form>
 </section>
+{%- endif %}
 <section class="card">
   <h2>Löschen</h2>
   <form method="post" action="/karte/{{ id }}/loeschen" class="stack">
