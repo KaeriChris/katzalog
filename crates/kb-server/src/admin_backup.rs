@@ -373,13 +373,7 @@ pub async fn file(
         return pages::not_found(State(state), Some(Extension(current))).await;
     };
     let Some(slot) = download::slot(current.user.id).await else {
-        return pages::error_page(
-            &state,
-            &current,
-            StatusCode::SERVICE_UNAVAILABLE,
-            "Zu viele Downloads",
-            "Gerade laufen zu viele Downloads. Bitte warte, bis einer fertig ist, und versuche es noch einmal.",
-        );
+        return eintrag::too_many(&state, &current);
     };
     let opened = File::open(path).and_then(|f| Ok((f.metadata()?.len(), f)));
     let (size, f) = match opened {

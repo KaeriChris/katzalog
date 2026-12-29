@@ -48,6 +48,12 @@
 </section>
 
 <section class="card">
+  <h2>Gemeinsame Ablage als ZIP</h2>
+  <p class="hint">Alle Dateien der gemeinsamen Ablage mit ihren Ordnern, unverschlüsselt und ohne Katzalog lesbar, auch die mit „Ohne Auslesen“. Notizen, Boards und private Bereiche sind nicht dabei. Einspielen lässt sich das Archiv nicht, dafür sind Backups da.</p>
+  <p><a class="btn-quiet" href="/admin/backup/export">ZIP herunterladen</a></p>
+</section>
+
+<section class="card">
   <h2>Einspielen</h2>
   <p class="hint">Geht nur auf dem Server, damit ein gekapertes Admin-Konto nicht alles überschreiben kann: App anhalten, dann <code>docker compose run --rm knowledgebase restore /data/backups/…</code>. Die Schritte stehen in der Betriebs-Anleitung. {% if passphrase_mode %}Nötig ist die Passphrase, die beim Erstellen galt. Ohne sie ist ein Backup wertlos.{% else %}Nötig ist dieselbe Schlüsseldatei. Sie steckt nicht im Backup; bewahre sie getrennt davon auf, ohne sie ist es wertlos.{% endif %}</p>
 </section>

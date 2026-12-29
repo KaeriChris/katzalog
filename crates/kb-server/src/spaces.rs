@@ -136,6 +136,11 @@ pub const WRITABLE_IDS_SQL: &str = "SELECT s.id FROM spaces s \
      WHERE ((s.kind = 'private' AND s.owner_id = ?1) \
         OR (s.kind = 'shared' AND m.role IN ('write', 'manage')))";
 
+/// Der gemeinsame Bereich, es gibt ihn immer.
+pub fn common_id(c: &Connection) -> Result<i64, DbError> {
+    Ok(c.query_row("SELECT id FROM spaces WHERE common = 1", [], |r| r.get(0))?)
+}
+
 /// Zentrale Rechteprüfung: Darf `user_id` im Bereich `space_id` mindestens `need`?
 pub fn require(
     c: &Connection,

@@ -44,6 +44,11 @@ struct Limits {
     recheck: Duration,
 }
 
+const LIMITS: Limits = Limits {
+    stall: STALL_TIMEOUT,
+    recheck: RECHECK,
+};
+
 static SLOTS: Slots = Slots::new(MAX_TOTAL, MAX_PER_USER);
 
 /// Woraus ein Download seine Blöcke holt. Blockierend.
@@ -90,11 +95,20 @@ where
     F: Future<Output = bool> + Send + 'static,
     A: Fn() -> F + Send + 'static,
 {
-    let limits = Limits {
-        stall: STALL_TIMEOUT,
-        recheck: RECHECK,
-    };
-    body_with(reader, size, slot, limits, allowed)
+    body_with(reader, size, slot, LIMITS, allowed)
+}
+
+/// Wie [`body`], wenn die Länge vorher nicht feststeht. `about` ist etwa die Größe
+/// in Byte und zählt nur für die Mindestrate.
+pub fn stream<F, A>(reader: impl Blocks, about: u64, slot: Slot, allowed: A) -> FileBody
+where
+    F: Future<Output = bool> + Send + 'static,
+    A: Fn() -> F + Send + 'static,
+{
+    FileBody {
+        left: None,
+        ..body_with(reader, about, slot, LIMITS, allowed)
+    }
 }
 
 fn body_with<F, A>(
@@ -111,14 +125,18 @@ where
     let (tx, rx) = mpsc::channel(1);
     let deadline = Instant::now() + STALL_TIMEOUT + Duration::from_secs(size / MIN_RATE);
     tokio::spawn(send(reader, tx, slot, limits, deadline, allowed));
-    FileBody { rx, left: size }
+    FileBody {
+        rx,
+        left: Some(size),
+        done: false,
+    }
 }
 
 /// Liest und sendet Block für Block. Endet bei Fehler, Abbruch, Stillstand oder
 /// wenn das Konto nicht mehr darf; der Platz wird dann frei.
 async fn send<F: Future<Output = bool>>(
     mut reader: impl Blocks,
-    tx: mpsc::Sender<Bytes>,
+    tx: mpsc::Sender<Option<Bytes>>,
     _slot: Slot,
     limits: Limits,
     deadline: Instant,
@@ -145,7 +163,11 @@ async fn send<F: Future<Output = bool>>(
                 reader = r;
                 b
             }
-            Ok((_, Ok(None))) => return,
+            Ok((_, Ok(None))) => {
+                // Ohne diese Meldung gilt der Download als abgebrochen.
+                let _ = tokio::time::timeout(limits.stall, tx.send(None)).await;
+                return;
+            }
             Ok((_, Err(e))) => {
                 tracing::error!(error = %e, "Download: Datei während des Sendens nicht lesbar");
                 return;
@@ -157,7 +179,7 @@ async fn send<F: Future<Output = bool>>(
         };
         match tokio::time::timeout_at(
             deadline.min(Instant::now() + limits.stall),
-            tx.send(block.into()),
+            tx.send(Some(block.into())),
         )
         .await
         {
@@ -188,8 +210,11 @@ impl std::error::Error for Incomplete {}
 /// Antwortkörper eines Downloads.
 #[derive(Debug)]
 pub struct FileBody {
-    rx: mpsc::Receiver<Bytes>,
-    left: u64,
+    /// `None` am Ende.
+    rx: mpsc::Receiver<Option<Bytes>>,
+    /// Noch so viele Byte; `None`: unbekannt.
+    left: Option<u64>,
+    done: bool,
 }
 
 impl http_body::Body for FileBody {
@@ -200,27 +225,29 @@ impl http_body::Body for FileBody {
         mut self: Pin<&mut Self>,
         cx: &mut Context<'_>,
     ) -> Poll<Option<Result<Frame<Bytes>, Incomplete>>> {
-        if self.left == 0 {
+        if self.is_end_stream() {
             return Poll::Ready(None);
         }
         Poll::Ready(match ready!(self.rx.poll_recv(cx)) {
-            Some(block) => {
-                self.left = self.left.saturating_sub(block.len() as u64);
+            Some(Some(block)) => {
+                self.left = self.left.map(|n| n.saturating_sub(block.len() as u64));
                 Some(Ok(Frame::data(block)))
             }
-            None => {
-                self.left = 0;
-                Some(Err(Incomplete))
+            end => {
+                self.done = true;
+                // Bei bekannter Länge fehlt hier noch etwas.
+                (end.is_none() || self.left.is_some()).then_some(Err(Incomplete))
             }
         })
     }
 
     fn is_end_stream(&self) -> bool {
-        self.left == 0
+        self.done || self.left == Some(0)
     }
 
     fn size_hint(&self) -> SizeHint {
-        SizeHint::with_exact(self.left)
+        self.left
+            .map_or_else(SizeHint::default, SizeHint::with_exact)
     }
 }
 
@@ -273,6 +300,34 @@ mod tests {
         axum::body::to_bytes(axum::body::Body::new(b), usize::MAX)
             .await
             .map(|b| b.to_vec())
+    }
+
+    /// Ohne bekannte Länge zählt die Meldung vom Ende, sonst gilt der Download als
+    /// abgebrochen.
+    #[tokio::test]
+    async fn streams_end_only_when_complete() {
+        struct Parts(u8, bool);
+        impl Blocks for Parts {
+            fn next_block(&mut self) -> Result<Option<Vec<u8>>, BlobError> {
+                self.0 += 1;
+                match self.0 {
+                    1..=3 => Ok(Some(vec![self.0; 5])),
+                    _ if self.1 => Err(BlobError::Corrupt),
+                    _ => Ok(None),
+                }
+            }
+        }
+        let slot = || async { slot(-6).await.unwrap() };
+        let all = collect(stream(Parts(0, false), 0, slot().await, yes)).await;
+        assert_eq!(all.unwrap().len(), 15);
+        let cut = collect(stream(Parts(0, true), 0, slot().await, yes)).await;
+        assert!(cut.is_err());
+        // Bekannte Länge, aber zu wenig Inhalt.
+        assert!(
+            collect(body(Parts(0, false), 16, slot().await, yes))
+                .await
+                .is_err()
+        );
     }
 
     #[tokio::test]

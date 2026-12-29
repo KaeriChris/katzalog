@@ -22,7 +22,7 @@ use crate::{
     config::{Config, TlsMode},
     eintrag,
     embedder::Embedder,
-    erinnerung,
+    erinnerung, export,
     extract::Extractor,
     felder,
     headers::{HeaderPolicy, security_headers},
@@ -158,6 +158,7 @@ fn admin_routes(state: &Arc<AppState>) -> Router<Arc<AppState>> {
             "/admin/backup",
             get(admin_backup::page).post(admin_backup::create),
         )
+        .route("/admin/backup/export", get(export::shared))
         .route("/admin/backup/{name}/pruefen", post(admin_backup::verify))
         .route("/admin/backup/{name}/datei", get(admin_backup::file))
         .route("/admin/ablage", get(ablage_admin::page))
@@ -341,6 +342,7 @@ pub fn router(state: Arc<AppState>) -> Router {
         )
         .route("/bereiche", get(bereiche::list))
         .route("/bereiche/{id}", get(bereiche::detail))
+        .route("/bereiche/{id}/export", get(export::private))
         .route("/bereiche/{id}/ordner", post(ordner::create_in_space))
         .route("/bereiche/{id}/regeln", get(regeln::list))
         .route(

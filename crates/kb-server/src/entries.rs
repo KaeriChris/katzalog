@@ -1052,6 +1052,33 @@ pub fn in_folder(
         .collect())
 }
 
+/// Alle Dateien und Notizen eines Bereichs, die ältesten zuerst. Rechte prüft der
+/// Aufrufer.
+pub fn all_in(c: &Connection, space: i64) -> Result<Vec<Entry>, DbError> {
+    let mut stmt = c.prepare(&format!(
+        "SELECT {ENTRY_COLS} FROM {ENTRY_FROM} \
+         WHERE e.space_id = ?1 AND e.kind IN ('file', 'note') ORDER BY e.id"
+    ))?;
+    let rows = stmt.query_map([space], map_entry)?;
+    Ok(rows
+        .collect::<Result<Vec<_>, _>>()?
+        .into_iter()
+        .flatten()
+        .collect())
+}
+
+/// Liegt der Eintrag in diesem Bereich? Bei einer Notiz mit ihrem Text. Rechte
+/// prüft der Aufrufer.
+pub fn body_in(c: &Connection, space: i64, id: i64) -> Result<Option<Option<String>>, DbError> {
+    Ok(c.query_row(
+        "SELECT n.body FROM entries e LEFT JOIN notes n ON n.entry_id = e.id \
+         WHERE e.id = ?1 AND e.space_id = ?2",
+        [id, space],
+        |r| r.get(0),
+    )
+    .optional()?)
+}
+
 /// Löscht den Eintrag einer Datei (braucht „Schreiben“). Die Datei selbst räumt
 /// [`collect_garbage`] weg, sobald kein Eintrag sie mehr nutzt.
 pub fn delete(c: &mut Connection, user: i64, id: i64) -> Result<Result<(), Denied>, DbError> {

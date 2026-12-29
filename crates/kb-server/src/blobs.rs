@@ -409,13 +409,13 @@ impl BlobStore {
         hold: T,
     ) -> Result<(Reader, T), BlobError> {
         let (path, cipher, s) = (self.path(&s.name), self.cipher.clone(), *s);
-        blocking(move || {
-            let mut r = Reader::open(&path, cipher)?;
-            r.check(&s, |_| {})?;
-            r.rewind()?;
-            Ok((r, hold))
-        })
-        .await
+        blocking(move || Ok((Reader::open_checked(&path, cipher, &s, |_| {})?, hold))).await
+    }
+
+    /// Wie [`Self::open_checked`], aber blockierend; jeder Block geht beim Prüfen
+    /// auch an `each`.
+    pub fn checked(&self, s: &Stored, each: impl FnMut(&[u8])) -> Result<Reader, BlobError> {
+        Reader::open_checked(&self.path(&s.name), self.cipher.clone(), s, each)
     }
 
     /// Alle Namen auf der Platte (für das Aufräumen beim Start).
@@ -486,6 +486,19 @@ impl Reader {
             _ => e.into(),
         })?;
         Self::new(file, cipher)
+    }
+
+    /// Öffnet und prüft eine Datei ganz; der Leser steht danach am Anfang.
+    fn open_checked(
+        path: &Path,
+        cipher: XChaCha20Poly1305,
+        s: &Stored,
+        each: impl FnMut(&[u8]),
+    ) -> Result<Self, BlobError> {
+        let mut r = Self::open(path, cipher)?;
+        r.check(s, each)?;
+        r.rewind()?;
+        Ok(r)
     }
 
     /// Zurück an den Anfang.

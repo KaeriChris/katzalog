@@ -349,6 +349,8 @@ pub struct Folder {
     pub kind: FolderKind,
     /// Anzeigename.
     pub label: String,
+    /// Angelegt (Unix-Sekunden).
+    pub created_at: i64,
 }
 
 impl Folder {
@@ -369,7 +371,7 @@ impl Folder {
 /// Anzeige für „ohne Dokumentart“.
 pub const NO_TYPE: &str = "Ohne Dokumentart";
 
-const FOLDER_SQL: &str = "SELECT f.id, f.space_id, f.parent_id, f.fixed, f.fixed_ref, f.name, d.name \
+const FOLDER_SQL: &str = "SELECT f.id, f.space_id, f.parent_id, f.fixed, f.fixed_ref, f.name, d.name, f.created_at \
      FROM folders f LEFT JOIN doc_types d ON f.fixed = 'type' AND d.id = f.fixed_ref";
 
 fn map_folder(r: &rusqlite::Row<'_>) -> rusqlite::Result<Folder> {
@@ -400,6 +402,7 @@ fn map_folder(r: &rusqlite::Row<'_>) -> rusqlite::Result<Folder> {
         parent_id: r.get(2)?,
         kind,
         label,
+        created_at: r.get(7)?,
     })
 }
 
@@ -441,6 +444,13 @@ pub fn children(c: &Connection, space: i64, parent: Option<i64>) -> Result<Vec<F
         .query_map(params![space, parent], map_folder)?
         .collect::<Result<_, _>>()?;
     Ok(rows)
+}
+
+/// Alle Ordner eines Bereichs. Rechte prüft der Aufrufer.
+pub fn all(c: &Connection, space: i64) -> Result<Vec<Folder>, DbError> {
+    let mut stmt = c.prepare(&format!("{FOLDER_SQL} WHERE f.space_id = ?1 ORDER BY f.id"))?;
+    let rows = stmt.query_map([space], map_folder)?;
+    Ok(rows.collect::<Result<_, _>>()?)
 }
 
 /// Weg vom Bereich bis zum Ordner (für die Brotkrumen), oberster zuerst.
@@ -963,6 +973,7 @@ mod tests {
             space_id: 1,
             parent_id: None,
             kind,
+            created_at: 0,
             label: String::new(),
         };
         let both = [Level::Type, Level::Year];

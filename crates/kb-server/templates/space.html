@@ -21,7 +21,8 @@
   </form>
   {%- endif %}
   {%- if space.role == Role::Manage %}
-  <p class="button-row"><a class="btn-quiet" href="/bereiche/{{ space.id }}/regeln">Regeln zum Sortieren und Taggen</a></p>
+  <p class="button-row"><a class="btn-quiet" href="/bereiche/{{ space.id }}/regeln">Regeln zum Sortieren und Taggen</a>
+    {%- if space.is_private() %} <a class="btn-quiet" href="/bereiche/{{ space.id }}/export">Alles als ZIP herunterladen</a>{% endif %}</p>
   {%- endif %}
 </section>
 {% endblock %}

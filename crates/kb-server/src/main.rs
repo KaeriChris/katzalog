@@ -33,6 +33,7 @@ mod eintrag;
 mod embedder;
 mod entries;
 mod erinnerung;
+mod export;
 mod extract;
 mod felder;
 mod fields;
@@ -93,6 +94,7 @@ mod vault;
 mod verknuepfen;
 mod verleih;
 mod views;
+mod zip;
 
 use std::{
     path::{Path, PathBuf},
