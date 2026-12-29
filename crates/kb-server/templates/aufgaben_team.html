@@ -1,8 +1,7 @@
 {% extends "base.html" %}
 {% block title %}Übersicht{% endblock %}
 {% block content %}
-<h1>Übersicht</h1>
-<p class="lead">Wer hat welche offene Aufgabe? Private Boards erscheinen hier nie.</p>
+<h1>Kanban</h1>
 {%- let tab = "team" %}
 {% include "aufgaben_tabs.html" %}
 {%- if let Some(n) = notice %}
@@ -10,6 +9,7 @@
 {%- endif %}
 <section class="card">
   <h2>Wer macht was</h2>
+  <p class="hint">Private Boards erscheinen hier nie.</p>
   <form method="get" action="/aufgaben/team" class="inline-form">
     <label>Person
       <select name="person">

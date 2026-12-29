@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block title %}Verlauf: {{ title }}{% endblock %}
 {% block content %}
-<p class="crumbs"><a href="/arbeitsbereich">Arbeitsbereich</a> › <a href="/notiz/{{ id }}">Notiz</a></p>
+<p class="crumbs"><a href="/notizen">Notizen</a> › <a href="/notiz/{{ id }}">Notiz</a></p>
 <h1 class="entry-title">Verlauf: {{ title }}</h1>
 <p class="lead">Jedes Speichern legt eine Version an. Die neuesten {{ max }} bleiben erhalten. Wer die Notiz lesen darf, sieht auch ihren Verlauf. Einzelne alte Versionen lassen sich auf ihrer Seite endgültig löschen; ihre Nummer fehlt dann.</p>
 {%- if let Some(n) = notice %}

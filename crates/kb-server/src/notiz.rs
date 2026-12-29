@@ -1,4 +1,4 @@
-//! Seiten für Notizen: Arbeitsbereich mit Boards, Büchern und Notizen, neu, ansehen, bearbeiten,
+//! Seiten für Notizen: Liste, neu, ansehen, bearbeiten,
 //! löschen. Die Vorschau rendert der Server ([`crate::markdown`]), ohne
 //! JavaScript: der Knopf „Vorschau“ schickt das Formular ab, ohne zu speichern.
 
@@ -17,7 +17,7 @@ use serde::Deserialize;
 use crate::{
     app::AppState,
     blobs::BlobError,
-    boards::{self, Refused},
+    boards::Refused,
     boardseite::refused,
     books::{self, Chapter},
     db::{Db, DbError},
@@ -45,37 +45,11 @@ pub struct Row {
     when: String,
 }
 
-/// Board in der Liste.
-#[derive(Debug)]
-struct BoardRow {
-    id: i64,
-    title: String,
-    space: String,
-    open: i64,
-    when: String,
-}
-
-/// Buch in der Liste.
-#[derive(Debug)]
-struct BookRow {
-    id: i64,
-    title: String,
-    space: String,
-    chapters: i64,
-}
-
 #[derive(Template)]
-#[template(path = "arbeitsbereich.html")]
+#[template(path = "notizen.html")]
 struct ListPage {
     layout: Layout,
-    boards: Vec<BoardRow>,
-    /// Es gibt vielleicht mehr Boards, als hier stehen.
-    boards_cut: bool,
-    books: Vec<BookRow>,
-    /// Es gibt vielleicht mehr Bücher, als hier stehen.
-    books_cut: bool,
     notes: Vec<Row>,
-    can_create: bool,
     notice: Option<&'static str>,
 }
 
@@ -218,7 +192,7 @@ pub fn denied(state: &AppState, current: &Current, d: Denied) -> Response {
 }
 
 pub fn layout(state: &AppState, current: &Current) -> Layout {
-    Layout::new(state, Some(Section::Arbeitsbereich), current)
+    Layout::new(state, Some(Section::Ablage), current)
 }
 
 /// Bereiche, in denen `user` schreiben darf.
@@ -239,10 +213,10 @@ pub struct Notice {
     pub ok: Option<String>,
 }
 
-/// So viele Boards, Bücher und Notizen zeigt der Arbeitsbereich höchstens.
-const MAX_ROWS: usize = 200;
+/// So viele Notizen zeigt die Liste höchstens.
+const MAX_ROWS: i64 = 200;
 
-/// Arbeitsbereich: zuletzt geänderte Boards und Notizen, dazu die Bücher.
+/// Reiter „Notizen“: die zuletzt geänderten.
 pub async fn list(
     State(state): State<Arc<AppState>>,
     Extension(current): Extension<Current>,
@@ -252,69 +226,23 @@ pub async fn list(
         return StatusCode::SERVICE_UNAVAILABLE.into_response();
     };
     let uid = current.user.id;
-    let res = db
-        .call(move |c| {
-            Ok((
-                boards::recent(c, uid, None, MAX_ROWS as i64)?,
-                books::list(c, uid, None, MAX_ROWS as i64)?,
-                notes::recent(c, uid, MAX_ROWS as i64)?,
-                !writable(c, uid)?.is_empty(),
-            ))
-        })
-        .await;
-    let (boards, books, rows, can_create) = match res {
+    let rows = match db.call(move |c| notes::recent(c, uid, MAX_ROWS)).await {
         Ok(r) => r,
         Err(e) => return db_error(&e),
     };
-    let boards_cut = boards.len() >= MAX_ROWS;
-    let notes = rows
-        .into_iter()
-        .map(|n| Row {
-            id: n.id,
-            title: n.title,
-            space: space_label(n.private, &n.space_name),
-            when: token::format_utc(n.updated_at),
-        })
-        .collect();
-    let boards = boards
-        .into_iter()
-        .map(|b| BoardRow {
-            id: b.id,
-            title: b.title,
-            space: space_label(b.private, &b.space_name),
-            open: b.open,
-            when: token::format_utc(b.updated_at),
-        })
-        .collect();
-    let books_cut = books.len() >= MAX_ROWS;
-    let books = books
-        .into_iter()
-        .map(|b| BookRow {
-            id: b.id,
-            title: b.title,
-            space: space_label(b.private, &b.space_name),
-            chapters: b.chapters,
-        })
-        .collect();
-    let notice = match q.ok.as_deref() {
-        Some("geloescht") => Some("Notiz gelöscht."),
-        Some("board-weg") => Some("Board gelöscht."),
-        Some("buch-weg") => Some("Buch gelöscht. Die Notizen sind noch da."),
-        _ => None,
-    };
-    pages::render_status(
-        &ListPage {
-            layout: layout(&state, &current),
-            boards,
-            boards_cut,
-            books,
-            books_cut,
-            notes,
-            can_create,
-            notice,
-        },
-        StatusCode::OK,
-    )
+    pages::render(&ListPage {
+        layout: layout(&state, &current),
+        notes: rows
+            .into_iter()
+            .map(|n| Row {
+                id: n.id,
+                title: n.title,
+                space: space_label(n.private, &n.space_name),
+                when: token::format_utc(n.updated_at),
+            })
+            .collect(),
+        notice: (q.ok.as_deref() == Some("geloescht")).then_some("Notiz gelöscht."),
+    })
 }
 
 /// Vorbelegung für „neue Notiz“, „neues Board“ und „neues Buch“ (`?bereich=`).
@@ -945,7 +873,7 @@ pub async fn delete(
     match db.call(move |c| notes::delete(c, uid, id)).await {
         Ok(Ok(())) => {
             tracing::info!(note = id, by = %current.user.username, "Notiz gelöscht");
-            Redirect::to("/arbeitsbereich?ok=geloescht").into_response()
+            Redirect::to("/notizen?ok=geloescht").into_response()
         }
         Ok(Err(d)) => denied(&state, &current, d),
         Err(e) => db_error(&e),

@@ -1,5 +1,7 @@
-<nav class="tabs" aria-label="Aufgaben">
+<nav class="tabs" aria-label="Kanban">
   <a href="/aufgaben"{% if tab == "meine" %} aria-current="page"{% endif %}>Meine Aufgaben</a>
+  <a href="/team-board"{% if tab == "board" %} aria-current="page"{% endif %}>Team-Board</a>
   <a href="/aufgaben/team"{% if tab == "team" %} aria-current="page"{% endif %}>Übersicht</a>
   <a href="/verleih"{% if tab == "verleih" %} aria-current="page"{% endif %}>Verleih</a>
+  <a href="/boards"{% if tab == "boards" %} aria-current="page"{% endif %}>Weitere Boards</a>
 </nav>

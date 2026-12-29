@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% block title %}Weitere Boards{% endblock %}
+{% block content %}
+<h1>Kanban</h1>
+{%- let tab = "boards" %}
+{% include "aufgaben_tabs.html" %}
+{%- if let Some(n) = notice %}
+<p class="ok" role="status">{{ n }}</p>
+{%- endif %}
+<section class="card">
+  {%- if boards.is_empty() %}
+  <div class="empty" role="status">Noch keine Boards.</div>
+  {%- else %}
+  <table class="table">
+    <thead><tr><th>Board</th><th>Ort</th><th>Offene Karten</th><th>Geändert</th></tr></thead>
+    <tbody>
+    {%- for b in boards %}
+      <tr><td class="wrap"><a href="/board/{{ b.id }}">{{ b.title }}</a></td><td>{{ b.space }}</td><td>{{ b.open }}</td><td>{{ b.when }}</td></tr>
+    {%- endfor %}
+    </tbody>
+  </table>
+  {%- endif %}
+  <p class="button-row"><a class="btn" href="/board/neu">Neues Board</a></p>
+</section>
+{% endblock %}

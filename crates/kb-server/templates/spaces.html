@@ -1,18 +1,17 @@
 {% extends "base.html" %}
-{% block title %}Bereiche{% endblock %}
+{% block title %}Ablage{% endblock %}
 {% block content %}
-<h1>Bereiche</h1>
-<p class="lead">Die gemeinsame Ablage ist für alle da. Dein privater Bereich gehört nur dir.</p>
-
+<h1>Ablage</h1>
+{%- let tab = "ordner" %}
+{% include "ablage_tabs.html" %}
 <section class="card">
-  <h2>Deine Bereiche</h2>
   <table class="table">
-    <thead><tr><th>Name</th><th>Wer kommt daran</th></tr></thead>
+    <thead class="sr-only"><tr><th>Ablage</th><th>Wer sie sieht</th></tr></thead>
     <tbody>
     {%- for r in rows %}
       <tr>
-        <td><a href="/bereiche/{{ r.id }}">{{ r.name }}</a></td>
-        <td>{% if r.is_private() %}nur du{% else %}alle{% endif %}</td>
+        <td class="wrap"><span class="icon icon-ordner" aria-hidden="true"></span> <a href="/bereiche/{{ r.id }}">{% if r.is_private() %}Privat{% else %}{{ r.name }}{% endif %}</a></td>
+        <td><span class="badge">{% if r.is_private() %}nur du{% else %}für alle{% endif %}</span></td>
       </tr>
     {%- endfor %}
     </tbody>

@@ -11,6 +11,7 @@ use axum::{
     http::{HeaderMap, StatusCode},
     response::{IntoResponse, Redirect, Response},
 };
+use rusqlite::Connection;
 use serde::Deserialize;
 
 use crate::{
@@ -20,7 +21,7 @@ use crate::{
     books::{self, Chapter, To},
     eintrag::space_label,
     live::LiveView,
-    notiz::{self, DeleteForm, NewQuery, Target},
+    notiz::{self, DeleteForm, NewQuery, Notice, Target},
     pages::{self, Layout},
     recent::LinkFor,
     search::{self, Filter},
@@ -149,6 +150,55 @@ fn chapter_views(chapters: Vec<Chapter>) -> Vec<ChapterView> {
         .collect()
 }
 
+/// Buch in der Liste.
+#[derive(Debug)]
+struct BookRow {
+    id: i64,
+    title: String,
+    space: String,
+    chapters: i64,
+}
+
+#[derive(Template)]
+#[template(path = "buecher.html")]
+struct ListPage {
+    layout: Layout,
+    books: Vec<BookRow>,
+    notice: Option<&'static str>,
+}
+
+/// Reiter „Bücher“.
+pub async fn list(
+    State(state): State<Arc<AppState>>,
+    Extension(current): Extension<Current>,
+    Query(q): Query<Notice>,
+) -> Response {
+    let Some(db) = state.store.db() else {
+        return StatusCode::SERVICE_UNAVAILABLE.into_response();
+    };
+    let uid = current.user.id;
+    // Gemeinsame Ablage und privater Bereich, mehr gibt es nicht.
+    let load = move |c: &mut Connection| books::list(c, uid, None, 2 * books::MAX_BOOKS);
+    let rows = match db.call(load).await {
+        Ok(r) => r,
+        Err(e) => return db_error(&e),
+    };
+    pages::render(&ListPage {
+        layout: notiz::layout(&state, &current),
+        books: rows
+            .into_iter()
+            .map(|b| BookRow {
+                id: b.id,
+                title: b.title,
+                space: space_label(b.private, &b.space_name),
+                chapters: b.chapters,
+            })
+            .collect(),
+        notice: (q.ok.as_deref() == Some("buch-weg"))
+            .then_some("Buch gelöscht. Die Notizen sind noch da."),
+    })
+}
+
 /// Buch ansehen.
 pub async fn page(
     State(state): State<Arc<AppState>>,
@@ -217,7 +267,7 @@ pub async fn delete(
     match res.await {
         Ok(()) => {
             tracing::info!(book = id, by = %current.user.username, "Buch gelöscht");
-            done(false, "/arbeitsbereich?ok=buch-weg")
+            done(false, "/buecher?ok=buch-weg")
         }
         Err(r) => r,
     }

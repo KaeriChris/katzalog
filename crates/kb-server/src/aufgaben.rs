@@ -88,7 +88,7 @@ pub async fn page(
     };
     pages::render_status(
         &TasksPage {
-            layout: Layout::new(&state, Some(Section::Aufgaben), &current),
+            layout: Layout::new(&state, Some(Section::Kanban), &current),
             csrf: current.csrf.clone(),
             me: uid,
             active,
@@ -176,7 +176,7 @@ pub async fn team(
     };
     pages::render_status(
         &TeamPage {
-            layout: Layout::new(&state, Some(Section::Aufgaben), &current),
+            layout: Layout::new(&state, Some(Section::Kanban), &current),
             csrf: current.csrf.clone(),
             filter,
             people,

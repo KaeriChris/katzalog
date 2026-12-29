@@ -96,7 +96,7 @@ async fn show(
     });
     pages::render_status(
         &LoansPage {
-            layout: Layout::new(state, Some(Section::Aufgaben), current),
+            layout: Layout::new(state, Some(Section::Kanban), current),
             csrf: current.csrf.clone(),
             devices,
             draft,

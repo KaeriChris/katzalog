@@ -15,13 +15,12 @@ use serde::Deserialize;
 
 use crate::{
     app::AppState,
-    boardseite::{change, db_error, done, refused},
+    boardseite::{self, change, db_error, done, refused},
     cards,
     db::DbError,
     eintrag::space_label,
     entries::Kind,
     links::{self, Target},
-    notiz,
     pages::{self, Layout},
     recent::LinkFor,
     search::{self, Filter},
@@ -203,7 +202,7 @@ async fn show(state: &AppState, current: &Current, id: i64, raw: &str) -> Respon
         .collect();
     pages::render_status(
         &LinkPage {
-            layout: notiz::layout(state, current),
+            layout: boardseite::layout(state, current),
             csrf: current.csrf.clone(),
             id,
             title,

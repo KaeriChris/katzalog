@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block title %}{% if id.is_some() %}Notiz bearbeiten{% else %}Neue Notiz{% endif %}{% endblock %}
 {% block content %}
-<p class="crumbs"><a href="/arbeitsbereich">Arbeitsbereich</a>{% if let Some(i) = id %} › <a href="/notiz/{{ i }}">Notiz</a>{% endif %}</p>
+<p class="crumbs"><a href="/notizen">Notizen</a>{% if let Some(i) = id %} › <a href="/notiz/{{ i }}">Notiz</a>{% endif %}</p>
 <h1>{% if id.is_some() %}Notiz bearbeiten{% else %}Neue Notiz{% endif %}</h1>
 {%- if let Some(l) = self.live() %}
 {% include "live.html" %}

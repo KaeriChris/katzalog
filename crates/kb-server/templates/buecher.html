@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% block title %}Bücher{% endblock %}
+{% block content %}
+<h1>Ablage</h1>
+{%- let tab = "buecher" %}
+{% include "ablage_tabs.html" %}
+{%- if let Some(n) = notice %}
+<p class="ok" role="status">{{ n }}</p>
+{%- endif %}
+<section class="card">
+  {%- if books.is_empty() %}
+  <div class="empty is-desk" role="status">Noch keine Bücher.</div>
+  {%- else %}
+  <table class="table">
+    <thead><tr><th>Buch</th><th>Ort</th><th>Kapitel</th></tr></thead>
+    <tbody>
+    {%- for b in books %}
+      <tr><td class="wrap"><a href="/buch/{{ b.id }}">{{ b.title }}</a></td><td>{{ b.space }}</td><td>{{ b.chapters }}</td></tr>
+    {%- endfor %}
+    </tbody>
+  </table>
+  {%- endif %}
+  <p class="button-row"><a class="btn" href="/buch/neu">Neues Buch</a></p>
+</section>
+{% endblock %}

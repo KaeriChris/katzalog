@@ -85,27 +85,18 @@ pub struct Layout {
     pub(crate) reminders: Option<String>,
 }
 
-/// Bereiche der Oberfläche.
+/// Punkte der Hauptnavigation. Alles Weitere steht als Reiter darunter.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Section {
-    Aufgaben,
     Ablage,
     Suche,
-    Arbeitsbereich,
-    Bereiche,
+    Kanban,
 }
 
-const SECTIONS: [(Section, &str, &str, &str); 5] = [
-    (Section::Aufgaben, "/aufgaben", "Aufgaben", "aufgaben"),
-    (Section::Ablage, "/ablage", "Ablage", "ablage"),
+const SECTIONS: [(Section, &str, &str, &str); 3] = [
+    (Section::Ablage, "/bereiche", "Ablage", "ablage"),
     (Section::Suche, "/suche", "Suche", "suche"),
-    (
-        Section::Arbeitsbereich,
-        "/arbeitsbereich",
-        "Arbeitsbereich",
-        "arbeit",
-    ),
-    (Section::Bereiche, "/bereiche", "Bereiche", "bereiche"),
+    (Section::Kanban, "/aufgaben", "Kanban", "arbeit"),
 ];
 
 impl Layout {

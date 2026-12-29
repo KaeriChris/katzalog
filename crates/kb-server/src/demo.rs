@@ -302,6 +302,28 @@ fn seed_board(c: &mut rusqlite::Connection, w: &World) -> Result<Result<(), Seed
     Ok(Ok(()))
 }
 
+/// Karten auf dem Team-Board: Liste und Titel.
+const TEAM_CARDS: [(usize, &str); 3] = [
+    (0, "Sommerfest vorbereiten"),
+    (0, "Pinnwand aufräumen"),
+    (1, "Größere Räume suchen"),
+];
+
+/// Füllt das Team-Board.
+fn seed_team(c: &mut rusqlite::Connection, w: &World) -> Result<Result<(), SeedError>, DbError> {
+    let board = boards::team_id(c)?;
+    let lists = boards::lists(c, board)?;
+    for (list, title) in TEAM_CARDS {
+        let Some(list) = lists.get(list) else {
+            continue;
+        };
+        if cards::create(c, w.anna, list.id, title)?.is_err() {
+            return Ok(Err(SeedError("Team-Board nicht gefüllt".into())));
+        }
+    }
+    Ok(Ok(()))
+}
+
 /// Eine tägliche Erinnerung, die gleich fällig ist.
 fn remind(c: &mut rusqlite::Connection, user: i64, card: i64) -> boards::Outcome<()> {
     let yesterday = token::now() - 24 * 3600;
@@ -489,7 +511,10 @@ pub async fn seed(db: &Db) -> Result<bool, SeedError> {
     }
     db.call(move |c| {
         Ok(match seed_board(c, &w)? {
-            Ok(()) => seed_book(c, &w)?,
+            Ok(()) => match seed_team(c, &w)? {
+                Ok(()) => seed_book(c, &w)?,
+                Err(e) => Err(e),
+            },
             Err(e) => Err(e),
         })
     })

@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% block title %}Notizen{% endblock %}
+{% block content %}
+<h1>Ablage</h1>
+{%- let tab = "notizen" %}
+{% include "ablage_tabs.html" %}
+{%- if let Some(n) = notice %}
+<p class="ok" role="status">{{ n }}</p>
+{%- endif %}
+<section class="card">
+  {%- if notes.is_empty() %}
+  <div class="empty is-desk" role="status">Noch keine Notizen.</div>
+  {%- else %}
+  <table class="table">
+    <thead><tr><th>Notiz</th><th>Ort</th><th>Geändert</th></tr></thead>
+    <tbody>
+    {%- for n in notes %}
+      <tr><td class="wrap"><a href="/notiz/{{ n.id }}">{{ n.title }}</a></td><td>{{ n.space }}</td><td>{{ n.when }}</td></tr>
+    {%- endfor %}
+    </tbody>
+  </table>
+  {%- endif %}
+  <p class="button-row"><a class="btn" href="/notiz/neu">Neue Notiz</a></p>
+</section>
+{% endblock %}

@@ -4,7 +4,7 @@
 {%- if let Some(url) = layout.back %}
 <p class="crumbs"><a href="{{ url }}">← Zurück zur Suche</a></p>
 {%- endif %}
-<p class="crumbs"><a href="/arbeitsbereich">Arbeitsbereich</a>{% if let Some(b) = in_book %} › <a href="/buch/{{ b.id }}">{{ b.title }}</a> · Kapitel {{ b.at + 1 }} von {{ b.chapters.len() }}{% endif %}</p>
+<p class="crumbs"><a href="/notizen">Notizen</a>{% if let Some(b) = in_book %} › <a href="/buch/{{ b.id }}">{{ b.title }}</a> · Kapitel {{ b.at + 1 }} von {{ b.chapters.len() }}{% endif %}</p>
 <h1 class="entry-title">{{ title }}</h1>
 <p class="lead"><a href="/bereiche/{{ space_id }}">{{ space_name }}</a> · angelegt {{ created }}{% if let Some(u) = updated %} · geändert {{ u }}{% endif %} · <a href="/notiz/{{ id }}/verlauf">Verlauf (Version {{ version }})</a>{% if layout.similar %} · <a href="/notiz/{{ id }}/aehnlich">Ähnliche Einträge</a>{% endif %}</p>
 {%- if let Some(n) = notice %}

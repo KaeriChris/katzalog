@@ -1,8 +1,14 @@
 {% extends "base.html" %}
 {% block title %}{{ title }}{% endblock %}
 {% block content %}
-<p class="crumbs"><a href="/arbeitsbereich">Arbeitsbereich</a> › <a href="/bereiche/{{ space_id }}">{{ space_name }}</a></p>
+{%- if team %}
+<h1>Kanban</h1>
+{%- let tab = "board" %}
+{% include "aufgaben_tabs.html" %}
+{%- else %}
+<p class="crumbs"><a href="/boards">Weitere Boards</a> › {{ space_name }}</p>
 <h1 class="entry-title">{{ title }}</h1>
+{%- endif %}
 {%- if let Some(n) = notice %}
 <p class="ok" role="status">{{ n }}</p>
 {%- endif %}
@@ -10,6 +16,7 @@
 {% include "live.html" %}
 {%- if can_write %}
 <p class="alert" role="alert" data-board-alert hidden></p>
+{%- if !team %}
 <details class="more board-settings"><summary>Board bearbeiten</summary>
   <div class="card stack">
     <form method="post" action="/board/{{ id }}/name" class="inline-form">
@@ -25,10 +32,11 @@
   </div>
 </details>
 {%- endif %}
+{%- endif %}
 {%- if lists.is_empty() && !can_write %}
 <div class="empty" role="status">Dieses Board hat noch keine Listen.</div>
 {%- endif %}
-<div class="board"{% if can_write %} data-board="{{ csrf }}"{% endif %}>
+<div class="board"{% if can_write %} data-board="{{ csrf }}"{% if team %} data-fixed{% endif %}{% endif %}>
   {%- for l in lists %}
   <section class="board-list" id="liste-{{ l.id }}" data-list="{{ l.id }}" aria-labelledby="liste-{{ l.id }}-name">
     <div class="board-list-head">
@@ -70,6 +78,7 @@
       <input name="title" maxlength="200" required autocomplete="off" placeholder="Neue Karte" aria-label="Neue Karte in „{{ l.title }}“">
       <button type="submit" class="btn-quiet" aria-label="Karte in „{{ l.title }}“ anlegen">+</button>
     </form>
+    {%- if !team %}
     <details class="more"><summary>Liste bearbeiten</summary>
       <div class="stack">
         <form method="post" action="/liste/{{ l.id }}/name" class="stack">
@@ -102,9 +111,10 @@
       </div>
     </details>
     {%- endif %}
+    {%- endif %}
   </section>
   {%- endfor %}
-  {%- if can_write %}
+  {%- if can_write && !team %}
   <form method="post" action="/board/{{ id }}/listen" class="board-list board-new stack">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <label>Neue Liste <input name="title" maxlength="100" required autocomplete="off"></label>
@@ -113,7 +123,7 @@
   {%- endif %}
 </div>
 {%- if can_write %}
-<p class="hint">Karten und Listen lassen sich ziehen. Ohne Maus: Karte öffnen und unter „Verschieben“ das Ziel wählen, Listen unter „Liste bearbeiten“.</p>
+<p class="hint">{% if team %}Karten lassen sich ziehen. Ohne Maus: Karte öffnen und unter „Verschieben“ das Ziel wählen.{% else %}Karten und Listen lassen sich ziehen. Ohne Maus: Karte öffnen und unter „Verschieben“ das Ziel wählen, Listen unter „Liste bearbeiten“.{% endif %}</p>
 <script src="{{ layout.static_base }}/sortable.min.js" defer></script>
 <script src="{{ layout.static_base }}/board.js" defer></script>
 {%- endif %}

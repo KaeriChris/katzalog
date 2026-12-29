@@ -1,8 +1,7 @@
 {% extends "base.html" %}
 {% block title %}Meine Aufgaben{% endblock %}
 {% block content %}
-<h1>Meine Aufgaben</h1>
-<p class="lead">Offene Karten aus allen Boards, die du sehen darfst.</p>
+<h1>Kanban</h1>
 {%- let tab = "meine" %}
 {% include "aufgaben_tabs.html" %}
 {%- if let Some(n) = notice %}

@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block title %}{{ space.name }}{% endblock %}
 {% block content %}
-<p class="crumbs"><a href="/bereiche">Bereiche</a></p>
+<p class="crumbs"><a href="/bereiche">Ablage</a></p>
 <h1>{{ space.name }}</h1>
 <p class="lead">{% if space.is_private() %}Hier siehst nur du etwas.{% else %}Für alle da: Jeder darf hier ablegen, ändern und suchen.{% endif %}</p>
 {%- if let Some(n) = notice %}
@@ -12,7 +12,6 @@
 {%- endif %}
 
 <section class="card">
-  <h2>Ablage</h2>
   {%- include "folder_list.html" %}
   {%- if can_write() && list.holds_free %}
   <form method="post" action="/bereiche/{{ space.id }}/ordner" class="inline-form">
@@ -25,46 +24,4 @@
   <p class="button-row"><a class="btn-quiet" href="/bereiche/{{ space.id }}/regeln">Regeln zum Sortieren und Taggen</a></p>
   {%- endif %}
 </section>
-
-{%- if can_write() || !boards.is_empty() %}
-<section class="card">
-  <h2><span class="icon icon-arbeit" aria-hidden="true"></span>Boards</h2>
-  {%- if boards.is_empty() %}
-  <div class="empty" role="status">Noch keine Boards.</div>
-  {%- else %}
-  <table class="table">
-    <thead><tr><th>Board</th><th>Offene Karten</th></tr></thead>
-    <tbody>
-    {%- for b in boards %}
-      <tr><td class="wrap"><a href="/board/{{ b.id }}">{{ b.title }}</a></td><td>{{ b.open }}</td></tr>
-    {%- endfor %}
-    </tbody>
-  </table>
-  {%- endif %}
-  {%- if can_write() %}
-  <p class="button-row"><a class="btn-quiet" href="/board/neu?bereich={{ space.id }}">Neues Board</a></p>
-  {%- endif %}
-</section>
-{%- endif %}
-
-{%- if can_write() || !books.is_empty() %}
-<section class="card">
-  <h2><span class="icon icon-buch" aria-hidden="true"></span>Bücher</h2>
-  {%- if books.is_empty() %}
-  <div class="empty is-desk" role="status">Noch keine Bücher.</div>
-  {%- else %}
-  <table class="table">
-    <thead><tr><th>Buch</th><th>Kapitel</th></tr></thead>
-    <tbody>
-    {%- for b in books %}
-      <tr><td class="wrap"><a href="/buch/{{ b.id }}">{{ b.title }}</a></td><td>{{ b.chapters }}</td></tr>
-    {%- endfor %}
-    </tbody>
-  </table>
-  {%- endif %}
-  {%- if can_write() %}
-  <p class="button-row"><a class="btn-quiet" href="/buch/neu?bereich={{ space.id }}">Neues Buch</a></p>
-  {%- endif %}
-</section>
-{%- endif %}
 {% endblock %}

@@ -681,6 +681,39 @@ pub(crate) mod tests {
     }
 
     #[tokio::test]
+    async fn everyone_works_on_the_team_board_but_its_shape_stays() {
+        with_board(|c, w| {
+            let id = boards::team_id(c)?;
+            let lists = boards::lists(c, id)?;
+            let names: Vec<_> = lists.iter().map(|l| &*l.title).collect();
+            assert_eq!(names, ["Kurzfristig", "Langfristig"]);
+            let (short, long) = (lists[0].id, lists[1].id);
+            // Jedes Konto legt an, ändert, verschiebt und löscht.
+            let card = create(c, w.eve, short, "Umzug")?.unwrap().1;
+            set_done(c, w.bob, card, true)?.unwrap();
+            assert_eq!(get(c, w.anna, card, Role::Write)?.unwrap().board.id, id);
+            // Name und Listen ändert niemand, auch nicht an der App vorbei.
+            let fixed = Refused::No(boards::TEAM_FIXED);
+            assert_eq!(boards::rename(c, w.eve, id, "x")?, Err(fixed));
+            assert_eq!(boards::delete(c, w.eve, id)?, Err(fixed));
+            assert_eq!(boards::add_list(c, w.eve, id, "x")?, Err(fixed));
+            assert_eq!(boards::rename_list(c, w.eve, short, "x")?, Err(fixed));
+            assert_eq!(boards::move_list(c, w.eve, long, Some(short))?, Err(fixed));
+            assert_eq!(boards::delete_list(c, w.eve, long, &[])?, Err(fixed));
+            assert!(c.execute("DELETE FROM boards WHERE id = ?1", [id]).is_err());
+            assert!(
+                c.execute("DELETE FROM board_lists WHERE id = ?1", [long])
+                    .is_err()
+            );
+            // Unter „Weitere Boards“ steht es nicht.
+            assert!(boards::recent(c, w.eve, None, 9)?.is_empty());
+            delete(c, w.anna, card)?.unwrap();
+            Ok(())
+        })
+        .await;
+    }
+
+    #[tokio::test]
     async fn rights_follow_the_space() {
         with_board(|c, w| {
             let k = card(c, &w, 0, "Karte");
@@ -849,13 +882,14 @@ pub(crate) mod tests {
             fill(c, w.lists[1]);
             boards::delete(c, w.anna, w.board)?.unwrap();
             empty(c);
-            assert_eq!(count(c, "board_lists"), 0);
+            // Übrig bleibt das Team-Board mit seinen zwei Listen.
+            assert_eq!(count(c, "board_lists"), 2);
             let board = boards::create(c, w.anna, w.space, "Neu", &["x"])?.unwrap();
             let list = boards::lists(c, board)?[0].id;
             fill(c, list);
             c.execute("DELETE FROM spaces WHERE id = ?1", [w.space])?;
             empty(c);
-            assert_eq!(count(c, "boards"), 0);
+            assert_eq!(count(c, "boards"), 1);
             // Privater Bereich: geht mit dem Konto.
             let own = spaces::tests::private_of(c, w.eve);
             let board = boards::create(c, w.eve, own, "Privat", &["x"])?.unwrap();
@@ -863,7 +897,7 @@ pub(crate) mod tests {
             create(c, w.eve, list, "Karte")?.unwrap();
             users::delete(c, w.eve)?;
             empty(c);
-            assert_eq!(count(c, "boards"), 0);
+            assert_eq!(count(c, "boards"), 1);
             Ok(())
         })
         .await;

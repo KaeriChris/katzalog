@@ -15,7 +15,6 @@ use serde::Deserialize;
 
 use crate::{
     app::AppState,
-    boards, books,
     db::DbError,
     ordner::{self, Listing},
     pages::{self, Layout, Section},
@@ -51,8 +50,6 @@ struct DetailPage {
     csrf: String,
     space: Space,
     list: Listing,
-    boards: Vec<boards::Listed>,
-    books: Vec<books::Listed>,
     notice: Option<&'static str>,
     error: Option<String>,
 }
@@ -89,14 +86,14 @@ pub async fn list(
     let me = current.user.id;
     match db.call(move |c| spaces::list_for(c, me)).await {
         Ok(rows) => pages::render(&ListPage {
-            layout: Layout::new(&state, Some(Section::Bereiche), &current),
+            layout: Layout::new(&state, Some(Section::Ablage), &current),
             rows,
         }),
         Err(e) => internal(&e),
     }
 }
 
-type Loaded = (Space, Listing, Vec<boards::Listed>, Vec<books::Listed>);
+type Loaded = (Space, Listing);
 
 /// Daten für die Detailseite, mit Rechteprüfung (mindestens Lesen).
 fn load(c: &Connection, me: i64, id: i64) -> Result<Result<Loaded, Denied>, DbError> {
@@ -108,9 +105,7 @@ fn load(c: &Connection, me: i64, id: i64) -> Result<Result<Loaded, Denied>, DbEr
         Ok(l) => l,
         Err(d) => return Ok(Err(d)),
     };
-    let boards = boards::recent(c, me, Some(id), boards::MAX_BOARDS)?;
-    let books = books::list(c, me, Some(id), books::MAX_BOOKS)?;
-    Ok(Ok((space, list, boards, books)))
+    Ok(Ok((space, list)))
 }
 
 async fn show_detail(
@@ -126,14 +121,12 @@ async fn show_detail(
     };
     let me = current.user.id;
     match db.call(move |c| load(c, me, id)).await {
-        Ok(Ok((space, list, boards, books))) => pages::render_status(
+        Ok(Ok((space, list))) => pages::render_status(
             &DetailPage {
-                layout: Layout::new(state, Some(Section::Bereiche), current),
+                layout: Layout::new(state, Some(Section::Ablage), current),
                 csrf: current.csrf.clone(),
                 space,
                 list,
-                boards,
-                books,
                 notice,
                 error,
             },

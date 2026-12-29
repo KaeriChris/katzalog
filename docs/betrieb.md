@@ -94,7 +94,7 @@ Es gibt genau zwei Arten von Bereichen, weitere lassen sich nicht anlegen:
 
 ## Hochladen (Ablage)
 
-Unter **Ablage** gibt es ein großes Feld: Dateien hineinziehen, anklicken und auswählen oder einen Screenshot mit **Strg+V** einfügen. Mehrere Dateien auf einmal gehen, jede bis **100 MB**. Eingefügte Screenshots ohne eigenen Namen heißen „Screenshot Datum Uhrzeit“; eingefügte Dateien behalten ihren Namen.
+Unter **Ablage › Hochladen** gibt es ein großes Feld: Dateien hineinziehen, anklicken und auswählen oder einen Screenshot mit **Strg+V** einfügen. Mehrere Dateien auf einmal gehen, jede bis **100 MB**. Eingefügte Screenshots ohne eigenen Namen heißen „Screenshot Datum Uhrzeit“; eingefügte Dateien behalten ihren Namen.
 
 - **Speichern unter** ist Pflicht: ein Bereich mit Recht „Schreiben“ (dann automatisch: Regeln wählen die Dokumentart, die Datei kommt in deren festen Ordner) oder ein freier Ordner darin. Dazu optional Dokumentart und Datum; ein freier Ordner gibt seine Dokumentart und sein Jahr vor (ohne Datum gilt sein Jahr, ein Datum aus einem anderen Jahr wird abgewiesen). Wird ein Upload ohne JavaScript abgewiesen, bleiben die Angaben samt Haken stehen. Die Angaben gelten für alle Dateien des Uploads. Ist der Ordner inzwischen gelöscht, landet die Datei unter „Später sortieren“; Dokumentart und Datum bleiben erhalten.
 - **Ohne Auslesen:** Haken beim Hochladen oder auf der Eintragsseite. Die Datei wird normal abgelegt, aber nie maschinell gelesen: kein Textauszug, keine Suche im Inhalt, keine Inhaltsregeln, keine gelösten Mail-Anhänge. Ein schon gelesener Text wird gelöscht, sobald nur noch solche Einträge die Datei nutzen. Vorschaubilder von Bildern entstehen weiter (das ist kein Lesen von Text). Gefunden wird sie über alle Angaben: Titel, Tags, Ordner, Dokumentart, Datum, Absender (bis 200 Zeichen), Beschreibung (bis 2000 Zeichen) und eigene Felder.
@@ -207,7 +207,7 @@ Unter den Treffern stehen bis zu fünf weitere Einträge, die vom Sinn her zur S
 
 ## Notizen
 
-Im **Arbeitsbereich** stehen die zuletzt geänderten Notizen aus allen Bereichen, die man lesen darf. „Neue Notiz“ legt eine Notiz in einem Bereich mit Recht „Schreiben“ an; Titel bis 200 Zeichen, Text in Markdown bis 200 000 Zeichen. „Vorschau“ zeigt das Ergebnis, ohne zu speichern (der Server rendert, kein JavaScript nötig). Lesen mit Rolle „Lesen“, Bearbeiten und Löschen mit „Schreiben“ im Bereich der Notiz.
+Unter **Ablage › Notizen** stehen die zuletzt geänderten Notizen aus allen Bereichen, die man lesen darf. „Neue Notiz“ legt eine Notiz in einem Bereich mit Recht „Schreiben“ an; Titel bis 200 Zeichen, Text in Markdown bis 200 000 Zeichen. „Vorschau“ zeigt das Ergebnis, ohne zu speichern (der Server rendert, kein JavaScript nötig). Lesen mit Rolle „Lesen“, Bearbeiten und Löschen mit „Schreiben“ im Bereich der Notiz.
 
 - **Versionen:** Jedes Speichern mit geändertem Titel oder Text legt eine Version an (wer, wann, ganzer Text). Der **Verlauf** zeigt sie, jede mit der Änderung gegenüber der Version davor oder dem Unterschied zur aktuellen. „Zurücksetzen“ (Rolle „Schreiben“) macht eine alte Version wieder aktuell und legt dafür eine neue an.
 - **Gleichzeitig bearbeitet:** Hat inzwischen jemand anderes gespeichert, wird nichts überschrieben. Die Seite zeigt den Unterschied und behält den eigenen Text im Feld; erst ein zweites Speichern übernimmt ihn.
@@ -221,7 +221,7 @@ Im **Arbeitsbereich** stehen die zuletzt geänderten Notizen aus allen Bereichen
 
 ## Bücher
 
-Ein Buch stellt Notizen als Kapitel in eine feste Reihenfolge, etwa für ein Handbuch. Bücher stehen im **Arbeitsbereich** zwischen Boards und Notizen und auf der Seite ihres Bereichs.
+Ein Buch stellt Notizen als Kapitel in eine feste Reihenfolge, etwa für ein Handbuch. Alle stehen unter **Ablage › Bücher**.
 
 - **Rechte** kommen wie überall vom Bereich: Wer dort „Lesen“ darf, sieht das Buch, „Schreiben“ erlaubt alles andere, auch das Löschen. Kapitel sind immer Notizen aus demselben Bereich, deshalb sieht jeder Leser alle Kapitel. Das Buch bleibt in seinem Bereich.
 - **Kapitel hinzufügen:** „Neues Kapitel“ legt eine Notiz am Ende des Buchs an. „Vorhandene Notizen hinzufügen“ zeigt Notizen des Bereichs, die noch in keinem Buch stehen, mit Suche und Haken; sie kommen nach Titel geordnet ans Ende.
@@ -234,7 +234,7 @@ Ein Buch stellt Notizen als Kapitel in eine feste Reihenfolge, etwa für ein Han
 
 ## Boards
 
-Boards stehen im **Arbeitsbereich** über den Notizen und auf der Seite ihres Bereichs. Ein Board gehört zu einem Bereich: Wer dort „Lesen“ darf, sieht es mit allen Karten; „Schreiben“ erlaubt alles andere, auch das Löschen. Boards und Karten bleiben in ihrem Bereich, Karten auf ihrem Board.
+Unter **Kanban** gibt es das **Team-Board** und daneben **Weitere Boards**. Das Team-Board liegt in der gemeinsamen Ablage, alle bearbeiten es; seine Listen „Kurzfristig“ und „Langfristig“ stehen fest. Für alles andere legt man eigene Boards an. Ein Board gehört zu einem Bereich: Wer dort „Lesen“ darf, sieht es mit allen Karten; „Schreiben“ erlaubt alles andere, auch das Löschen. Boards und Karten bleiben in ihrem Bereich, Karten auf ihrem Board.
 
 - **Listen und Karten:** Karten und Listen lassen sich mit der Maus ziehen, auf Touch-Geräten nach kurzem Halten. Dasselbe geht ohne Ziehen und ohne JavaScript: auf der Seite der Karte unter „Verschieben“, bei Listen unter „Liste bearbeiten“. Passt ein Zug nicht mehr zum neuen Stand, lehnt der Server ihn mit einer Meldung ab.
 - **Karte:** Pflicht ist nur der Titel (bis 200 Zeichen). Dazu Beschreibung in Markdown (bis 20 000 Zeichen, gleiche Erlaubnisliste wie bei Notizen), Termin, Zuständige, Checkliste, Tags und „erledigt“. Überfällig ist eine offene Karte ab dem Tag nach dem Termin (UTC).
@@ -248,7 +248,7 @@ Boards stehen im **Arbeitsbereich** über den Notizen und auf der Seite ihres Be
 
 ## Aufgaben
 
-**Aufgaben** ist die Startseite. Eine Aufgabe ist eine offene Karte; die Seite sammelt sie aus allen Boards, die man lesen darf, das Dringendste zuerst.
+**Kanban › Meine Aufgaben** ist die Startseite. Eine Aufgabe ist eine offene Karte; die Seite sammelt sie aus allen Boards, die man lesen darf, das Dringendste zuerst.
 
 - **Aktiv:** Karten, für die man zuständig ist. **Frei:** Karten ohne Zuständige, soweit man dort schreiben darf; „Übernehmen“ trägt einen selbst ein. **Von dir zugewiesen:** was man anderen gegeben hat.
 - **Übersicht:** wer wie viele Aufgaben hat, dazu die Aufgaben selbst und die freien, mit Filter nach Person. Aufgaben aus privaten Bereichen erscheinen dort nie.
@@ -256,7 +256,7 @@ Boards stehen im **Arbeitsbereich** über den Notizen und auf der Seite ihres Be
 
 ### Verleih
 
-**Aufgaben › Verleih** ist eine gemeinsame Liste für alle Konten: Jedes sieht und pflegt sie.
+**Kanban › Verleih** ist eine gemeinsame Liste für alle Konten: Jedes sieht und pflegt sie.
 
 - **Geräte:** mit Nummer und Art, grün für verfügbar, rot für verliehen. Jede Nummer gibt es einmal, höchstens 1000 Geräte. Löschen geht nur, wenn ein Gerät gerade nicht verliehen ist. **Kommentar** klappt je Gerät einen einzigen Text mit bis zu 300 Zeichen auf; leer gespeichert ist er weg.
 - **Verleihen:** Gerät, Name, Tag und Uhrzeit, geschätzte Dauer als freier Text. Wer ausleiht, braucht kein Konto.

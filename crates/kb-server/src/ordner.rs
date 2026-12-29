@@ -179,7 +179,7 @@ async fn show(
     };
     pages::render_status(
         &FolderPage {
-            layout: Layout::new(state, Some(Section::Bereiche), current),
+            layout: Layout::new(state, Some(Section::Ablage), current),
             csrf: current.csrf.clone(),
             space_name: space_label(space.is_private(), &space.name),
             can_write: space.role >= Role::Write,

@@ -18,7 +18,7 @@ use crate::{
     auth::CsrfForm,
     boards::{self, List, Refused},
     boardseite::{
-        Cost, change, db_error, delete_confirmed, done, from_script, parse_before, refused,
+        self, Cost, change, db_error, delete_confirmed, done, from_script, parse_before, refused,
     },
     cards::{self, Card, Check, CheckChange, Member, Person, Place},
     comments::{self, Comment},
@@ -236,7 +236,7 @@ async fn show(
     let e = &card.entry;
     pages::render_status(
         &CardPage {
-            layout: notiz::layout(state, current),
+            layout: boardseite::layout(state, current),
             csrf: current.csrf.clone(),
             id,
             space_name: space_label(card.board.space.is_private(), &card.board.space.name),

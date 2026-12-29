@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block title %}Neues Buch{% endblock %}
 {% block content %}
-<p class="crumbs"><a href="/arbeitsbereich">Arbeitsbereich</a></p>
+<p class="crumbs"><a href="/buecher">Bücher</a></p>
 <h1>Neues Buch</h1>
 <form method="post" action="/buch/neu" class="card stack">
   <input type="hidden" name="csrf" value="{{ csrf }}">

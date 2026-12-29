@@ -22,11 +22,12 @@ use crate::{
     eintrag::space_label,
     live::LiveView,
     notiz::{self, DeleteForm, NewQuery, Notice, Target},
-    pages::{self, Layout},
+    pages::{self, Layout, Section},
     quota::At,
     session::Current,
     spaces::{Denied, Role},
     suche::german_date,
+    token,
 };
 
 /// Diese Kopfzeile schickt board.js mit; die Antwort ist dann nur ein Status
@@ -66,8 +67,9 @@ struct BoardPage {
     csrf: String,
     id: i64,
     title: String,
-    space_id: i64,
     space_name: String,
+    /// Team-Board: Name und Listen stehen fest.
+    team: bool,
     lists: Vec<ListView>,
     can_write: bool,
     live: LiveView,
@@ -201,7 +203,7 @@ pub async fn new_page(
     };
     pages::render_status(
         &NewPage {
-            layout: notiz::layout(&state, &current),
+            layout: layout(&state, &current),
             csrf: current.csrf.clone(),
             space: q.space(&targets),
             targets,
@@ -266,6 +268,72 @@ fn list_views(lists: Vec<boards::List>, cards: Vec<Row>) -> Vec<ListView> {
     out
 }
 
+/// Boards und Karten gehören zu „Kanban“.
+pub fn layout(state: &AppState, current: &Current) -> Layout {
+    Layout::new(state, Some(Section::Kanban), current)
+}
+
+/// Board in der Liste.
+#[derive(Debug)]
+struct BoardRow {
+    id: i64,
+    title: String,
+    space: String,
+    open: i64,
+    when: String,
+}
+
+#[derive(Template)]
+#[template(path = "boards.html")]
+struct ListPage {
+    layout: Layout,
+    boards: Vec<BoardRow>,
+    notice: Option<&'static str>,
+}
+
+/// Reiter „Weitere Boards“: alle außer dem Team-Board, zuletzt geänderte zuerst.
+pub async fn list(
+    State(state): State<Arc<AppState>>,
+    Extension(current): Extension<Current>,
+    Query(q): Query<Notice>,
+) -> Response {
+    let Some(db) = state.store.db() else {
+        return StatusCode::SERVICE_UNAVAILABLE.into_response();
+    };
+    let uid = current.user.id;
+    // Gemeinsame Ablage und privater Bereich, mehr gibt es nicht.
+    let load = move |c: &mut Connection| boards::recent(c, uid, None, 2 * boards::MAX_BOARDS);
+    let rows = match db.call(load).await {
+        Ok(r) => r,
+        Err(e) => return db_error(&e),
+    };
+    pages::render(&ListPage {
+        layout: layout(&state, &current),
+        boards: rows
+            .into_iter()
+            .map(|b| BoardRow {
+                id: b.id,
+                title: b.title,
+                space: space_label(b.private, &b.space_name),
+                open: b.open,
+                when: token::format_utc(b.updated_at),
+            })
+            .collect(),
+        notice: (q.ok.as_deref() == Some("board-weg")).then_some("Board gelöscht."),
+    })
+}
+
+/// Reiter „Team-Board“: führt zum Board.
+pub async fn team(State(state): State<Arc<AppState>>) -> Response {
+    let Some(db) = state.store.db() else {
+        return StatusCode::SERVICE_UNAVAILABLE.into_response();
+    };
+    match db.call(|c| boards::team_id(c)).await {
+        Ok(id) => Redirect::to(&format!("/board/{id}")).into_response(),
+        Err(e) => db_error(&e),
+    }
+}
+
 /// Board ansehen.
 pub async fn page(
     State(state): State<Arc<AppState>>,
@@ -292,11 +360,11 @@ pub async fn page(
     };
     pages::render_status(
         &BoardPage {
-            layout: notiz::layout(&state, &current),
+            layout: layout(&state, &current),
             csrf: current.csrf.clone(),
             id,
             title: board.title,
-            space_id: board.space.id,
+            team: board.team,
             space_name: space_label(board.space.is_private(), &board.space.name),
             lists: list_views(lists, cards),
             can_write: board.space.role >= Role::Write,
@@ -343,7 +411,7 @@ pub async fn delete(
     match res.await {
         Ok(()) => {
             tracing::info!(board = id, by = %current.user.username, "Board gelöscht");
-            done(false, "/arbeitsbereich?ok=board-weg")
+            done(false, "/boards?ok=board-weg")
         }
         Err(r) => r,
     }

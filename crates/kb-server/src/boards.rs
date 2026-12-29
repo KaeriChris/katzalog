@@ -33,6 +33,8 @@ pub const LIST_CHANGED: &str = "In der Liste liegen inzwischen andere Karten. Bi
 pub const PLACE_GONE: &str =
     "Das Board hat sich inzwischen geändert. Bitte neu laden und noch einmal verschieben.";
 
+pub const TEAM_FIXED: &str = "Name und Listen des Team-Boards stehen fest.";
+
 /// Warum eine Änderung nicht geht.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Refused {
@@ -62,6 +64,8 @@ pub struct Board {
     pub space: Space,
     /// Zählt jede Änderung am Board und an seinen Karten.
     pub revision: i64,
+    /// Ist das das Team-Board? Dann stehen Name und Listen fest.
+    pub team: bool,
 }
 
 /// Eine Liste.
@@ -80,14 +84,14 @@ pub fn get(
     id: i64,
     need: Role,
 ) -> Result<Result<Board, Denied>, DbError> {
-    let found: Option<(i64, String, i64)> = c
+    let found: Option<(i64, String, i64, bool)> = c
         .query_row(
-            "SELECT space_id, title, revision FROM boards WHERE id = ?1",
+            "SELECT space_id, title, revision, team FROM boards WHERE id = ?1",
             [id],
-            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
         )
         .optional()?;
-    let Some((space, title, revision)) = found else {
+    let Some((space, title, revision, team)) = found else {
         return Ok(Err(Denied::NotFound));
     };
     Ok(spaces::require(c, user, space, need)?.map(|space| Board {
@@ -95,6 +99,7 @@ pub fn get(
         title,
         space,
         revision,
+        team,
     }))
 }
 
@@ -116,6 +121,19 @@ pub fn of_list(
         Some(b) => get(c, user, b, need),
         None => Ok(Err(Denied::NotFound)),
     }
+}
+
+/// Ein Board, dessen Namen und Listen `user` ändern darf.
+fn shapeable(found: Result<Board, Denied>) -> Result<Board, Refused> {
+    match found? {
+        b if b.team => Err(Refused::No(TEAM_FIXED)),
+        b => Ok(b),
+    }
+}
+
+/// Nummer des Team-Boards.
+pub fn team_id(c: &Connection) -> Result<i64, DbError> {
+    Ok(c.query_row("SELECT id FROM boards WHERE team = 1", [], |r| r.get(0))?)
 }
 
 /// Listen eines Boards von links nach rechts. Rechte prüft der Aufrufer.
@@ -195,8 +213,8 @@ pub fn create(
 /// Benennt ein Board um (braucht „Schreiben“).
 pub fn rename(c: &mut Connection, user: i64, id: i64, title: &str) -> Outcome<()> {
     let tx = c.transaction()?;
-    if let Err(d) = get(&tx, user, id, Role::Write)? {
-        return Ok(Err(d.into()));
+    if let Err(r) = shapeable(get(&tx, user, id, Role::Write)?) {
+        return Ok(Err(r));
     }
     let Some(title) = normalize_title(title) else {
         return Ok(Err(Refused::No(BAD_TITLE)));
@@ -213,8 +231,8 @@ pub fn rename(c: &mut Connection, user: i64, id: i64, title: &str) -> Outcome<()
 /// Einträge der Karten löscht ein Trigger mit (Migration 0023).
 pub fn delete(c: &mut Connection, user: i64, id: i64) -> Outcome<()> {
     let tx = c.transaction()?;
-    if let Err(d) = get(&tx, user, id, Role::Write)? {
-        return Ok(Err(d.into()));
+    if let Err(r) = shapeable(get(&tx, user, id, Role::Write)?) {
+        return Ok(Err(r));
     }
     tx.execute("DELETE FROM boards WHERE id = ?1", [id])?;
     tx.commit()?;
@@ -225,8 +243,8 @@ pub fn delete(c: &mut Connection, user: i64, id: i64) -> Outcome<()> {
 /// Hängt rechts eine Liste an (braucht „Schreiben“).
 pub fn add_list(c: &mut Connection, user: i64, board: i64, title: &str) -> Outcome<i64> {
     let tx = c.transaction()?;
-    if let Err(d) = get(&tx, user, board, Role::Write)? {
-        return Ok(Err(d.into()));
+    if let Err(r) = shapeable(get(&tx, user, board, Role::Write)?) {
+        return Ok(Err(r));
     }
     let Some(title) = normalize_title(title) else {
         return Ok(Err(Refused::No(BAD_TITLE)));
@@ -248,9 +266,9 @@ pub fn add_list(c: &mut Connection, user: i64, board: i64, title: &str) -> Outco
 /// Benennt eine Liste um (braucht „Schreiben“). Liefert das Board.
 pub fn rename_list(c: &mut Connection, user: i64, list: i64, title: &str) -> Outcome<i64> {
     let tx = c.transaction()?;
-    let board = match of_list(&tx, user, list, Role::Write)? {
+    let board = match shapeable(of_list(&tx, user, list, Role::Write)?) {
         Ok(b) => b.id,
-        Err(d) => return Ok(Err(d.into())),
+        Err(r) => return Ok(Err(r)),
     };
     let Some(title) = normalize_title(title) else {
         return Ok(Err(Refused::No(BAD_TITLE)));
@@ -283,9 +301,9 @@ pub fn place(order: &mut Vec<i64>, id: i64, before: Option<i64>) -> Option<()> {
 /// (braucht „Schreiben“). Liefert das Board.
 pub fn move_list(c: &mut Connection, user: i64, list: i64, before: Option<i64>) -> Outcome<i64> {
     let tx = c.transaction()?;
-    let board = match of_list(&tx, user, list, Role::Write)? {
+    let board = match shapeable(of_list(&tx, user, list, Role::Write)?) {
         Ok(b) => b.id,
-        Err(d) => return Ok(Err(d.into())),
+        Err(r) => return Ok(Err(r)),
     };
     let mut order: Vec<i64> = lists(&tx, board)?.into_iter().map(|l| l.id).collect();
     if place(&mut order, list, before).is_none() {
@@ -307,9 +325,9 @@ pub fn move_list(c: &mut Connection, user: i64, list: i64, before: Option<i64>) 
 /// andere, passiert nichts. Liefert das Board.
 pub fn delete_list(c: &mut Connection, user: i64, list: i64, seen: &[i64]) -> Outcome<i64> {
     let tx = c.transaction()?;
-    let board = match of_list(&tx, user, list, Role::Write)? {
+    let board = match shapeable(of_list(&tx, user, list, Role::Write)?) {
         Ok(b) => b.id,
-        Err(d) => return Ok(Err(d.into())),
+        Err(r) => return Ok(Err(r)),
     };
     let have: HashSet<i64> = tx
         .prepare("SELECT entry_id FROM cards WHERE list_id = ?1")?
@@ -342,7 +360,8 @@ pub struct Listed {
     pub updated_at: i64,
 }
 
-/// Zuletzt geänderte Boards aus allen lesbaren Bereichen oder nur aus `space`.
+/// Zuletzt geänderte Boards aus allen lesbaren Bereichen oder nur aus `space`,
+/// ohne das Team-Board.
 pub fn recent(
     c: &Connection,
     user: i64,
@@ -354,7 +373,7 @@ pub fn recent(
                 (SELECT count(*) FROM board_lists l JOIN cards k ON k.list_id = l.id \
                  WHERE l.board_id = b.id AND k.done_at IS NULL) \
          FROM boards b JOIN spaces s ON s.id = b.space_id \
-         WHERE b.space_id IN ({}) AND (?3 IS NULL OR b.space_id = ?3) \
+         WHERE b.team = 0 AND b.space_id IN ({}) AND (?3 IS NULL OR b.space_id = ?3) \
          ORDER BY b.updated_at DESC, b.id DESC LIMIT ?2",
         spaces::READABLE_IDS_SQL
     ))?;

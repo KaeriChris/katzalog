@@ -247,7 +247,10 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/suche/ansichten", post(suche::save_view))
         .route("/suche/ansichten/{id}", post(suche::open_view))
         .route("/suche/ansichten/{id}/loeschen", post(suche::delete_view))
-        .route("/arbeitsbereich", get(notiz::list))
+        .route("/notizen", get(notiz::list))
+        .route("/buecher", get(buch::list))
+        .route("/boards", get(boardseite::list))
+        .route("/team-board", get(boardseite::team))
         .route(
             "/notiz/neu",
             get(notiz::new_page)
