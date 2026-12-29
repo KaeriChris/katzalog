@@ -194,7 +194,7 @@
   <ul class="plain-list">
     {%- for m in members %}
     {%- let p = m.person %}
-    <li class="who">{% include "person.html" %} <span>{{ p.name }}{% if m.answer != Answer::Accepted || m.by.is_some() %} <span class="hint">{{ m.answer.label() }}{% if let Some(b) = m.by %} · zugewiesen von {{ b }}{% endif %}</span>{% endif %}</span>
+    <li class="who">{% include "person.html" %} <span>{{ p.name }}{% if let Some(b) = m.by %} <span class="hint">zugewiesen von {{ b }}</span>{% endif %}</span>
       {%- if can_write %}
       <form method="post" action="/karte/{{ id }}/zustaendig" class="inline">
         <input type="hidden" name="csrf" value="{{ csrf }}">
@@ -205,19 +205,6 @@
     </li>
     {%- endfor %}
   </ul>
-  {%- endif %}
-  {%- if let Some(a) = my_answer %}
-  {%- if card.done_at.is_none() %}
-  <form method="post" action="/karte/{{ id }}/antwort" class="button-row">
-    <input type="hidden" name="csrf" value="{{ csrf }}">
-    {%- if *a != Answer::Accepted %}
-    <button name="accept" value="ja" class="btn">Annehmen</button>
-    {%- endif %}
-    {%- if *a != Answer::Declined %}
-    <button name="accept" value="nein" class="btn-quiet">Ablehnen</button>
-    {%- endif %}
-  </form>
-  {%- endif %}
   {%- endif %}
   {%- if can_write && !others.is_empty() %}
   <form method="post" action="/karte/{{ id }}/zustaendig" class="inline-form">

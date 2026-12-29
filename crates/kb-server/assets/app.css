@@ -303,6 +303,9 @@ fieldset.mask > legend { font-size: 1rem; }
 .alert { background: var(--danger-bg); color: var(--danger-fg); border: 1px solid var(--danger-line); }
 .ok { background: var(--accent-soft); color: var(--fg); border: 1px solid var(--line); }
 .badge { background: var(--accent-soft); color: var(--accent); border-radius: var(--pill); padding: .15rem .6rem; font-size: .8rem; font-weight: 600; white-space: nowrap; }
+/* Verleih: grün ist da, rot ist verliehen. Daneben steht es auch als Wort. */
+.dot { display: inline-block; width: .8rem; height: .8rem; margin-right: .5rem; border-radius: 50%; background: var(--accent); vertical-align: -.05rem; }
+.dot.is-out { background: var(--danger-solid); }
 .badge.warn { background: var(--danger-bg); color: var(--danger); }
 .eyebrow { color: var(--accent); font-weight: 600; font-size: var(--t-small); margin: 0 0 var(--s2); text-transform: uppercase; letter-spacing: .04em; }
 
@@ -451,6 +454,7 @@ details.menu[open] > .menu-body {
   /* Der Knopf zum Schließen bleibt darunter immer erreichbar. */
   details.menu[open] > summary { position: fixed; inset: auto 1rem 1rem; z-index: 6; background: var(--surface); text-align: center; }
   details.menu[open] > summary::after { content: " beenden"; }
+  details.ask[open] > summary::after { content: " abbrechen"; }
 }
 .row-actions { display: grid; gap: .4rem; }
 .row-actions .btn-quiet { justify-content: flex-start; text-align: left; }

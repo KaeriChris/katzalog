@@ -35,7 +35,7 @@ use crate::{
     store::{Phase, Store},
     suche, tagseite,
     throttle::Throttle,
-    upload, verknuepfen,
+    upload, verknuepfen, verleih,
 };
 
 /// Gemeinsamer Zustand aller Handler.
@@ -206,6 +206,14 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/", get(pages::index))
         .route("/aufgaben", get(aufgaben::page))
         .route("/aufgaben/team", get(aufgaben::team))
+        .route("/verleih", get(verleih::page).post(verleih::lend))
+        .route("/verleih/{id}/zurueck", post(verleih::give_back))
+        .route("/verleih/geraete", post(verleih::add_device))
+        .route("/verleih/geraete/{id}/kommentar", post(verleih::set_note))
+        .route(
+            "/verleih/geraete/{id}/loeschen",
+            post(verleih::delete_device),
+        )
         .route("/erinnerungen", get(erinnerung::page))
         .route(erinnerung::COUNT_PATH, get(erinnerung::count))
         .route("/erinnerungen/{id}/erledigt", post(erinnerung::dismiss))
@@ -326,7 +334,6 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/karte/{id}/erledigt", post(karte::set_done))
         .route("/karte/{id}/verschieben", post(karte::move_to))
         .route("/karte/{id}/zustaendig", post(karte::assign))
-        .route("/karte/{id}/antwort", post(karte::answer))
         .route("/karte/{id}/erinnerungen", post(erinnerung::create))
         .route(
             "/karte/{id}/verknuepfen",

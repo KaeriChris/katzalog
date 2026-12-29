@@ -1,4 +1,4 @@
-//! Startseite „Meine Aufgaben“ und die Team-Übersicht für Admins.
+//! Startseite „Meine Aufgaben“ und die Übersicht, wer welche Aufgaben hat.
 
 use std::{
     collections::{HashMap, hash_map::Entry},
@@ -17,7 +17,7 @@ use serde::Deserialize;
 use crate::{
     app::AppState,
     boardseite::db_error,
-    cards::{self, Answer, Person},
+    cards::{self, Person},
     notiz::Notice,
     pages::{self, Layout, Section},
     session::Current,
@@ -36,8 +36,6 @@ pub fn back_to(from: &str) -> Option<&'static str> {
 
 fn notice_text(q: &Notice) -> Option<&'static str> {
     match q.ok.as_deref()? {
-        "angenommen" => Some("Aufgabe angenommen."),
-        "abgelehnt" => Some("Aufgabe abgelehnt."),
         "zugewiesen" => Some("Aufgabe zugewiesen."),
         _ => None,
     }
@@ -60,10 +58,8 @@ struct TasksPage {
     csrf: String,
     me: i64,
     active: Cut<Assigned>,
-    asked: Cut<Assigned>,
     free: Cut<Task>,
     delegated: Cut<Assigned>,
-    team: bool,
     notice: Option<&'static str>,
 }
 
@@ -80,14 +76,13 @@ pub async fn page(
     let loaded = db
         .call(move |c| {
             Ok((
-                tasks::mine(c, uid, Answer::Accepted)?,
-                tasks::mine(c, uid, Answer::Open)?,
+                tasks::mine(c, uid)?,
                 tasks::free(c, uid, false)?,
                 tasks::delegated(c, uid)?,
             ))
         })
         .await;
-    let (active, asked, free, delegated) = match loaded {
+    let (active, free, delegated) = match loaded {
         Ok(v) => v,
         Err(e) => return db_error(&e),
     };
@@ -97,23 +92,19 @@ pub async fn page(
             csrf: current.csrf.clone(),
             me: uid,
             active,
-            asked,
             free,
             delegated,
-            team: current.user.is_admin,
             notice: notice_text(&q),
         },
         StatusCode::OK,
     )
 }
 
-/// Filter der Team-Übersicht aus der Adresse. Leere Felder zählen nicht.
+/// Filter der Übersicht aus der Adresse. Leere Felder zählen nicht.
 #[derive(Debug, Default, Deserialize)]
 pub struct TeamQuery {
     #[serde(default)]
     person: String,
-    #[serde(default)]
-    antwort: String,
     ok: Option<String>,
 }
 
@@ -125,7 +116,6 @@ struct TeamPage {
     filter: Filter,
     /// Personen zur Auswahl im Filter.
     people: Vec<Person>,
-    answers: [Answer; 3],
     loads: Vec<Load>,
     rows: Cut<Assigned>,
     free: Cut<Task>,
@@ -139,10 +129,6 @@ impl TeamPage {
         self.filter.person == Some(p.id)
     }
 
-    fn is_answer(&self, a: &Answer) -> bool {
-        self.filter.answer == Some(*a)
-    }
-
     fn for_task(&self, t: &Task) -> &[Person] {
         self.assignable
             .get(&t.space.0)
@@ -151,28 +137,18 @@ impl TeamPage {
     }
 }
 
-/// Team-Übersicht: alle Zuweisungen und freie Aufgaben aus geteilten Bereichen,
+/// Übersicht: alle Zuweisungen und freie Aufgaben aus geteilten Bereichen,
 /// die das Konto selbst lesen darf.
 pub async fn team(
     State(state): State<Arc<AppState>>,
     Extension(current): Extension<Current>,
     Query(q): Query<TeamQuery>,
 ) -> Response {
-    if !current.user.is_admin {
-        return pages::error_page(
-            &state,
-            &current,
-            StatusCode::FORBIDDEN,
-            "Kein Zugriff",
-            "Die Team-Übersicht ist nur für Administratoren.",
-        );
-    }
     let Some(db) = state.store.db() else {
         return StatusCode::SERVICE_UNAVAILABLE.into_response();
     };
     let filter = Filter {
         person: q.person.parse().ok(),
-        answer: Answer::parse(&q.antwort),
     };
     let uid = current.user.id;
     let loaded = db
@@ -204,7 +180,6 @@ pub async fn team(
             csrf: current.csrf.clone(),
             filter,
             people,
-            answers: [Answer::Open, Answer::Accepted, Answer::Declined],
             loads,
             rows,
             free,

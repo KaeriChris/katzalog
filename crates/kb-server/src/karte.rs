@@ -20,7 +20,7 @@ use crate::{
     boardseite::{
         Cost, change, db_error, delete_confirmed, done, from_script, parse_before, refused,
     },
-    cards::{self, Answer, Card, Check, CheckChange, Member, Person, Place},
+    cards::{self, Card, Check, CheckChange, Member, Person, Place},
     comments::{self, Comment},
     eintrag::space_label,
     entries,
@@ -58,8 +58,6 @@ struct CardPage {
     members: Vec<Member>,
     /// Wer noch zugewiesen werden kann.
     others: Vec<Person>,
-    /// Eigene Antwort, wenn das Konto zugewiesen ist.
-    my_answer: Option<Answer>,
     reminders: Vec<ReminderView>,
     new_reminder: NewReminder,
     can_write: bool,
@@ -189,12 +187,7 @@ async fn show(
             let (mut others, mut suggestions) = (Vec::new(), Vec::new());
             if can_write {
                 others = cards::assignable(c, card.board.space.id)?;
-                // Wer abgelehnt hat, lässt sich noch einmal fragen.
-                others.retain(|p| {
-                    !members
-                        .iter()
-                        .any(|m| m.person == *p && m.answer != Answer::Declined)
-                });
+                others.retain(|p| !members.iter().any(|m| m.person == *p));
                 suggestions = tags::suggestions(c, uid)?;
             }
             let lists = boards::lists(c, card.board.id)?;
@@ -261,10 +254,6 @@ async fn show(
             card,
             lists,
             checks,
-            my_answer: members
-                .iter()
-                .find(|m| m.person.id == uid)
-                .map(|m| m.answer),
             members,
             others,
             reminders,
@@ -295,8 +284,6 @@ pub async fn page(
         Some("gespeichert") => Some("Gespeichert."),
         Some("verschoben") => Some("Verschoben."),
         Some("tags") => Some("Tags gespeichert."),
-        Some("angenommen") => Some("Aufgabe angenommen."),
-        Some("abgelehnt") => Some("Aufgabe abgelehnt."),
         Some("erinnerung") => Some("Erinnerung angelegt."),
         Some("erinnerung-weg") => Some("Erinnerung gelöscht."),
         _ => None,
@@ -487,39 +474,6 @@ pub async fn assign(
     match (res.await, aufgaben::back_to(&f.from)) {
         (Ok(()), Some(to)) => done(false, &format!("{to}?ok=zugewiesen")),
         (res, _) => back(id, res, "#zustaendig"),
-    }
-}
-
-/// Formular: annehmen oder ablehnen.
-#[derive(Debug, Deserialize)]
-pub struct AnswerForm {
-    csrf: String,
-    /// `ja` oder `nein`.
-    accept: String,
-    /// Wie bei [`AssignForm`].
-    #[serde(default)]
-    from: String,
-}
-
-/// Eigene Zuweisung annehmen oder ablehnen.
-pub async fn answer(
-    State(state): State<Arc<AppState>>,
-    Extension(current): Extension<Current>,
-    Path(id): Path<i64>,
-    Form(f): Form<AnswerForm>,
-) -> Response {
-    let accept = f.accept == "ja";
-    let res = change(&state, &current, &f.csrf, false, None, move |c, uid| {
-        cards::answer(c, uid, id, accept)
-    });
-    let ok = if accept {
-        "?ok=angenommen"
-    } else {
-        "?ok=abgelehnt"
-    };
-    match (res.await, aufgaben::back_to(&f.from)) {
-        (Ok(()), Some(to)) => done(false, &format!("{to}{ok}")),
-        (res, _) => back(id, res, ok),
     }
 }
 

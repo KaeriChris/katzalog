@@ -291,10 +291,7 @@ fn seed_board(c: &mut rusqlite::Connection, w: &World) -> Result<Result<(), Seed
             steps.push(comments::add(c, w.ben, id, "Super, dann **Samstag**?")?);
         }
         if n == 0 {
-            // Ben und Anna haben hier noch nicht geantwortet, sonst hat Ben angenommen.
             steps.push(cards::assign(c, w.ben, id, user, true)?);
-        } else if n % 2 == 0 {
-            steps.push(cards::answer(c, w.ben, id, true)?);
         }
         if n == 3 {
             steps.push(remind(c, user, id)?);

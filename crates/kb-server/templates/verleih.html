@@ -1,0 +1,135 @@
+{% extends "base.html" %}
+{% block title %}Verleih{% endblock %}
+{% block content %}
+<h1>Verleih</h1>
+{%- let tab = "verleih" %}
+{% include "aufgaben_tabs.html" %}
+{%- if let Some(n) = notice %}
+<p class="ok" role="status">{{ n }}</p>
+{%- endif %}
+{%- if let Some(e) = error %}
+<p class="alert" role="alert">{{ e }}</p>
+{%- endif %}
+
+<section class="card">
+  <h2>Verliehen</h2>
+  {%- if !self.any_lent() %}
+  <p class="hint">Gerade ist nichts verliehen.</p>
+  {%- else %}
+  <table class="table">
+    <thead><tr><th>Gerätenummer</th><th>Art</th><th>Ausgeliehen von</th><th>Verliehen am</th><th>Geschätzte Dauer</th><th><span class="sr-only">Aktion</span></th></tr></thead>
+    <tbody>
+    {%- for d in devices %}
+    {%- if let Some(l) = d.loan %}
+      <tr>
+        <td class="wrap"><strong>{{ d.number }}</strong></td>
+        <td class="wrap">{{ d.kind }}</td>
+        <td class="wrap">{{ l.borrower }}</td>
+        <td>{{ l.when() }}</td>
+        <td class="wrap">{{ l.duration }}</td>
+        <td>
+          <details class="menu ask">
+            <summary class="btn-quiet">Rückgabe<span class="sr-only">: {{ d.number }}</span></summary>
+            <div class="menu-body">
+              <form method="post" action="/verleih/{{ d.id }}/zurueck" class="stack">
+                <input type="hidden" name="csrf" value="{{ csrf }}">
+                <p>Ist {{ d.number }} wirklich zurück? Der Eintrag wird gelöscht.</p>
+                <button type="submit" class="btn">Ja, zurückgegeben</button>
+              </form>
+            </div>
+          </details>
+        </td>
+      </tr>
+    {%- endif %}
+    {%- endfor %}
+    </tbody>
+  </table>
+  {%- endif %}
+</section>
+
+{%- if self.any_free() %}
+<section class="card">
+  <h2>Gerät verleihen</h2>
+  <form method="post" action="/verleih" class="stack">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <div class="field-row">
+      <label>Gerät
+        <select name="device" required>
+          {%- for d in devices %}
+          {%- if d.loan.is_none() %}
+          <option value="{{ d.id }}"{% if d.id == draft.device %} selected{% endif %}>{{ d.number }} ({{ d.kind }})</option>
+          {%- endif %}
+          {%- endfor %}
+        </select>
+      </label>
+      <label>Ausgeliehen von <input name="borrower" value="{{ loan.borrower }}" maxlength="{{ max_borrower }}" required autocomplete="off"></label>
+    </div>
+    <div class="field-row">
+      <label>Verliehen am <input type="date" name="date" value="{{ loan.lent_on }}" required></label>
+      <label>Uhrzeit <input type="time" name="time" value="{{ loan.lent_at }}" required></label>
+      <label>Geschätzte Dauer <input name="duration" value="{{ loan.duration }}" maxlength="{{ max_duration }}" placeholder="z. B. 2 Wochen" required autocomplete="off"></label>
+    </div>
+    <p class="button-row"><button type="submit" class="btn">Verleihen</button></p>
+  </form>
+</section>
+{%- endif %}
+
+<section class="card">
+  <h2>Geräte</h2>
+  <h3>Neues Gerät anlegen</h3>
+  <form method="post" action="/verleih/geraete" class="stack">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <div class="field-row">
+      <label>Gerätenummer <input name="number" value="{{ draft.number }}" maxlength="{{ max_device }}" required autocomplete="off"></label>
+      <label>Art <input name="kind" value="{{ draft.kind }}" maxlength="{{ max_device }}" placeholder="z. B. Laptop" required autocomplete="off"></label>
+    </div>
+    <p class="button-row"><button type="submit" class="btn">Gerät anlegen</button></p>
+  </form>
+  {%- if devices.is_empty() %}
+  <p class="hint">Noch keine Geräte.</p>
+  {%- else %}
+  <table class="table">
+    <thead><tr><th>Status</th><th>Gerätenummer</th><th>Art</th><th>Kommentar</th><th><span class="sr-only">Aktion</span></th></tr></thead>
+    <tbody>
+    {%- for d in devices %}
+      <tr>
+        <td>{% if d.loan.is_some() %}<span class="dot is-out" aria-hidden="true"></span>verliehen{% else %}<span class="dot" aria-hidden="true"></span>verfügbar{% endif %}</td>
+        <td class="wrap"><strong>{{ d.number }}</strong></td>
+        <td class="wrap">{{ d.kind }}</td>
+        <td>
+          <details class="menu ask">
+            <summary class="btn-quiet">{% if d.note.is_empty() %}<span aria-hidden="true">+ </span>{% endif %}Kommentar<span class="sr-only">: {{ d.number }}{% if d.note.is_empty() %}, noch keiner{% endif %}</span></summary>
+            <div class="menu-body">
+              <form method="post" action="/verleih/geraete/{{ d.id }}/kommentar" class="stack">
+                <input type="hidden" name="csrf" value="{{ csrf }}">
+                <label>Kommentar zu {{ d.number }}
+                  <textarea name="note" rows="5" maxlength="{{ max_note }}">
+{{ d.note }}</textarea>
+                </label>
+                <p class="hint">Höchstens {{ max_note }} Zeichen.</p>
+                <button type="submit" class="btn">Speichern</button>
+              </form>
+            </div>
+          </details>
+        </td>
+        <td>
+          {%- if d.loan.is_none() %}
+          <details class="menu ask">
+            <summary class="btn-quiet">Löschen<span class="sr-only">: {{ d.number }}</span></summary>
+            <div class="menu-body">
+              <form method="post" action="/verleih/geraete/{{ d.id }}/loeschen" class="stack">
+                <input type="hidden" name="csrf" value="{{ csrf }}">
+                <p>{{ d.number }} wirklich löschen?</p>
+                <button type="submit" class="btn-danger">Ja, löschen</button>
+              </form>
+            </div>
+          </details>
+          {%- endif %}
+        </td>
+      </tr>
+    {%- endfor %}
+    </tbody>
+  </table>
+  {%- endif %}
+</section>
+{% endblock %}

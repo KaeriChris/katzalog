@@ -243,7 +243,7 @@ Boards stehen im **Arbeitsbereich** über den Notizen und auf der Seite ihres Be
 - **Kommentare:** in Markdown (bis 5000 Zeichen), schreiben mit „Schreiben“. Ändern kann einen Kommentar nur, wer ihn geschrieben hat; löschen auch, wer den Bereich verwaltet. Wird ein Konto gelöscht, bleiben seine Kommentare ohne Namen stehen.
 - **Verknüpfungen:** Unter „Notizen und Dateien“ auf der Karte lassen sich Notizen und Dateien suchen und verknüpfen, auch aus anderen Bereichen. Das braucht „Schreiben“ an der Karte und „Lesen“ am Ziel; lösen ebenso. Notizen und Dateien zeigen unter „Verwendet in“ ihre Karten. Rechte entstehen dadurch nicht: Wer nur eine Seite lesen darf, sieht von der anderen nichts, auch nicht in der Zahl auf dem Board. Änderungen an Zielen in einem anderen Bereich meldet eine offene Karte nicht. Wird eine Seite gelöscht, verschwindet nur die Verknüpfung.
 - **Live:** Ein offenes Board zeigt Änderungen anderer sofort, angefangener Text bleibt dabei stehen. Offene Karten und Notizen melden, dass sich etwas geändert hat, und bieten das Neuladen an. Hat dort jemand das Formular zum Bearbeiten offen, steht der Name für alle mit Zugriff auf den Bereich dabei; gespeichert wird das nicht. Dafür hält jede sichtbare Seite eine Anfrage offen, höchstens 8 je Konto und zusammen höchstens die Hälfte von `KB_MAX_CONNECTIONS`. Darüber laufen nur ein Zähler und Namen, nie Inhalte. Eine offene Seite verlängert die Sitzung nicht. Ohne JavaScript und über den Grenzen geht alles wie sonst, nur mit Neuladen.
-- **Zuständige:** nur Personen mit Zugriff auf den Bereich. Wer den Bereich verlässt, ist dort für nichts mehr zuständig. Zuweisen, annehmen und ablehnen: siehe [Aufgaben](#aufgaben).
+- **Zuständige:** nur Personen mit Zugriff auf den Bereich. Wer den Bereich verlässt, ist dort für nichts mehr zuständig. Wer zugewiesen ist, ist sofort zuständig. Alle Aufgaben auf einen Blick: siehe [Aufgaben](#aufgaben).
 - **Löschen** ist endgültig. Eine Liste geht mit ihren Karten, aber nur, wenn darin noch dieselben liegen wie beim Bestätigen; ein Board geht mit allem darin. Im Protokoll steht, wer gelöscht hat, ohne Titel und Text.
 - **Grenzen:** 200 Boards je Bereich, 30 Listen und 2000 Karten je Board, 100 Punkte je Checkliste, 200 Kommentare und 50 Verknüpfungen je Karte (es zählen die, die man selbst sieht); „Verwendet in“ zeigt höchstens 100 Karten.
 
@@ -251,11 +251,17 @@ Boards stehen im **Arbeitsbereich** über den Notizen und auf der Seite ihres Be
 
 **Aufgaben** ist die Startseite. Eine Aufgabe ist eine offene Karte; die Seite sammelt sie aus allen Boards, die man lesen darf, das Dringendste zuerst.
 
-- **Neu für dich:** Wer jemandem eine Karte zuweist, fragt damit an. Die Person nimmt an oder lehnt ab, hier oder auf der Karte; dafür reicht „Lesen“. Die Antwort lässt sich ändern, solange die Karte offen ist. Wer sich selbst einträgt, hat angenommen.
-- **Aktiv:** angenommene Karten. **Frei:** Karten, für die niemand zuständig ist oder die alle abgelehnt haben, soweit man dort schreiben darf; „Übernehmen“ trägt einen selbst ein. **Von dir zugewiesen:** was man anderen gegeben hat, mit deren Antwort, Abgelehntes zuerst.
-- **Abgelehnt:** Die Person bleibt mit dem Vermerk auf der Karte stehen, zählt aber auf dem Board nicht mehr als zuständig. Weist man sie einzeln noch einmal zu, wird sie neu gefragt.
-- **Team-Übersicht** (nur Admins): wer wie viele Aufgaben hat, dazu die Aufgaben selbst und die freien, mit Filter nach Person und Antwort. Sie zeigt nur geteilte Bereiche, in denen man selbst Mitglied ist. Private Bereiche erscheinen dort nie.
+- **Aktiv:** Karten, für die man zuständig ist. **Frei:** Karten ohne Zuständige, soweit man dort schreiben darf; „Übernehmen“ trägt einen selbst ein. **Von dir zugewiesen:** was man anderen gegeben hat.
+- **Übersicht:** wer wie viele Aufgaben hat, dazu die Aufgaben selbst und die freien, mit Filter nach Person. Aufgaben aus privaten Bereichen erscheinen dort nie.
 - **Grenzen:** Jede Liste zeigt höchstens 200 Aufgaben, „Frei“ höchstens 50.
+
+### Verleih
+
+**Aufgaben › Verleih** ist eine gemeinsame Liste für alle Konten: Jedes sieht und pflegt sie.
+
+- **Geräte:** mit Nummer und Art, grün für verfügbar, rot für verliehen. Jede Nummer gibt es einmal, höchstens 1000 Geräte. Löschen geht nur, wenn ein Gerät gerade nicht verliehen ist. **Kommentar** klappt je Gerät einen einzigen Text mit bis zu 300 Zeichen auf; leer gespeichert ist er weg.
+- **Verleihen:** Gerät, Name, Tag und Uhrzeit, geschätzte Dauer als freier Text. Wer ausleiht, braucht kein Konto.
+- **Rückgabe:** fragt einmal nach und löscht dann den Eintrag. Einen Verlauf gibt es nicht.
 
 ## Erinnerungen
 
@@ -441,7 +447,7 @@ Unter **Verwaltung → Backup** (nur Admins):
 - Es läuft immer nur ein Auftrag. Nach einem neuen, heilen Backup bleiben insgesamt **5**: Zuerst löscht die App unbrauchbare, dann die mit Lücken, dann die ältesten. Hat das neue selbst Lücken (siehe „Prüfen“), löscht sie nichts, denn ältere enthalten vielleicht noch heile Fassungen. Zeitgesteuert gibt es sie noch nicht.
 - **Platz:** Jedes Backup ist etwa so groß wie Datenbank und Dateien zusammen. Reicht der Platz nicht (256 MB müssen für den Betrieb frei bleiben), beginnt es nicht.
 
-**Was drin ist:** Datenbank (Konten, Bereiche, Einträge, Notizen, Bücher, Boards, Erinnerungen, Suchindex, Vektoren, Einstellungen, Logo), alle Dateien und im Tresor-Modus die Tresor-Datei (Salz). **Nicht drin:** der Hauptschlüssel, `secrets/`, `.env`, das TLS-Zertifikat und die zusätzlichen Netze und Hostnamen aus `/data/settings/access`. Diese gesondert sichern oder nach dem Einspielen neu eintragen.
+**Was drin ist:** Datenbank (Konten, Bereiche, Einträge, Notizen, Bücher, Boards, Erinnerungen, Verleih, Suchindex, Vektoren, Einstellungen, Logo), alle Dateien und im Tresor-Modus die Tresor-Datei (Salz). **Nicht drin:** der Hauptschlüssel, `secrets/`, `.env`, das TLS-Zertifikat und die zusätzlichen Netze und Hostnamen aus `/data/settings/access`. Diese gesondert sichern oder nach dem Einspielen neu eintragen.
 
 **Schutz:** Alles darin ist verschlüsselt wie auf dem Server. Wer die Datei hat, sieht ohne Schlüssel nur Zeitpunkt, Anzahl und Größe der Dateien. Jede Änderung an der Datei fällt auf. Im Tresor-Modus schützt allein die Passphrase: Wer das Backup hat, kann Passphrasen in Ruhe durchprobieren, also eine lange wählen. Endgültig Gelöschtes bleibt in älteren Backups enthalten.
 
