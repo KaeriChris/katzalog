@@ -259,7 +259,7 @@ Boards stehen im **Arbeitsbereich** über den Notizen und auf der Seite ihres Be
 
 **Aufgaben › Verleih** ist eine gemeinsame Liste für alle Konten: Jedes sieht und pflegt sie.
 
-- **Geräte:** mit Nummer und Art, grün für verfügbar, rot für verliehen. Jede Nummer gibt es einmal, höchstens 1000 Geräte. Löschen geht nur, wenn ein Gerät gerade nicht verliehen ist.
+- **Geräte:** mit Nummer und Art, grün für verfügbar, rot für verliehen. Jede Nummer gibt es einmal, höchstens 1000 Geräte. Löschen geht nur, wenn ein Gerät gerade nicht verliehen ist. **Kommentar** klappt je Gerät einen einzigen Text mit bis zu 300 Zeichen auf; leer gespeichert ist er weg.
 - **Verleihen:** Gerät, Name, Tag und Uhrzeit, geschätzte Dauer als freier Text. Wer ausleiht, braucht kein Konto.
 - **Rückgabe:** fragt einmal nach und löscht dann den Eintrag. Einen Verlauf gibt es nicht.
 

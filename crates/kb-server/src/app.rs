@@ -209,6 +209,7 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/verleih", get(verleih::page).post(verleih::lend))
         .route("/verleih/{id}/zurueck", post(verleih::give_back))
         .route("/verleih/geraete", post(verleih::add_device))
+        .route("/verleih/geraete/{id}/kommentar", post(verleih::set_note))
         .route(
             "/verleih/geraete/{id}/loeschen",
             post(verleih::delete_device),

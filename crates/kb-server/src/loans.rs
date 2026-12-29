@@ -20,11 +20,15 @@ pub const MAX_DEVICE: usize = 90;
 pub const MAX_BORROWER: usize = 100;
 /// Längste Angabe zur Dauer.
 pub const MAX_DURATION: usize = 60;
+/// Längster Kommentar zu einem Gerät.
+pub const MAX_NOTE: usize = 300;
 /// So viele Geräte gibt es höchstens.
 pub const MAX_DEVICES: i64 = 1000;
 
 pub const BAD_DEVICE: &str =
     "Gerätenummer und Art brauchen je 1 bis 90 Zeichen ohne Steuerzeichen.";
+pub const BAD_NOTE: &str =
+    "Der Kommentar darf höchstens 300 Zeichen haben und keine unsichtbaren Zeichen.";
 pub const TAKEN: &str = "Ein Gerät mit dieser Nummer gibt es schon.";
 pub const TOO_MANY: &str = "Mehr als 1000 Geräte gehen nicht.";
 pub const BAD_BORROWER: &str = "Der Name braucht 1 bis 100 Zeichen ohne Steuerzeichen.";
@@ -55,6 +59,8 @@ pub struct Device {
     pub number: String,
     /// Art, etwa „Laptop“.
     pub kind: String,
+    /// Kommentar; leer, wenn es keinen gibt.
+    pub note: String,
     /// Verleih, wenn es unterwegs ist.
     pub loan: Option<Loan>,
 }
@@ -62,7 +68,7 @@ pub struct Device {
 /// Alle Geräte nach Art und Nummer.
 pub fn list(c: &Connection) -> Result<Vec<Device>, DbError> {
     let mut stmt = c.prepare(
-        "SELECT d.id, d.number, d.kind, l.borrower, l.lent_on, l.lent_at, l.duration \
+        "SELECT d.id, d.number, d.kind, l.borrower, l.lent_on, l.lent_at, l.duration, d.note \
          FROM loan_devices d LEFT JOIN loans l ON l.device_id = d.id \
          ORDER BY d.kind COLLATE NOCASE, d.number COLLATE NOCASE, d.id",
     )?;
@@ -80,6 +86,7 @@ pub fn list(c: &Connection) -> Result<Vec<Device>, DbError> {
             id: r.get(0)?,
             number: r.get(1)?,
             kind: r.get(2)?,
+            note: r.get(7)?,
             loan,
         })
     })?;
@@ -110,6 +117,27 @@ pub fn add_device(c: &mut Connection, number: &str, kind: &str) -> Outcome<()> {
         params![number, kind],
     )?;
     tx.commit()?;
+    Ok(Ok(()))
+}
+
+/// Setzt den einen Kommentar zu einem Gerät, auch wenn es verliehen ist. Leer
+/// löscht ihn.
+pub fn set_note(c: &Connection, id: i64, raw: &str) -> Outcome<()> {
+    // Der Browser schickt Zeilenumbrüche als zwei Zeichen, zählt aber eines.
+    let raw = raw.replace("\r\n", "\n");
+    let note = text::nfc(raw.trim());
+    let bad = |ch: char| ch != '\n' && (ch.is_control() || text::is_hidden(ch));
+    if note.chars().count() > MAX_NOTE || note.contains(bad) {
+        return Ok(Err(Refused::No(BAD_NOTE)));
+    }
+    if c.execute(
+        "UPDATE loan_devices SET note = ?2 WHERE id = ?1",
+        params![id, note],
+    )? == 0
+    {
+        return Ok(Err(Refused::Denied(Denied::NotFound)));
+    }
+    db::flush_deleted(c);
     Ok(Ok(()))
 }
 
@@ -225,6 +253,19 @@ mod tests {
             // Verliehen: nicht noch einmal, und löschen geht auch nicht.
             assert_eq!(lend(c, id, &loan())?, Err(Refused::No(LENT)));
             assert_eq!(delete_device(c, id)?, Err(Refused::No(LENT)));
+
+            // Ein Kommentar je Gerät, auch während es verliehen ist.
+            let full = "ü".repeat(MAX_NOTE - 2) + "\r\nx";
+            set_note(c, id, &full)?.unwrap();
+            assert_eq!(list(c)?[1].note.chars().count(), MAX_NOTE);
+            for bad in ["x".repeat(MAX_NOTE + 1), "a\u{202E}b".into()] {
+                assert_eq!(set_note(c, id, &bad)?, Err(Refused::No(BAD_NOTE)));
+            }
+            set_note(c, id, " Netzteil fehlt ")?.unwrap();
+            assert_eq!(list(c)?[1].note, "Netzteil fehlt");
+            set_note(c, id, "  ")?.unwrap();
+            assert_eq!(list(c)?[1].note, "");
+            assert_eq!(set_note(c, 999, "x")?, gone);
 
             give_back(c, id)?.unwrap();
             assert_eq!(give_back(c, id)?, gone);

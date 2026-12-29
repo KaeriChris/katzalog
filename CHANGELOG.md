@@ -6,7 +6,7 @@ Eine Überschrift je Version. Der Abschnitt wird beim Release zur Beschreibung a
 
 - **Ohne Gruppen und Vorgesetzte:** Es gibt nur noch Admins und Benutzer. Karten weist man einzelnen Personen zu, das Zuweisen ganzer Gruppen und die Rolle „Vorgesetzt“ entfallen. Vorhandene Zuweisungen bleiben. Schon angelegte Gruppen bleiben unbenutzt in der Datenbank, die Struktur der Datenbank ändert sich nicht.
 - **Aufgaben ohne Annehmen und Ablehnen:** Wer eine Karte zugewiesen bekommt, ist sofort zuständig. Die Übersicht, wer welche Aufgaben hat, sehen jetzt alle.
-- **Verleih:** Neuer Reiter unter „Aufgaben“ mit den Geräten, grün für verfügbar und rot für verliehen, und darüber, wer was seit wann und wie lange hat. Alle Konten pflegen dieselbe Liste. Die „Rückgabe“ fragt einmal nach, löscht den Eintrag und macht das Gerät wieder verfügbar.
+- **Verleih:** Neuer Reiter unter „Aufgaben“ mit den Geräten, grün für verfügbar und rot für verliehen, und darüber, wer was seit wann und wie lange hat. Alle Konten pflegen dieselbe Liste, legen Geräte an und schreiben je Gerät einen Kommentar mit bis zu 300 Zeichen. Die „Rückgabe“ fragt einmal nach, löscht den Eintrag und macht das Gerät wieder verfügbar.
 - **Passwörter:** Neue Passwörter brauchen mindestens 10 Zeichen, davon ein Sonderzeichen, und dürfen keine Leerzeichen enthalten. Bisher waren es 15 Zeichen. Schon gesetzte gelten weiter. Die Tresor-Passphrase braucht weiter 20 Zeichen.
 - **Privater Bereich:** Höchstens 200 eigene Ordner. Wo es schon mehr gibt, bleiben sie.
 - **Abgebrochene Uploads:** Bricht ein Upload ab, verschwindet die halbe Datei sofort vom Datenträger. Bisher blieb sie je nach Verbindung bis zum nächsten Neustart liegen und belegte Platz.

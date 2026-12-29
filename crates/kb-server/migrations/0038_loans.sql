@@ -3,7 +3,9 @@
 CREATE TABLE loan_devices (
     id     INTEGER PRIMARY KEY,
     number TEXT    NOT NULL CHECK (length(number) BETWEEN 1 AND 90),
-    kind   TEXT    NOT NULL CHECK (length(kind) BETWEEN 1 AND 90)
+    kind   TEXT    NOT NULL CHECK (length(kind) BETWEEN 1 AND 90),
+    -- Ein Kommentar, leer: keiner.
+    note   TEXT    NOT NULL DEFAULT '' CHECK (length(note) <= 300)
 ) STRICT;
 
 -- Höchstens einer je Gerät. Nach der Rückgabe wird er gelöscht.

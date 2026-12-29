@@ -49,6 +49,7 @@ struct LoansPage {
     max_device: usize,
     max_borrower: usize,
     max_duration: usize,
+    max_note: usize,
     notice: Option<&'static str>,
     error: Option<&'static str>,
 }
@@ -103,6 +104,7 @@ async fn show(
             max_device: loans::MAX_DEVICE,
             max_borrower: loans::MAX_BORROWER,
             max_duration: loans::MAX_DURATION,
+            max_note: loans::MAX_NOTE,
             notice,
             error,
         },
@@ -122,6 +124,7 @@ pub async fn page(
 ) -> Response {
     let notice = match q.ok.as_deref() {
         Some("geraet") => Some("Gerät hinzugefügt."),
+        Some("kommentar") => Some("Kommentar gespeichert."),
         Some("geloescht") => Some("Gerät gelöscht."),
         Some("verliehen") => Some("Gerät verliehen."),
         Some("zurueck") => Some("Gerät zurückgegeben."),
@@ -189,6 +192,27 @@ pub async fn add_device(
 #[derive(Debug, Deserialize)]
 pub struct PlainForm {
     csrf: String,
+}
+
+/// Formular: Kommentar zu einem Gerät.
+#[derive(Debug, Deserialize)]
+pub struct NoteForm {
+    csrf: String,
+    note: String,
+}
+
+/// Kommentar speichern.
+pub async fn set_note(
+    State(state): State<Arc<AppState>>,
+    Extension(current): Extension<Current>,
+    Path(id): Path<i64>,
+    Form(f): Form<NoteForm>,
+) -> Response {
+    let draft = Draft::default();
+    save(&state, &current, &f.csrf, "kommentar", draft, move |c| {
+        loans::set_note(c, id, &f.note)
+    })
+    .await
 }
 
 /// Gerät löschen.
