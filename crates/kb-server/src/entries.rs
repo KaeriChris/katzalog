@@ -2188,7 +2188,14 @@ mod tests {
                     comments::add(c, anna, card, "Hallo").unwrap().unwrap();
                 }),
                 ("groups", &|c| {
-                    crate::groups::create(c, "Gruppe").unwrap().unwrap();
+                    // Die Tabelle stammt aus einer früheren Fassung und bleibt unbenutzt.
+                    c.execute(
+                        "INSERT INTO groups (id, name, created_at) \
+                         VALUES ((SELECT id + 1 FROM last_ids WHERE name = 'groups'), \
+                         hex(randomblob(4)), 0)",
+                        [],
+                    )
+                    .unwrap();
                 }),
                 ("reminders", &|c| {
                     let rule = crate::reminders::tests::daily("2027-01-01");

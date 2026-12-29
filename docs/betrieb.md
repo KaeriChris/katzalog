@@ -19,7 +19,7 @@ Was drin ist:
 - Die **Gemeinsame Ablage** (Anna verwaltet, Ben darf schreiben), noch leer.
 - Bereiche **Familie** (Ben darf nur lesen) und **Garten** (Ben darf mitschreiben), dazu je ein privater Bereich.
 - Familie: Stromrechnung (PDF) im freien Ordner *Rechnung › 2025 › Strom*, Mietvertrag mit Beschreibung, ein Kontoauszug mit Haken **Ohne Auslesen** (kein Textauszug).
-- Garten: Pflanzplan (JSON-Ansicht), ein Bild, das Board *Gartenjahr* mit zugewiesenen Karten und einer täglichen Erinnerung, das Buch *Gartenhandbuch* und die Gruppe *Gartenteam*. Anna privat: eine Einkaufsliste unter „Später sortieren“. Ben privat: ein Bild.
+- Garten: Pflanzplan (JSON-Ansicht), ein Bild, das Board *Gartenjahr* mit zugewiesenen Karten und einer täglichen Erinnerung und das Buch *Gartenhandbuch*. Anna privat: eine Einkaufsliste unter „Später sortieren“. Ben privat: ein Bild.
 
 Beenden mit Strg+C. Alles wieder löschen (Volume mit Schlüssel und Daten): `docker compose -f compose.demo.yaml down -v`. Erreichbar ist die Demo nur auf dem eigenen Rechner (127.0.0.1).
 
@@ -80,8 +80,6 @@ Unter **Verwaltung** (nur für Admins, auch serverseitig geprüft):
 
 - **Passwort bestätigen:** Liegt die letzte Eingabe des eigenen Passworts mehr als 15 Minuten zurück (die Anmeldung zählt mit), fragt die Verwaltung noch einmal danach. Formulare auf einer schon offenen Seite nimmt sie bis 30 Minuten danach an. Ein vergessenes offenes Fenster reicht so nicht, um Konten oder Einstellungen zu ändern.
 - **Benutzer:** Konten anlegen (mit erstem Passwort nach denselben Regeln), zum Admin machen oder Rechte entziehen, sperren (beendet alle Sitzungen) und entsperren, alle Sitzungen beenden, ein neues Passwort setzen (beendet die Sitzungen des Kontos) und löschen (nur mit Bestätigung; Profilbild, Sitzungen und Anmeldeprotokoll werden mitgelöscht).
-- **Vorgesetzte:** Diese Rolle gibt man in der Liste der Benutzer. Sie öffnet nur die Team-Übersicht unter [Aufgaben](#aufgaben), sonst nichts; Admins sehen die Übersicht auch ohne sie.
-- **Gruppen:** fassen Konten zusammen, etwa ein Team (bis 100 Gruppen). Auf Karten lässt sich eine Gruppe auf einmal zuweisen, die Team-Übersicht lässt sich nach ihr filtern. Rechte gibt eine Gruppe nicht. Ihren Namen sehen alle, die Karten in einem geteilten Bereich bearbeiten dürfen, und Vorgesetzte; über den Filter erkennen Vorgesetzte auch, wer dazugehört.
 - **Schutzregeln:** Das eigene Konto lässt sich dort weder sperren, löschen noch herabstufen, und es bleibt immer mindestens ein aktiver Admin.
 - **Einstellungen:** Untertitel (falls nicht per `KB_SUBTITLE` fest), zusätzliche Netze und Hostnamen (wie im Assistenten, wirken sofort), Speicher für private und geteilte Bereiche, die Zeitzone für [Erinnerungen](#erinnerungen) und das Logo.
 
@@ -256,8 +254,7 @@ Boards stehen im **Arbeitsbereich** über den Notizen und auf der Seite ihres Be
 - **Neu für dich:** Wer jemandem eine Karte zuweist, fragt damit an. Die Person nimmt an oder lehnt ab, hier oder auf der Karte; dafür reicht „Lesen“. Die Antwort lässt sich ändern, solange die Karte offen ist. Wer sich selbst einträgt, hat angenommen.
 - **Aktiv:** angenommene Karten. **Frei:** Karten, für die niemand zuständig ist oder die alle abgelehnt haben, soweit man dort schreiben darf; „Übernehmen“ trägt einen selbst ein. **Von dir zugewiesen:** was man anderen gegeben hat, mit deren Antwort, Abgelehntes zuerst.
 - **Abgelehnt:** Die Person bleibt mit dem Vermerk auf der Karte stehen, zählt aber auf dem Board nicht mehr als zuständig. Weist man sie einzeln noch einmal zu, wird sie neu gefragt.
-- **Gruppe zuweisen:** trägt alle ein, die den Bereich lesen dürfen und noch nicht auf der Karte stehen. Wer später in die Gruppe kommt, ist nicht dabei.
-- **Team-Übersicht** (nur Vorgesetzte und Admins): wer wie viele Aufgaben hat, dazu die Aufgaben selbst und die freien, mit Filter nach Gruppe, Person und Antwort. Sie zeigt nur geteilte Bereiche, in denen man selbst Mitglied ist. Private Bereiche erscheinen dort nie.
+- **Team-Übersicht** (nur Admins): wer wie viele Aufgaben hat, dazu die Aufgaben selbst und die freien, mit Filter nach Person und Antwort. Sie zeigt nur geteilte Bereiche, in denen man selbst Mitglied ist. Private Bereiche erscheinen dort nie.
 - **Grenzen:** Jede Liste zeigt höchstens 200 Aufgaben, „Frei“ höchstens 50.
 
 ## Erinnerungen
@@ -444,7 +441,7 @@ Unter **Verwaltung → Backup** (nur Admins):
 - Es läuft immer nur ein Auftrag. Nach einem neuen, heilen Backup bleiben insgesamt **5**: Zuerst löscht die App unbrauchbare, dann die mit Lücken, dann die ältesten. Hat das neue selbst Lücken (siehe „Prüfen“), löscht sie nichts, denn ältere enthalten vielleicht noch heile Fassungen. Zeitgesteuert gibt es sie noch nicht.
 - **Platz:** Jedes Backup ist etwa so groß wie Datenbank und Dateien zusammen. Reicht der Platz nicht (256 MB müssen für den Betrieb frei bleiben), beginnt es nicht.
 
-**Was drin ist:** Datenbank (Konten, Bereiche, Einträge, Notizen, Bücher, Boards, Erinnerungen, Gruppen, Suchindex, Vektoren, Einstellungen, Logo), alle Dateien und im Tresor-Modus die Tresor-Datei (Salz). **Nicht drin:** der Hauptschlüssel, `secrets/`, `.env`, das TLS-Zertifikat und die zusätzlichen Netze und Hostnamen aus `/data/settings/access`. Diese gesondert sichern oder nach dem Einspielen neu eintragen.
+**Was drin ist:** Datenbank (Konten, Bereiche, Einträge, Notizen, Bücher, Boards, Erinnerungen, Suchindex, Vektoren, Einstellungen, Logo), alle Dateien und im Tresor-Modus die Tresor-Datei (Salz). **Nicht drin:** der Hauptschlüssel, `secrets/`, `.env`, das TLS-Zertifikat und die zusätzlichen Netze und Hostnamen aus `/data/settings/access`. Diese gesondert sichern oder nach dem Einspielen neu eintragen.
 
 **Schutz:** Alles darin ist verschlüsselt wie auf dem Server. Wer die Datei hat, sieht ohne Schlüssel nur Zeitpunkt, Anzahl und Größe der Dateien. Jede Änderung an der Datei fällt auf. Im Tresor-Modus schützt allein die Passphrase: Wer das Backup hat, kann Passphrasen in Ruhe durchprobieren, also eine lange wählen. Endgültig Gelöschtes bleibt in älteren Backups enthalten.
 

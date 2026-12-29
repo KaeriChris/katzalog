@@ -11,16 +11,6 @@
 <section class="card">
   <h2>Wer macht was</h2>
   <form method="get" action="/aufgaben/team" class="inline-form">
-    {%- if !groups.is_empty() %}
-    <label>Gruppe
-      <select name="gruppe">
-        <option value="">alle</option>
-        {%- for (gid, name) in groups %}
-        <option value="{{ gid }}"{% if self.is_group(gid) %} selected{% endif %}>{{ name }}</option>
-        {%- endfor %}
-      </select>
-    </label>
-    {%- endif %}
     <label>Person
       <select name="person">
         <option value="">alle</option>

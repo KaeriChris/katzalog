@@ -65,8 +65,6 @@ fn notice_text(key: &str) -> Option<&'static str> {
         }
         "admin" => "Admin-Rechte vergeben.",
         "kein-admin" => "Admin-Rechte entzogen.",
-        "vorgesetzt" => "Die Person sieht jetzt die Team-Übersicht unter „Aufgaben“.",
-        "nicht-vorgesetzt" => "Die Person sieht die Team-Übersicht nicht mehr.",
         "gesperrt" => "Konto gesperrt, alle Sitzungen beendet.",
         "entsperrt" => "Konto entsperrt.",
         "abgemeldet" => "Alle Sitzungen des Kontos beendet.",
@@ -233,8 +231,6 @@ pub struct ActionForm {
 enum Action {
     MakeAdmin,
     RevokeAdmin,
-    MakeLead,
-    RevokeLead,
     Disable,
     Enable,
     EndSessions,
@@ -246,8 +242,6 @@ impl Action {
         Some(match s {
             "admin" => Self::MakeAdmin,
             "kein-admin" => Self::RevokeAdmin,
-            "vorgesetzt" => Self::MakeLead,
-            "nicht-vorgesetzt" => Self::RevokeLead,
             "sperren" => Self::Disable,
             "entsperren" => Self::Enable,
             "abmelden" => Self::EndSessions,
@@ -260,8 +254,6 @@ impl Action {
         match self {
             Self::MakeAdmin => "admin",
             Self::RevokeAdmin => "kein-admin",
-            Self::MakeLead => "vorgesetzt",
-            Self::RevokeLead => "nicht-vorgesetzt",
             Self::Disable => "gesperrt",
             Self::Enable => "entsperrt",
             Self::EndSessions => "abgemeldet",
@@ -271,7 +263,7 @@ impl Action {
 
     /// Geht auch am eigenen Konto: nimmt niemandem den Zugang.
     fn harmless(self) -> bool {
-        matches!(self, Self::EndSessions | Self::MakeLead | Self::RevokeLead)
+        matches!(self, Self::EndSessions)
     }
 
     /// Würde die Aktion dem Konto (falls aktiver Admin) die Admin-Wirkung nehmen?
@@ -324,8 +316,6 @@ fn apply_action(
     match action {
         Action::MakeAdmin => users::set_admin(&tx, id, true)?,
         Action::RevokeAdmin => users::set_admin(&tx, id, false)?,
-        Action::MakeLead => users::set_lead(&tx, id, true)?,
-        Action::RevokeLead => users::set_lead(&tx, id, false)?,
         Action::Disable => {
             users::set_disabled(&tx, id, true)?;
             session::delete_others(&tx, id, None)?;
@@ -951,12 +941,6 @@ mod tests {
                 assert_eq!(apply_action(c, me, me, a, true)?, Err(Refusal::Self_));
             }
             assert!(apply_action(c, me, me, Action::EndSessions, false)?.is_ok());
-            // Vorgesetzte sein kann auch ein Admin, es kommt nur eine Übersicht dazu.
-            assert!(apply_action(c, me, me, Action::MakeLead, false)?.is_ok());
-            let user = users::get(c, me)?.unwrap().user;
-            assert!(user.is_lead && user.is_admin);
-            assert!(apply_action(c, me, me, Action::RevokeLead, false)?.is_ok());
-            assert!(!users::get(c, me)?.unwrap().user.is_lead);
             // Unbekanntes Konto.
             assert_eq!(
                 apply_action(c, me, 999, Action::Disable, false)?,

@@ -15,7 +15,7 @@
           {%- else %}<span class="avatar placeholder" aria-hidden="true">{{ r.user.display_name.chars().next().unwrap_or('?') }}</span>{% endif %}
           <span><strong>{{ r.user.display_name }}</strong><br><span class="hint">{{ r.user.username }}{% if r.user.id == v.me %} · du{% endif %} · angelegt {{ r.created }}</span></span>
         </div></td>
-        <td>{% if r.user.is_admin %}<span class="badge">Admin</span>{% endif %}{% if r.user.is_lead %} <span class="badge">Vorgesetzt</span>{% endif %}{% if !r.user.is_admin && !r.user.is_lead %}Benutzer{% endif %}</td>
+        <td>{% if r.user.is_admin %}<span class="badge">Admin</span>{% else %}Benutzer{% endif %}</td>
         <td>{% if r.disabled %}<span class="badge warn">gesperrt</span>{% else %}aktiv{% endif %}</td>
         <td>{% if let Some(l) = r.last_login %}{{ l }}{% else %}noch nie{% endif %}</td>
         <td>{{ r.sessions }}</td>
@@ -36,11 +36,6 @@
                 {%- else %}
                 <button name="action" value="sperren" class="btn-quiet">Sperren</button>
                 {%- endif %}
-                {%- endif %}
-                {%- if r.user.is_lead %}
-                <button name="action" value="nicht-vorgesetzt" class="btn-quiet">Rolle „Vorgesetzt“ entziehen</button>
-                {%- else %}
-                <button name="action" value="vorgesetzt" class="btn-quiet">Rolle „Vorgesetzt“ geben</button>
                 {%- endif %}
                 <button name="action" value="abmelden" class="btn-quiet">Alle Sitzungen beenden</button>
               </form>
@@ -68,7 +63,7 @@
     {%- endfor %}
     </tbody>
   </table>
-  <p class="hint">Vorgesetzte und Admins sehen unter „Aufgaben“ zusätzlich die Team-Übersicht. Sie zeigt nur Aufgaben aus geteilten Bereichen, in denen die Person selbst Mitglied ist.</p>
+  <p class="hint">Admins sehen unter „Aufgaben“ zusätzlich die Team-Übersicht. Sie zeigt nur Aufgaben aus geteilten Bereichen, in denen sie selbst Mitglied sind.</p>
 </section>
 
 <section class="card">
