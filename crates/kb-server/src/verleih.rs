@@ -35,6 +35,8 @@ struct Draft {
     /// Gewähltes Gerät.
     device: i64,
     loan: Option<Loan>,
+    /// Kommentar, der nicht gespeichert werden konnte, mit seinem Gerät.
+    note: Option<(i64, String)>,
 }
 
 #[derive(Template)]
@@ -57,6 +59,12 @@ struct LoansPage {
 impl LoansPage {
     fn any_lent(&self) -> bool {
         self.devices.iter().any(|d| d.loan.is_some())
+    }
+
+    /// Nicht gespeicherter Kommentar zu diesem Gerät.
+    fn note_draft(&self, id: &i64) -> Option<&str> {
+        let (of, text) = self.draft.note.as_ref()?;
+        (of == id).then_some(text)
     }
 
     fn any_free(&self) -> bool {
@@ -198,6 +206,8 @@ pub struct PlainForm {
 #[derive(Debug, Deserialize)]
 pub struct NoteForm {
     csrf: String,
+    /// Kommentar, den das Formular gezeigt hat.
+    before: String,
     note: String,
 }
 
@@ -208,9 +218,12 @@ pub async fn set_note(
     Path(id): Path<i64>,
     Form(f): Form<NoteForm>,
 ) -> Response {
-    let draft = Draft::default();
+    let draft = Draft {
+        note: Some((id, f.note.clone())),
+        ..Draft::default()
+    };
     save(&state, &current, &f.csrf, "kommentar", draft, move |c| {
-        loans::set_note(c, id, &f.note)
+        loans::set_note(c, id, &f.before, &f.note)
     })
     .await
 }
@@ -263,16 +276,24 @@ pub async fn lend(
     .await
 }
 
+/// Formular: Rückgabe.
+#[derive(Debug, Deserialize)]
+pub struct ReturnForm {
+    csrf: String,
+    /// Der Verleih, den die Seite gezeigt hat.
+    loan: i64,
+}
+
 /// Rückgabe.
 pub async fn give_back(
     State(state): State<Arc<AppState>>,
     Extension(current): Extension<Current>,
     Path(id): Path<i64>,
-    Form(f): Form<PlainForm>,
+    Form(f): Form<ReturnForm>,
 ) -> Response {
     let draft = Draft::default();
     save(&state, &current, &f.csrf, "zurueck", draft, move |c| {
-        loans::give_back(c, id)
+        loans::give_back(c, id, f.loan)
     })
     .await
 }

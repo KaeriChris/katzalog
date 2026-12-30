@@ -426,9 +426,18 @@ pub async fn avatar_upload(
             .await;
         }
     };
-    let uid = current.user.id;
-    match db.call(move |c| images::set_avatar(c, uid, &png)).await {
-        Ok(_) => Redirect::to("/konto?ok=bild").into_response(),
+    // Einlesen und Umrechnen dauern: Endet die Sitzung derweil, bleibt das alte Bild.
+    let session = current.ticket(state.config.session);
+    let saved = db.call(move |c| {
+        if !session.is_open(c)? {
+            return Ok(false);
+        }
+        images::set_avatar(c, session.user(), &png)?;
+        Ok(true)
+    });
+    match saved.await {
+        Ok(true) => Redirect::to("/konto?ok=bild").into_response(),
+        Ok(false) => Redirect::to("/anmelden").into_response(),
         Err(e) => {
             tracing::error!(error = %e, "Profilbild: DB-Fehler");
             StatusCode::INTERNAL_SERVER_ERROR.into_response()

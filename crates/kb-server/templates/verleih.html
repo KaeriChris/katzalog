@@ -33,6 +33,7 @@
             <div class="menu-body">
               <form method="post" action="/verleih/{{ d.id }}/zurueck" class="stack">
                 <input type="hidden" name="csrf" value="{{ csrf }}">
+                <input type="hidden" name="loan" value="{{ d.loan_number }}">
                 <p>Ist {{ d.number }} wirklich zurück? Der Eintrag wird gelöscht.</p>
                 <button type="submit" class="btn">Ja, zurückgegeben</button>
               </form>
@@ -97,14 +98,19 @@
         <td class="wrap"><strong>{{ d.number }}</strong></td>
         <td class="wrap">{{ d.kind }}</td>
         <td>
-          <details class="menu ask">
+          {%- let unsaved = self.note_draft(d.id) %}
+          <details class="menu ask"{% if unsaved.is_some() %} open{% endif %}>
             <summary class="btn-quiet">{% if d.note.is_empty() %}<span aria-hidden="true">+ </span>{% endif %}Kommentar<span class="sr-only">: {{ d.number }}{% if d.note.is_empty() %}, noch keiner{% endif %}</span></summary>
             <div class="menu-body">
               <form method="post" action="/verleih/geraete/{{ d.id }}/kommentar" class="stack">
                 <input type="hidden" name="csrf" value="{{ csrf }}">
+                <input type="hidden" name="before" value="{{ d.note }}">
+                {%- if unsaved.is_some() && !d.note.is_empty() %}
+                <p class="wrap">Gespeichert ist gerade: „{{ d.note }}“</p>
+                {%- endif %}
                 <label>Kommentar zu {{ d.number }}
                   <textarea name="note" rows="5" maxlength="{{ max_note }}">
-{{ d.note }}</textarea>
+{{ unsaved.unwrap_or(d.note.as_str()) }}</textarea>
                 </label>
                 <p class="hint">Höchstens {{ max_note }} Zeichen.</p>
                 <button type="submit" class="btn">Speichern</button>

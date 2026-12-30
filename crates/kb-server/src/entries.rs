@@ -2244,7 +2244,12 @@ mod tests {
                         .unwrap();
                 }),
             ];
-            let covered: i64 = c.query_row("SELECT count(*) FROM last_ids", [], |r| r.get(0))?;
+            // `loans` zählt eine eigene Spalte hoch, das prüft der Test in `loans`.
+            let covered: i64 = c.query_row(
+                "SELECT count(*) FROM last_ids WHERE name != 'loans'",
+                [],
+                |r| r.get(0),
+            )?;
             assert_eq!(usize::try_from(covered).unwrap(), tables.len());
             for (table, make) in tables {
                 let top = |c: &Connection| -> i64 {
