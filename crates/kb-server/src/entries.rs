@@ -706,11 +706,7 @@ pub fn get(
     let Some(entry) = entry else {
         return Ok(Err(Denied::NotFound));
     };
-    let allowed = match entry.kind {
-        Kind::Card => spaces::require_board(c, user, entry.space_id, need)?,
-        Kind::File | Kind::Note | Kind::Mail => spaces::require(c, user, entry.space_id, need)?,
-    };
-    Ok(match allowed {
+    Ok(match spaces::require(c, user, entry.space_id, need)? {
         Ok(_) => Ok(entry),
         // Wer den Bereich nicht sieht, sieht auch den Eintrag nicht.
         Err(d) => Err(d),
@@ -1054,6 +1050,33 @@ pub fn in_folder(
         .into_iter()
         .flatten()
         .collect())
+}
+
+/// Alle Dateien und Notizen eines Bereichs, die ältesten zuerst. Rechte prüft der
+/// Aufrufer.
+pub fn all_in(c: &Connection, space: i64) -> Result<Vec<Entry>, DbError> {
+    let mut stmt = c.prepare(&format!(
+        "SELECT {ENTRY_COLS} FROM {ENTRY_FROM} \
+         WHERE e.space_id = ?1 AND e.kind IN ('file', 'note') ORDER BY e.id"
+    ))?;
+    let rows = stmt.query_map([space], map_entry)?;
+    Ok(rows
+        .collect::<Result<Vec<_>, _>>()?
+        .into_iter()
+        .flatten()
+        .collect())
+}
+
+/// Liegt der Eintrag in diesem Bereich? Bei einer Notiz mit ihrem Text. Rechte
+/// prüft der Aufrufer.
+pub fn body_in(c: &Connection, space: i64, id: i64) -> Result<Option<Option<String>>, DbError> {
+    Ok(c.query_row(
+        "SELECT n.body FROM entries e LEFT JOIN notes n ON n.entry_id = e.id \
+         WHERE e.id = ?1 AND e.space_id = ?2",
+        [id, space],
+        |r| r.get(0),
+    )
+    .optional()?)
 }
 
 /// Löscht den Eintrag einer Datei (braucht „Schreiben“). Die Datei selbst räumt
@@ -2088,7 +2111,7 @@ mod tests {
     /// Alte Formulare kennen nur die Nummer. Sie darf nie etwas Neues treffen.
     #[tokio::test]
     async fn numbers_are_never_reused() {
-        use crate::{boards, books, cards, comments, folders, notes, rules, views};
+        use crate::{boards, cards, comments, folders, notes, rules, views};
         let (_d, db) = setup();
         let w = world(&db).await;
         let first = store_file(&db, w.anna, file(w.shared, "a"), &b"eins"[..], 100)
@@ -2130,7 +2153,7 @@ mod tests {
             };
             let quota = Quota::default();
             type Make<'a> = &'a dyn Fn(&mut Connection);
-            let tables: [(&str, Make<'_>); 16] = [
+            let tables: [(&str, Make<'_>); 17] = [
                 ("users", &|c| {
                     users::create(c, "zoe", "Zoe", "$argon2id$dummy-hash-xx", false).unwrap();
                 }),
@@ -2180,7 +2203,13 @@ mod tests {
                         .unwrap();
                 }),
                 ("books", &|c| {
-                    books::create(c, anna, space, "Buch").unwrap().unwrap();
+                    // Wie `groups` unten: aus einer früheren Fassung, unbenutzt.
+                    c.execute(
+                        "INSERT INTO books (id, space_id, title, created_at, updated_at) \
+                         VALUES ((SELECT id + 1 FROM last_ids WHERE name = 'books'), ?1, 'x', 0, 0)",
+                        [space],
+                    )
+                    .unwrap();
                 }),
                 ("board_lists", &|c| {
                     boards::add_list(c, anna, board, "Neu").unwrap().unwrap();
@@ -2192,7 +2221,21 @@ mod tests {
                     comments::add(c, anna, card, "Hallo").unwrap().unwrap();
                 }),
                 ("groups", &|c| {
-                    crate::groups::create(c, "Gruppe").unwrap().unwrap();
+                    // Die Tabelle stammt aus einer früheren Fassung und bleibt unbenutzt.
+                    c.execute(
+                        "INSERT INTO groups (id, name, created_at) \
+                         VALUES ((SELECT id + 1 FROM last_ids WHERE name = 'groups'), \
+                         hex(randomblob(4)), 0)",
+                        [],
+                    )
+                    .unwrap();
+                }),
+                ("loan_devices", &|c| {
+                    let number = token::now().to_string();
+                    let number = format!("{number} {}", crate::loans::list(c).unwrap().len());
+                    crate::loans::add_device(c, &number, "Laptop")
+                        .unwrap()
+                        .unwrap();
                 }),
                 ("reminders", &|c| {
                     let rule = crate::reminders::tests::daily("2027-01-01");

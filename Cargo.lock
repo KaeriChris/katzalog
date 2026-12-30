@@ -1032,7 +1032,7 @@ dependencies = [
 
 [[package]]
 name = "kb-extract"
-version = "0.5.0-beta"
+version = "1.0.0"
 dependencies = [
  "cfb",
  "encoding_rs",
@@ -1050,13 +1050,14 @@ dependencies = [
 
 [[package]]
 name = "kb-server"
-version = "0.5.0-beta"
+version = "1.0.0"
 dependencies = [
  "argon2",
  "askama",
  "axum",
  "cfb",
  "chacha20poly1305",
+ "crc32fast",
  "getrandom 0.4.4",
  "hkdf",
  "hmac",

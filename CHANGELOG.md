@@ -2,11 +2,21 @@
 
 Eine Überschrift je Version. Der Abschnitt wird beim Release zur Beschreibung auf GitHub.
 
-## Noch nicht veröffentlicht
+## 1.0.0
 
-- **Team-Board:** Ein Board für alle Konten mit den Listen „Kurzfristig“, „Langfristig“ und „Verleih“. Es steht unter „Aufgaben“. Bearbeiten darf es genau eine Gruppe, alle anderen sehen zu, übernehmen freie Aufgaben und arbeiten an ihren eigenen mit: kommentieren, Checkliste abhaken, erledigt markieren. **Nach dem Update** legt ein Admin unter „Verwaltung › Gruppen“ fest, welche Gruppe das ist.
-- **Verleih:** Verliehene Geräte stehen mit Nummer, Name, Zeitpunkt und geschätzter Dauer auf dem Team-Board. Überfällige sind markiert, zurückgegebene wandern ins Archiv.
-- **Archiv:** Abgelegte Karten des Team-Boards bleiben auffindbar und lassen sich zurückholen.
+Die schlanke Fassung für kleine Teams: Ablage, Suche und Kanban, ohne Gruppen, Vorgesetzte und Bücher. Vor dem Update ein Backup erstellen und herunterladen.
+
+- **Ohne Gruppen und Vorgesetzte:** Es gibt nur noch Admins und Benutzer. Karten weist man einzelnen Personen zu, das Zuweisen ganzer Gruppen und die Rolle „Vorgesetzt“ entfallen. Vorhandene Zuweisungen bleiben. Schon angelegte Gruppen bleiben unbenutzt in der Datenbank.
+- **Aufgaben ohne Annehmen und Ablehnen:** Wer eine Karte zugewiesen bekommt, ist sofort zuständig. Die Übersicht, wer welche Aufgaben hat, sehen jetzt alle.
+- **Eine gemeinsame Ablage:** Es gibt nur noch die gemeinsame Ablage für alle und den privaten Bereich. Weitere geteilte Bereiche, Einladungen und einzelne Rollen entfallen. Alle Konten dürfen in der gemeinsamen Ablage ablegen, ändern und suchen. **Mit dem Update** bekommen alle Konten Zugriff auf die gemeinsame Ablage, auch wer dort entfernt oder auf „Lesen“ gesetzt war. Weitere geteilte Bereiche bleiben für ihre bisherigen Mitglieder offen, lassen sich danach aber nicht mehr verwalten oder löschen. Wer welche hat, löst sie am besten vor dem Update auf.
+- **Übersichtliches Menü:** Oben stehen nur noch Ablage, Suche und Kanban, alles Weitere als Reiter darunter. Ordner, Notizen, Galerie, Hochladen und „Später sortieren“ sind in der Ablage, Aufgaben, Boards und Verleih im Kanban.
+- **Gemeinsame Ablage als ZIP:** Admins laden unter „Verwaltung › Backup“ alle Dateien der gemeinsamen Ablage mit ihren Ordnern herunter, lesbar ohne Katzalog. Notizen und Boards sind nicht dabei.
+- **Privater Bereich als ZIP:** Im eigenen privaten Bereich gibt es „Alles als ZIP herunterladen“, mit Ordnern und Notizen.
+- **Ohne Bücher:** Notizen lassen sich nicht mehr zu Büchern ordnen, die Notizen selbst bleiben.
+- **Team-Board:** Ein Board für alle mit den Listen „Kurzfristig“ und „Langfristig“. Alle Konten bearbeiten es, Name und Listen stehen fest. „Ins Archiv“ auf der Karte räumt sie weg, im Archiv holt „Zurückholen“ sie wieder.
+- **Verleih:** Neuer Reiter unter „Kanban“ mit den Geräten, grün für verfügbar und rot für verliehen, und darüber, wer was seit wann und wie lange hat. Alle Konten pflegen dieselbe Liste, legen Geräte an und schreiben je Gerät einen Kommentar mit bis zu 300 Zeichen. Die „Rückgabe“ fragt einmal nach, löscht den Eintrag und macht das Gerät wieder verfügbar.
+- **Passwörter:** Neue Passwörter brauchen mindestens 10 Zeichen, davon ein Sonderzeichen, und dürfen keine Leerzeichen enthalten. Bisher waren es 15 Zeichen. Schon gesetzte gelten weiter. Die Tresor-Passphrase braucht weiter 20 Zeichen.
+- **Privater Bereich:** Höchstens 200 eigene Ordner. Wo es schon mehr gibt, bleiben sie.
 - **Abgebrochene Uploads:** Bricht ein Upload ab, verschwindet die halbe Datei sofort vom Datenträger. Bisher blieb sie je nach Verbindung bis zum nächsten Neustart liegen und belegte Platz.
 - **Abbruch im letzten Moment:** Ist eine Datei schon ganz übertragen, wird sie zu Ende abgelegt, auch wenn der Browser genau dann abbricht. In seltenen Fällen entstand dabei ein Eintrag, dessen Datei fehlte.
 - **Konto sperren und Geräte abmelden:** Das beendet jetzt auch Uploads und Downloads, die schon laufen. Dasselbe gilt für Downloads, wenn jemand den Zugriff verliert oder die Datei gelöscht wird.

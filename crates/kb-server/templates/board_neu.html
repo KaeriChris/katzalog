@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block title %}Neues Board{% endblock %}
 {% block content %}
-<p class="crumbs"><a href="/arbeitsbereich">Arbeitsbereich</a></p>
+<p class="crumbs"><a href="/boards">Weitere Boards</a></p>
 <h1>Neues Board</h1>
 <form method="post" action="/board/neu" class="card stack">
   <input type="hidden" name="csrf" value="{{ csrf }}">
@@ -14,7 +14,7 @@
       <option value="{{ t.id }}"{% if t.id == space %} selected{% endif %}>{{ t.name }}</option>
       {%- endfor %}
     </select>
-    <span class="hint">Alle Mitglieder des Bereichs sehen das Board, in „Privat“ nur du. Mit der Rolle „Schreiben“ können sie es bearbeiten.</span>
+    <span class="hint">In der gemeinsamen Ablage sehen und bearbeiten alle das Board, in „Privat“ nur du.</span>
   </label>
   <label class="check"><input type="checkbox" name="lists" value="ja" checked> Mit den Listen „Offen“, „In Arbeit“ und „Erledigt“ beginnen</label>
   <button type="submit" class="btn">Anlegen</button>

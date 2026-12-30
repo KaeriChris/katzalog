@@ -168,7 +168,7 @@ pub async fn list(
     };
     pages::render_status(
         &ListPage {
-            layout: Layout::new(&state, Some(Section::Bereiche), &current),
+            layout: Layout::new(&state, Some(Section::Ablage), &current),
             csrf: current.csrf.clone(),
             space_id: s.id,
             space_name: space_label(s.is_private(), &s.name),
@@ -324,7 +324,7 @@ async fn show_form(
     };
     pages::render_status(
         &FormPage {
-            layout: Layout::new(state, Some(Section::Bereiche), current),
+            layout: Layout::new(state, Some(Section::Ablage), current),
             csrf: current.csrf.clone(),
             space_id: s.id,
             space_name: space_label(s.is_private(), &s.name),

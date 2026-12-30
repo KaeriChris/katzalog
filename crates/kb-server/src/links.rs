@@ -194,7 +194,6 @@ fn cards_of(c: &Connection, user: i64, entry: i64) -> Result<Vec<CardRef>, DbErr
 pub fn set(c: &mut Connection, user: i64, card: i64, entry: i64, on: bool) -> Outcome<()> {
     let tx = c.transaction()?;
     let k = match cards::get(&tx, user, card, Role::Write)? {
-        Ok(k) if k.archived_at.is_some() => return Ok(Err(Refused::No(cards::ARCHIVED))),
         Ok(k) => k,
         Err(d) => return Ok(Err(d.into())),
     };

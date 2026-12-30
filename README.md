@@ -1,8 +1,8 @@
 # Katzalog
 
-Selbst gehosteter Wissensspeicher in einem Container: Notizen, Bücher, Boards, Aufgaben mit Erinnerungen, Ablage für Dateien und Screenshots, Suche. Komplett offline, mehrere Benutzer, Web-Oberfläche, auf Debian 13.
+Selbst gehosteter Wissensspeicher in einem Container: Notizen, Boards, Aufgaben mit Erinnerungen, Ablage für Dateien und Screenshots, Suche. Komplett offline, mehrere Benutzer, Web-Oberfläche, auf Debian 13.
 
-> Status: Beta. Fertig sind Benutzer, eine gemeinsame Ablage für alle, private und geteilte Bereiche, Dateiablage mit Ordnern, Regeln zum Sortieren, Tags, Notizen mit Versionen, Boards mit Aufgaben, Gruppen und Erinnerungen, Suche (auch nach ähnlichen Inhalten), Links zwischen Notizen, Bücher aus Notizen und Backup.
+> Fassung für kleine Teams. Dabei sind Benutzer, eine gemeinsame Ablage für alle, ein privater Bereich je Konto, Dateiablage mit Ordnern, Regeln zum Sortieren, Tags, Notizen mit Versionen, Boards mit Aufgaben und Erinnerungen, eine Verleihliste für Geräte, Suche (auch nach ähnlichen Inhalten), Links zwischen Notizen sowie Backup und Export als ZIP.
 
 Das Projekt hat keine Lizenz. Es gibt keinen Support; Issues und Pull Requests von außen sind nicht vorgesehen. Das Repository nutzt Git-Objekte mit SHA-256 (Git ab 2.30).
 

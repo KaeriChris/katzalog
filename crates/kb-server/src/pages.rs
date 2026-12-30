@@ -12,7 +12,7 @@ use axum::{
 
 use crate::{
     account::AccountView,
-    admin::{SettingsView, SpacesView, UsersView},
+    admin::{SettingsView, UsersView},
     app::AppState,
     assets::STATIC_BASE,
     config::APP_NAME,
@@ -85,27 +85,18 @@ pub struct Layout {
     pub(crate) reminders: Option<String>,
 }
 
-/// Bereiche der Oberfläche.
+/// Punkte der Hauptnavigation. Alles Weitere steht als Reiter darunter.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Section {
-    Aufgaben,
     Ablage,
     Suche,
-    Arbeitsbereich,
-    Bereiche,
+    Kanban,
 }
 
-const SECTIONS: [(Section, &str, &str, &str); 5] = [
-    (Section::Aufgaben, "/aufgaben", "Aufgaben", "aufgaben"),
-    (Section::Ablage, "/ablage", "Ablage", "ablage"),
+const SECTIONS: [(Section, &str, &str, &str); 3] = [
+    (Section::Ablage, "/bereiche", "Ablage", "ablage"),
     (Section::Suche, "/suche", "Suche", "suche"),
-    (
-        Section::Arbeitsbereich,
-        "/arbeitsbereich",
-        "Arbeitsbereich",
-        "arbeit",
-    ),
-    (Section::Bereiche, "/bereiche", "Bereiche", "bereiche"),
+    (Section::Kanban, "/aufgaben", "Kanban", "arbeit"),
 ];
 
 impl Layout {
@@ -236,15 +227,6 @@ struct AdminUsersPage {
 struct AdminSettingsPage {
     layout: Layout,
     v: SettingsView,
-    csrf: String,
-    tab: &'static str,
-}
-
-#[derive(Template)]
-#[template(path = "admin_spaces.html")]
-struct AdminSpacesPage {
-    layout: Layout,
-    v: SpacesView,
     csrf: String,
     tab: &'static str,
 }
@@ -411,19 +393,6 @@ pub fn admin_settings(layout: Layout, v: SettingsView, status: StatusCode) -> Re
 }
 
 /// Bereichs-Übersicht der Verwaltung.
-pub fn admin_spaces(layout: Layout, v: SpacesView, status: StatusCode) -> Response {
-    let csrf = csrf_of(&layout);
-    with_status(
-        render(&AdminSpacesPage {
-            layout,
-            v,
-            csrf,
-            tab: "bereiche",
-        }),
-        status,
-    )
-}
-
 /// Kein Zugriff (z. B. Verwaltung ohne Admin-Rechte).
 pub fn forbidden(state: &AppState, current: &Current) -> Response {
     with_status(

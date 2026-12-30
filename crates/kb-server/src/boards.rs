@@ -3,14 +3,14 @@
 //! Ein Board gehört zu genau einem Bereich, und nur von dort kommen die Rechte:
 //! ansehen mit „Lesen“, alles andere mit „Schreiben“. Jede Funktion mit einer
 //! Nummer von außen prüft sie über den Bereich des Boards; Nummern ohne Zugriff
-//! verhalten sich wie solche, die es nicht gibt. Das Team-Board hat eigene Regeln,
-//! siehe [`crate::teamboard`].
+//! verhalten sich wie solche, die es nicht gibt.
 
 use std::collections::HashSet;
 
 use rusqlite::{Connection, OptionalExtension, params};
 
 use crate::{
+    cards::OPEN,
     db::{self, DbError},
     spaces::{self, Denied, Role, Space},
     text, token,
@@ -65,6 +65,8 @@ pub struct Board {
     pub space: Space,
     /// Zählt jede Änderung am Board und an seinen Karten.
     pub revision: i64,
+    /// Ist das das Team-Board? Dann stehen Name und Listen fest.
+    pub team: bool,
 }
 
 /// Eine Liste.
@@ -74,8 +76,6 @@ pub struct List {
     pub id: i64,
     /// Name.
     pub title: String,
-    /// Für verliehene Geräte, nur auf dem Team-Board.
-    pub loans: bool,
 }
 
 /// Liest ein Board (braucht mindestens `need`).
@@ -85,24 +85,23 @@ pub fn get(
     id: i64,
     need: Role,
 ) -> Result<Result<Board, Denied>, DbError> {
-    let found: Option<(i64, String, i64)> = c
+    let found: Option<(i64, String, i64, bool)> = c
         .query_row(
-            "SELECT space_id, title, revision FROM boards WHERE id = ?1",
+            "SELECT space_id, title, revision, team FROM boards WHERE id = ?1",
             [id],
-            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
         )
         .optional()?;
-    let Some((space, title, revision)) = found else {
+    let Some((space, title, revision, team)) = found else {
         return Ok(Err(Denied::NotFound));
     };
-    Ok(
-        spaces::require_board(c, user, space, need)?.map(|space| Board {
-            id,
-            title,
-            space,
-            revision,
-        }),
-    )
+    Ok(spaces::require(c, user, space, need)?.map(|space| Board {
+        id,
+        title,
+        space,
+        revision,
+        team,
+    }))
 }
 
 /// Board einer Liste, wenn `user` dort mindestens `need` darf.
@@ -112,44 +111,40 @@ pub fn of_list(
     list: i64,
     need: Role,
 ) -> Result<Result<Board, Denied>, DbError> {
-    match board_of(c, list)? {
+    let board: Option<i64> = c
+        .query_row(
+            "SELECT board_id FROM board_lists WHERE id = ?1",
+            [list],
+            |r| r.get(0),
+        )
+        .optional()?;
+    match board {
         Some(b) => get(c, user, b, need),
         None => Ok(Err(Denied::NotFound)),
     }
 }
 
-fn board_of(c: &Connection, list: i64) -> Result<Option<i64>, DbError> {
-    Ok(c.query_row(
-        "SELECT board_id FROM board_lists WHERE id = ?1",
-        [list],
-        |r| r.get(0),
-    )
-    .optional()?)
+/// Ein Board, dessen Namen und Listen `user` ändern darf.
+fn shapeable(found: Result<Board, Denied>) -> Result<Board, Refused> {
+    match found? {
+        b if b.team => Err(Refused::No(TEAM_FIXED)),
+        b => Ok(b),
+    }
 }
 
-/// Ein Board, dessen Namen und Listen `user` ändern darf. Die des Team-Boards
-/// stehen fest.
-fn shapeable(c: &Connection, user: i64, id: Option<i64>) -> Outcome<Board> {
-    let Some(id) = id else {
-        return Ok(Err(Denied::NotFound.into()));
-    };
-    Ok(match get(c, user, id, Role::Write)? {
-        Ok(b) if b.space.team => Err(Refused::No(TEAM_FIXED)),
-        Ok(b) => Ok(b),
-        Err(d) => Err(d.into()),
-    })
+/// Nummer des Team-Boards.
+pub fn team_id(c: &Connection) -> Result<i64, DbError> {
+    Ok(c.query_row("SELECT id FROM boards WHERE team = 1", [], |r| r.get(0))?)
 }
 
 /// Listen eines Boards von links nach rechts. Rechte prüft der Aufrufer.
 pub fn lists(c: &Connection, board: i64) -> Result<Vec<List>, DbError> {
-    let mut stmt = c.prepare(
-        "SELECT id, title, loans FROM board_lists WHERE board_id = ?1 ORDER BY position, id",
-    )?;
+    let mut stmt =
+        c.prepare("SELECT id, title FROM board_lists WHERE board_id = ?1 ORDER BY position, id")?;
     let rows = stmt.query_map([board], |r| {
         Ok(List {
             id: r.get(0)?,
             title: r.get(1)?,
-            loans: r.get(2)?,
         })
     })?;
     Ok(rows.collect::<Result<_, _>>()?)
@@ -219,7 +214,7 @@ pub fn create(
 /// Benennt ein Board um (braucht „Schreiben“).
 pub fn rename(c: &mut Connection, user: i64, id: i64, title: &str) -> Outcome<()> {
     let tx = c.transaction()?;
-    if let Err(r) = shapeable(&tx, user, Some(id))? {
+    if let Err(r) = shapeable(get(&tx, user, id, Role::Write)?) {
         return Ok(Err(r));
     }
     let Some(title) = normalize_title(title) else {
@@ -237,7 +232,7 @@ pub fn rename(c: &mut Connection, user: i64, id: i64, title: &str) -> Outcome<()
 /// Einträge der Karten löscht ein Trigger mit (Migration 0023).
 pub fn delete(c: &mut Connection, user: i64, id: i64) -> Outcome<()> {
     let tx = c.transaction()?;
-    if let Err(r) = shapeable(&tx, user, Some(id))? {
+    if let Err(r) = shapeable(get(&tx, user, id, Role::Write)?) {
         return Ok(Err(r));
     }
     tx.execute("DELETE FROM boards WHERE id = ?1", [id])?;
@@ -249,7 +244,7 @@ pub fn delete(c: &mut Connection, user: i64, id: i64) -> Outcome<()> {
 /// Hängt rechts eine Liste an (braucht „Schreiben“).
 pub fn add_list(c: &mut Connection, user: i64, board: i64, title: &str) -> Outcome<i64> {
     let tx = c.transaction()?;
-    if let Err(r) = shapeable(&tx, user, Some(board))? {
+    if let Err(r) = shapeable(get(&tx, user, board, Role::Write)?) {
         return Ok(Err(r));
     }
     let Some(title) = normalize_title(title) else {
@@ -272,7 +267,7 @@ pub fn add_list(c: &mut Connection, user: i64, board: i64, title: &str) -> Outco
 /// Benennt eine Liste um (braucht „Schreiben“). Liefert das Board.
 pub fn rename_list(c: &mut Connection, user: i64, list: i64, title: &str) -> Outcome<i64> {
     let tx = c.transaction()?;
-    let board = match shapeable(&tx, user, board_of(&tx, list)?)? {
+    let board = match shapeable(of_list(&tx, user, list, Role::Write)?) {
         Ok(b) => b.id,
         Err(r) => return Ok(Err(r)),
     };
@@ -307,7 +302,7 @@ pub fn place(order: &mut Vec<i64>, id: i64, before: Option<i64>) -> Option<()> {
 /// (braucht „Schreiben“). Liefert das Board.
 pub fn move_list(c: &mut Connection, user: i64, list: i64, before: Option<i64>) -> Outcome<i64> {
     let tx = c.transaction()?;
-    let board = match shapeable(&tx, user, board_of(&tx, list)?)? {
+    let board = match shapeable(of_list(&tx, user, list, Role::Write)?) {
         Ok(b) => b.id,
         Err(r) => return Ok(Err(r)),
     };
@@ -331,7 +326,7 @@ pub fn move_list(c: &mut Connection, user: i64, list: i64, before: Option<i64>) 
 /// andere, passiert nichts. Liefert das Board.
 pub fn delete_list(c: &mut Connection, user: i64, list: i64, seen: &[i64]) -> Outcome<i64> {
     let tx = c.transaction()?;
-    let board = match shapeable(&tx, user, board_of(&tx, list)?)? {
+    let board = match shapeable(of_list(&tx, user, list, Role::Write)?) {
         Ok(b) => b.id,
         Err(r) => return Ok(Err(r)),
     };
@@ -366,8 +361,8 @@ pub struct Listed {
     pub updated_at: i64,
 }
 
-/// Zuletzt geänderte Boards aus allen lesbaren Bereichen oder nur aus `space`. Das
-/// Team-Board steht nicht dabei, es hat seinen Platz unter „Aufgaben“.
+/// Zuletzt geänderte Boards aus allen lesbaren Bereichen oder nur aus `space`,
+/// ohne das Team-Board.
 pub fn recent(
     c: &Connection,
     user: i64,
@@ -377,9 +372,9 @@ pub fn recent(
     let mut stmt = c.prepare(&format!(
         "SELECT b.id, b.title, s.name, s.kind = 'private', b.updated_at, \
                 (SELECT count(*) FROM board_lists l JOIN cards k ON k.list_id = l.id \
-                 WHERE l.board_id = b.id AND k.done_at IS NULL AND k.archived_at IS NULL) \
+                 WHERE l.board_id = b.id AND {OPEN}) \
          FROM boards b JOIN spaces s ON s.id = b.space_id \
-         WHERE s.team = 0 AND b.space_id IN ({}) AND (?3 IS NULL OR b.space_id = ?3) \
+         WHERE b.team = 0 AND b.space_id IN ({}) AND (?3 IS NULL OR b.space_id = ?3) \
          ORDER BY b.updated_at DESC, b.id DESC LIMIT ?2",
         spaces::READABLE_IDS_SQL
     ))?;

@@ -9,12 +9,12 @@ use std::{io::Write as _, os::unix::fs::OpenOptionsExt as _, path::Path};
 use zeroize::Zeroizing;
 
 use crate::{
-    boards, books, cards, comments,
+    boards, cards, comments,
     db::{self, Db, DbError},
     entries::{self, Details, NewFile},
-    fields, folders, groups, links, loans, password, reminders,
+    fields, folders, links, notes, password, reminders,
     schedule::{self, Repeat, Rule},
-    spaces, teamboard, token, users,
+    token, users,
 };
 
 /// Demo-Konten: Benutzername, Anzeigename, Passwort, Admin.
@@ -94,7 +94,7 @@ const SAMPLES: [Sample; 7] = [
         ],
         media: Some("application/pdf"),
         ..sample(
-            "Familie",
+            "alle",
             "Stromrechnung Februar",
             "rechnung-strom.pdf",
             include_bytes!("../demo/rechnung-strom.pdf"),
@@ -106,7 +106,7 @@ const SAMPLES: [Sample; 7] = [
         note: Some("Original liegt im Ordner im Flur."),
         media: Some("application/pdf"),
         ..sample(
-            "Familie",
+            "alle",
             "Mietvertrag",
             "mietvertrag.pdf",
             include_bytes!("../demo/mietvertrag.pdf"),
@@ -118,14 +118,14 @@ const SAMPLES: [Sample; 7] = [
         sender: Some("Bank (Demo)"),
         note: Some("Ohne Auslesen: Inhalt wird nicht gelesen, nur diese Angaben."),
         ..sample(
-            "Familie",
+            "alle",
             "Kontoauszug",
             "kontoauszug.txt",
             include_bytes!("../demo/kontoauszug.txt"),
         )
     },
     sample(
-        "Garten",
+        "alle",
         "Pflanzplan",
         "pflanzplan.json",
         include_bytes!("../demo/pflanzplan.json"),
@@ -133,7 +133,7 @@ const SAMPLES: [Sample; 7] = [
     Sample {
         media: Some("image/png"),
         ..sample(
-            "Garten",
+            "alle",
             "Beet im Sommer",
             "garten.png",
             include_bytes!("../demo/garten.png"),
@@ -180,8 +180,7 @@ impl From<DbError> for SeedError {
 struct World {
     anna: i64,
     ben: i64,
-    family: i64,
-    garden: i64,
+    common: i64,
     anna_private: i64,
     ben_private: i64,
 }
@@ -189,8 +188,7 @@ struct World {
 impl World {
     fn space(&self, name: &str) -> i64 {
         match name {
-            "Familie" => self.family,
-            "Garten" => self.garden,
+            "alle" => self.common,
             "privat:ben" => self.ben_private,
             _ => self.anna_private,
         }
@@ -214,7 +212,7 @@ type SampleCard = (
     &'static [(&'static str, bool)],
 );
 
-/// Karten auf dem Board im „Garten“.
+/// Karten auf dem Beispiel-Board.
 const CARDS: [SampleCard; 5] = [
     (
         0,
@@ -250,7 +248,7 @@ fn files_in(c: &rusqlite::Connection, space: i64) -> Result<Vec<i64>, DbError> {
 fn seed_board(c: &mut rusqlite::Connection, w: &World) -> Result<Result<(), SeedError>, DbError> {
     let failed = |_| SeedError("Board nicht angelegt".into());
     let user = w.anna;
-    let board = match boards::create(c, user, w.garden, "Gartenjahr", &boards::DEFAULT_LISTS)? {
+    let board = match boards::create(c, user, w.common, "Gartenjahr", &boards::DEFAULT_LISTS)? {
         Ok(b) => b,
         Err(r) => return Ok(Err(failed(r))),
     };
@@ -277,7 +275,7 @@ fn seed_board(c: &mut rusqlite::Connection, w: &World) -> Result<Result<(), Seed
         }
         if n == 2 {
             // Plan und Bild aus demselben Bereich.
-            for file in files_in(c, w.garden)? {
+            for file in files_in(c, w.common)? {
                 steps.push(links::set(c, user, id, file, true)?);
             }
             steps.push(cards::assign(c, user, id, user, true)?);
@@ -291,10 +289,7 @@ fn seed_board(c: &mut rusqlite::Connection, w: &World) -> Result<Result<(), Seed
             steps.push(comments::add(c, w.ben, id, "Super, dann **Samstag**?")?);
         }
         if n == 0 {
-            // Ben und Anna haben hier noch nicht geantwortet, sonst hat Ben angenommen.
             steps.push(cards::assign(c, w.ben, id, user, true)?);
-        } else if n % 2 == 0 {
-            steps.push(cards::answer(c, w.ben, id, true)?);
         }
         if n == 3 {
             steps.push(remind(c, user, id)?);
@@ -307,62 +302,26 @@ fn seed_board(c: &mut rusqlite::Connection, w: &World) -> Result<Result<(), Seed
     Ok(Ok(()))
 }
 
-/// Füllt das Team-Board: Anna plant, Ben sieht zu und ist einmal gefragt.
-fn seed_team_board(
-    c: &mut rusqlite::Connection,
-    w: &World,
-) -> Result<Result<(), SeedError>, DbError> {
-    let failed = |_| SeedError("Team-Board nicht gefüllt".into());
-    let Ok(group) = groups::create(c, "Planung")? else {
-        return Ok(Err(failed(())));
-    };
-    groups::add(c, group, w.anna)?;
-    teamboard::set_group(c, Some(group))?;
-    let board = match teamboard::get(c, w.anna, spaces::Role::Write)? {
-        Ok(b) => b.id,
-        Err(_) => return Ok(Err(failed(()))),
-    };
+/// Karten auf dem Team-Board: Liste und Titel.
+const TEAM_CARDS: [(usize, &str); 3] = [
+    (0, "Sommerfest vorbereiten"),
+    (0, "Pinnwand aufräumen"),
+    (1, "Größere Räume suchen"),
+];
+
+/// Füllt das Team-Board.
+fn seed_team(c: &mut rusqlite::Connection, w: &World) -> Result<Result<(), SeedError>, DbError> {
+    let board = boards::team_id(c)?;
     let lists = boards::lists(c, board)?;
-    let [short, long, lending] = lists.as_slice() else {
-        return Ok(Err(failed(())));
-    };
-    let mut steps = Vec::new();
-    for (list, title, ask) in [
-        (short, "Sommerfest vorbereiten", true),
-        (short, "Pinnwand aufräumen", false),
-        (long, "Größere Räume suchen", false),
-    ] {
-        match cards::create(c, w.anna, list.id, title)? {
-            Ok((_, id)) if ask => {
-                steps.push(cards::add_check(c, w.anna, id, "Getränke bestellen")?);
-                steps.push(cards::assign(c, w.anna, id, w.ben, true)?);
-            }
-            Ok(_) => {}
-            Err(r) => steps.push(Err(r)),
+    for (list, title) in TEAM_CARDS {
+        let Some(list) = lists.get(list) else {
+            continue;
+        };
+        if cards::create(c, w.anna, list.id, title)?.is_err() {
+            return Ok(Err(SeedError("Team-Board nicht gefüllt".into())));
         }
     }
-    let zone = schedule::zone(c)?;
-    for (kind, number, borrower, days_ago) in [
-        ("Beamer", "B-07", "Clara", 20),
-        ("Laptop", "0815", "Dario", 1),
-    ] {
-        let lent = schedule::now(token::now() - days_ago * 24 * 3600, &zone);
-        let (date, time) = lent.unwrap_or_default();
-        let raw = loans::Raw {
-            kind: kind.into(),
-            number: number.into(),
-            borrower: borrower.into(),
-            date,
-            time,
-            amount: "1".into(),
-            unit: loans::Unit::Weeks.as_str().into(),
-        };
-        steps.push(loans::lend(c, w.anna, lending.id, &raw)?.map(|_| ()));
-    }
-    Ok(match steps.into_iter().find_map(Result::err) {
-        Some(_) => Err(failed(())),
-        None => Ok(()),
-    })
+    Ok(Ok(()))
 }
 
 /// Eine tägliche Erinnerung, die gleich fällig ist.
@@ -383,8 +342,8 @@ fn remind(c: &mut rusqlite::Connection, user: i64, card: i64) -> boards::Outcome
     Ok(reminders::create(c, user, card, false, &rule, yesterday - 24 * 3600)?.map(|_| ()))
 }
 
-/// Kapitel des Buchs im „Garten“: Titel und Text.
-const CHAPTERS: [(&str, &str); 3] = [
+/// Beispiel-Notizen: Titel und Text.
+const NOTES: [(&str, &str); 3] = [
     (
         "Boden vorbereiten",
         "Im März lockern, Steine heraussammeln und **Kompost** einarbeiten.\n\n- Grabegabel\n- drei Eimer Kompost je Beet",
@@ -399,16 +358,11 @@ const CHAPTERS: [(&str, &str); 3] = [
     ),
 ];
 
-/// Legt das Beispiel-Buch an.
-fn seed_book(c: &mut rusqlite::Connection, w: &World) -> Result<Result<(), SeedError>, DbError> {
-    let failed = |_| SeedError("Buch nicht angelegt".into());
-    let book = match books::create(c, w.anna, w.garden, "Gartenhandbuch")? {
-        Ok(b) => b,
-        Err(r) => return Ok(Err(failed(r))),
-    };
-    for (title, body) in CHAPTERS {
-        if let Err(r) = books::create_chapter(c, w.anna, book, title, body)? {
-            return Ok(Err(failed(r)));
+/// Legt die Beispiel-Notizen an.
+fn seed_notes(c: &mut rusqlite::Connection, w: &World) -> Result<Result<(), SeedError>, DbError> {
+    for (title, body) in NOTES {
+        if notes::create(c, w.anna, w.common, title, body)?.is_err() {
+            return Ok(Err(SeedError("Notiz nicht angelegt".into())));
         }
     }
     Ok(Ok(()))
@@ -470,32 +424,16 @@ pub async fn seed(db: &Db) -> Result<bool, SeedError> {
                 )
             };
             let (anna_private, ben_private) = (private(anna)?, private(ben)?);
-            let (Some(family), Some(garden)) = (
-                spaces::create_shared(c, anna, "Familie")?,
-                spaces::create_shared(c, anna, "Garten")?,
-            ) else {
-                return Ok(Err(SeedError("Bereiche nicht angelegt".into())));
-            };
-            // Ben: in „Familie“ nur lesen, im „Garten“ mitschreiben.
-            for (space, role) in [(family, spaces::Role::Read), (garden, spaces::Role::Write)] {
-                if spaces::change_member(c, space, spaces::Change::Add(ben, role))?.is_err() {
-                    return Ok(Err(SeedError("Mitglied nicht hinzugefügt".into())));
-                }
-            }
-            if let Ok(group) = groups::create(c, "Gartenteam")? {
-                groups::add(c, group, anna)?;
-                groups::add(c, group, ben)?;
-            }
-            Ok(Ok(World {
+            let common = c.query_row("SELECT id FROM spaces WHERE common = 1", [], |r| r.get(0))?;
+            Ok(World {
                 anna,
                 ben,
-                family,
-                garden,
+                common,
                 anna_private,
                 ben_private,
-            }))
+            })
         })
-        .await??;
+        .await?;
     for s in &SAMPLES {
         let space = w.space(s.space);
         let user = w.owner(s.space);
@@ -568,8 +506,8 @@ pub async fn seed(db: &Db) -> Result<bool, SeedError> {
     }
     db.call(move |c| {
         Ok(match seed_board(c, &w)? {
-            Ok(()) => match seed_book(c, &w)? {
-                Ok(()) => seed_team_board(c, &w)?,
+            Ok(()) => match seed_team(c, &w)? {
+                Ok(()) => seed_notes(c, &w)?,
                 Err(e) => Err(e),
             },
             Err(e) => Err(e),
@@ -606,7 +544,7 @@ mod tests {
             })
             .await
             .unwrap();
-        // Einkaufsliste ohne Ort, die beiden Dateien im Garten ohne Dokumentart.
+        // Einkaufsliste ohne Ort, die beiden Gartendateien ohne Dokumentart.
         let unsorted = db
             .call(move |c| query(c, anna, Filter::Unsorted, None, 50))
             .await
@@ -614,7 +552,7 @@ mod tests {
         let mut titles: Vec<_> = unsorted.iter().map(|e| &*e.entry.title).collect();
         titles.sort_unstable();
         assert_eq!(titles, ["Beet im Sommer", "Einkaufsliste", "Pflanzplan"]);
-        // Ben sieht seine Katze, Familie und Garten, aber nicht Annas Privates.
+        // Ben sieht seine Katze und die gemeinsame Ablage, aber nicht Annas Privates.
         let images = db
             .call(move |c| query(c, ben, Filter::Images, None, 50))
             .await
@@ -649,12 +587,8 @@ mod tests {
             .unwrap();
         let shown: Vec<_> = boards.iter().map(|b| (&*b.title, b.open)).collect();
         assert_eq!(shown, [("Gartenjahr", 4)]);
-        let books = db
-            .call(move |c| books::list(c, ben, None, 9))
-            .await
-            .unwrap();
-        let shown: Vec<_> = books.iter().map(|b| (&*b.title, b.chapters)).collect();
-        assert_eq!(shown, [("Gartenhandbuch", 3)]);
+        let notes = db.call(move |c| notes::recent(c, ben, 9)).await.unwrap();
+        assert_eq!(notes.len(), 3);
     }
 
     #[tokio::test]

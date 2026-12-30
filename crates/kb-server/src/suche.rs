@@ -349,7 +349,6 @@ impl Search {
             to,
             field,
             linkable_to: None,
-            no_book: false,
             title_word: None,
         };
         if tag.is_some() && filter.tag.is_none() {
@@ -680,7 +679,7 @@ async fn show(state: &AppState, current: &Current, open: Option<Open>) -> Respon
                 };
                 let spaces: Vec<_> = spaces::list_for(c, uid)?
                     .into_iter()
-                    .map(|s| (s.space.id, space_label(s.space.is_private(), &s.space.name)))
+                    .map(|s| (s.id, space_label(s.is_private(), &s.name)))
                     .collect();
                 let loaded = (all, spaces, search::choices(c, uid)?, views::list(c, uid)?);
                 // Der Platz wandert mit, damit er auch nach einem Abbruch der

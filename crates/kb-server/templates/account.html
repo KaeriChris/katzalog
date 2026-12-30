@@ -66,8 +66,8 @@
       <input name="current" type="password" autocomplete="current-password" maxlength="512" required>
     </label>
     <label>Neues Passwort
-      <input name="password" type="password" autocomplete="new-password" minlength="{{ min_password }}" maxlength="128" required data-strength="pw-meter">
-      <span class="meter" id="pw-meter" aria-live="polite"><span class="meter-bar"></span><span class="meter-text">Mindestens {{ min_password }} Zeichen.</span></span>
+      <input name="password" type="password" autocomplete="new-password" minlength="{{ min_password }}" maxlength="128" required data-special data-strength="pw-meter">
+      <span class="meter" id="pw-meter" aria-live="polite"><span class="meter-bar"></span><span class="meter-text">Mindestens {{ min_password }} Zeichen und ein Sonderzeichen, keine Leerzeichen.</span></span>
     </label>
     <label>Neues Passwort wiederholen
       <input name="password2" type="password" autocomplete="new-password" minlength="{{ min_password }}" maxlength="128" required>
@@ -80,7 +80,7 @@
 <section class="card">
   <h2>Speicher</h2>
   <p>Privater Bereich: {{ v.used }} von {{ v.max }}. Einträge in allen Bereichen: {{ v.entries }} von {{ v.max_entries }}.</p>
-  <p class="hint">Beim Speicher zählt, was in deinem privaten Bereich liegt: Dateien, jede Fassung einer Notiz und Karten auf Boards. Was in geteilten Bereichen liegt, zählt dort und nicht bei dir.</p>
+  <p class="hint">Beim Speicher zählt, was in deinem privaten Bereich liegt: Dateien, jede Fassung einer Notiz und Karten auf Boards. Was in der gemeinsamen Ablage liegt, zählt nicht bei dir.</p>
 </section>
 
 <section class="card">

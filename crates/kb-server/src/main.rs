@@ -18,8 +18,6 @@ mod bestaetigen;
 mod blobs;
 mod boards;
 mod boardseite;
-mod books;
-mod buch;
 mod cards;
 mod comments;
 mod config;
@@ -35,6 +33,7 @@ mod eintrag;
 mod embedder;
 mod entries;
 mod erinnerung;
+mod export;
 mod extract;
 mod felder;
 mod fields;
@@ -42,8 +41,6 @@ mod fold;
 mod folders;
 #[cfg(test)]
 mod fuzz;
-mod groups;
-mod gruppen;
 mod headers;
 mod health;
 mod images;
@@ -86,8 +83,6 @@ mod suche;
 mod tags;
 mod tagseite;
 mod tasks;
-mod teamboard;
-mod teamseite;
 mod text;
 mod texts;
 mod throttle;
@@ -97,7 +92,9 @@ mod upload;
 mod users;
 mod vault;
 mod verknuepfen;
+mod verleih;
 mod views;
+mod zip;
 
 use std::{
     path::{Path, PathBuf},

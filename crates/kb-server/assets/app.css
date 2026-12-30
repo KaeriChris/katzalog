@@ -291,8 +291,7 @@ fieldset.mask > legend { font-size: 1rem; }
 /* In Tabellen zählt die Zeilenhöhe. */
 .table :is(.btn, .btn-quiet, .btn-danger) { min-height: 2.1rem; padding: .25rem .9rem; }
 .button-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); margin: 0; }
-.button-row + :is(.card, .board) { margin-top: var(--s4); }
-.note-box { margin-bottom: var(--s4); }
+.button-row + .card { margin-top: var(--s4); }
 .button-row .btn-quiet { white-space: normal; overflow-wrap: anywhere; text-align: left; }
 /* „Weiter“ steht im HTML vorn, damit Enter es auslöst; angezeigt wird es rechts. */
 .actions { display: flex; flex-flow: row-reverse wrap; justify-content: flex-start; gap: var(--s3); margin-top: var(--s2); }
@@ -304,6 +303,9 @@ fieldset.mask > legend { font-size: 1rem; }
 .alert { background: var(--danger-bg); color: var(--danger-fg); border: 1px solid var(--danger-line); }
 .ok { background: var(--accent-soft); color: var(--fg); border: 1px solid var(--line); }
 .badge { background: var(--accent-soft); color: var(--accent); border-radius: var(--pill); padding: .15rem .6rem; font-size: .8rem; font-weight: 600; white-space: nowrap; }
+/* Verleih: grün ist da, rot ist verliehen. Daneben steht es auch als Wort. */
+.dot { display: inline-block; width: .8rem; height: .8rem; margin-right: .5rem; border-radius: 50%; background: var(--accent); vertical-align: -.05rem; }
+.dot.is-out { background: var(--danger-solid); }
 .badge.warn { background: var(--danger-bg); color: var(--danger); }
 .eyebrow { color: var(--accent); font-weight: 600; font-size: var(--t-small); margin: 0 0 var(--s2); text-transform: uppercase; letter-spacing: .04em; }
 
@@ -366,7 +368,6 @@ fieldset.mask > legend { font-size: 1rem; }
 .icon-notiz { --at: 12; }
 .icon-karte { --at: 13; }
 .icon-ordner { --at: 14; }
-.icon-buch { --at: 15; }
 .icon-aufgaben { --at: 16; }
 .icon-glocke { --at: 17; }
 /* feste Ordner grau, eigene gelb */
@@ -452,6 +453,7 @@ details.menu[open] > .menu-body {
   /* Der Knopf zum Schließen bleibt darunter immer erreichbar. */
   details.menu[open] > summary { position: fixed; inset: auto 1rem 1rem; z-index: 6; background: var(--surface); text-align: center; }
   details.menu[open] > summary::after { content: " beenden"; }
+  details.ask[open] > summary::after { content: " abbrechen"; }
 }
 .row-actions { display: grid; gap: .4rem; }
 .row-actions .btn-quiet { justify-content: flex-start; text-align: left; }
@@ -586,7 +588,6 @@ main:has(.editor.with-preview) { width: min(1500px, 100%); }
 
 /* Boards: Listen nebeneinander, seitlich rollbar */
 main:has(> .board) { width: 100%; }
-main:has(> .board) > .button-row { margin-top: var(--s3); }
 .board-settings { margin: 0 0 var(--s4); }
 .board-settings > .card { max-width: 36rem; margin: 0; }
 .board { display: flex; align-items: flex-start; gap: var(--s4); overflow-x: auto; padding-bottom: var(--s4); }
@@ -620,22 +621,6 @@ main:has(> .board) > .button-row { margin-top: var(--s3); }
 .tag-c5 { --tag-color: light-dark(#0f7c80, #4fc6c9); }
 .board-add { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--s2); }
 .board-list > .more > summary { color: var(--fg-muted); font-size: var(--t-small); }
-
-/* Bücher: Kapitel in ihrer Reihenfolge, Blättern unter einer Notiz */
-.chapters { list-style: none; margin: 0; padding: 0; }
-.chapters > li { display: flex; align-items: center; gap: var(--s3); padding: .4rem 0; border-top: 1px solid var(--line); background: var(--surface); }
-.chapters > li:first-child { border-top: 0; }
-.chapters > li:target { background: var(--accent-soft); }
-.chapters > li > a { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-.chapter-number { min-width: 1.6rem; color: var(--fg-muted); text-align: right; font-variant-numeric: tabular-nums; }
-.chapter-grip { cursor: grab; padding: var(--s1) var(--s2); color: var(--fg-muted); touch-action: none; user-select: none; }
-.chapters input[type="number"] { width: 6rem; }
-.chapter-links { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--s3); overflow-wrap: anywhere; }
-.chapter-links > :last-child { text-align: right; }
-.chapter-links .hint { display: block; }
-.chapter-list { margin: 0; padding-left: 2.4rem; overflow-wrap: anywhere; }
-.chapter-list [aria-current] { font-weight: 600; }
-.pick-notes > li { grid-template-columns: auto minmax(0, 1fr); }
 
 /* Verknüpfungen einer Karte */
 .link-list { list-style: none; margin: 0 0 var(--s3); padding: 0; }

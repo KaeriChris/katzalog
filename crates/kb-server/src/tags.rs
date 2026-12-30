@@ -157,23 +157,6 @@ pub fn fits(c: &Connection, entry: i64, tags: &[String]) -> Result<bool, DbError
     Ok(have.len() + new <= MAX_PER_ENTRY)
 }
 
-/// Darf `user` die Tags ändern? Karten im Archiv bleiben, wie sie sind.
-fn changeable(c: &Connection, user: i64, entry: i64) -> Result<Result<(), Denied>, DbError> {
-    if let Err(d) = entries::get(c, user, entry, Role::Write)? {
-        return Ok(Err(d));
-    }
-    let archived: bool = c.query_row(
-        "SELECT EXISTS (SELECT 1 FROM cards WHERE entry_id = ?1 AND archived_at IS NOT NULL)",
-        [entry],
-        |r| r.get(0),
-    )?;
-    Ok(if archived {
-        Err(Denied::Forbidden)
-    } else {
-        Ok(())
-    })
-}
-
 /// Fügt einem Eintrag Tags hinzu (braucht „Schreiben“).
 pub fn add(
     c: &mut Connection,
@@ -182,7 +165,7 @@ pub fn add(
     tags: &[String],
 ) -> Result<Result<Change, Denied>, DbError> {
     let tx = c.transaction()?;
-    if let Err(d) = changeable(&tx, user, entry)? {
+    if let Err(d) = entries::get(&tx, user, entry, Role::Write)? {
         return Ok(Err(d));
     }
     if !fits(&tx, entry, tags)? {
@@ -205,7 +188,7 @@ pub fn remove(
     tag: &str,
 ) -> Result<Result<(), Denied>, DbError> {
     let tx = c.transaction()?;
-    if let Err(d) = changeable(&tx, user, entry)? {
+    if let Err(d) = entries::get(&tx, user, entry, Role::Write)? {
         return Ok(Err(d));
     }
     tx.execute(

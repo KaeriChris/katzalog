@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block title %}Version {{ v.number }}: {{ v.title }}{% endblock %}
 {% block content %}
-<p class="crumbs"><a href="/arbeitsbereich">Arbeitsbereich</a> › <a href="/notiz/{{ id }}">Notiz</a> › <a href="/notiz/{{ id }}/verlauf">Verlauf</a></p>
+<p class="crumbs"><a href="/notizen">Notizen</a> › <a href="/notiz/{{ id }}">Notiz</a> › <a href="/notiz/{{ id }}/verlauf">Verlauf</a></p>
 <h1 class="entry-title">{{ v.title }}</h1>
 <p class="lead">Version {{ v.number }}{% if v.number == current %} (aktuell){% endif %} · {{ v.when }} · {{ v.author }}{% if let Some(r) = v.restored_from %} · zurückgesetzt auf Version {{ r }}{% endif %}</p>
 {%- if let Some(m) = error %}

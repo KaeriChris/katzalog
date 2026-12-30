@@ -124,9 +124,10 @@ const MIGRATIONS: &[(&str, &str)] = &[
         include_str!("../migrations/0036_texts_read.sql"),
     ),
     ("team", include_str!("../migrations/0037_team.sql")),
+    ("loans", include_str!("../migrations/0038_loans.sql")),
     (
         "team_board",
-        include_str!("../migrations/0038_team_board.sql"),
+        include_str!("../migrations/0039_team_board.sql"),
     ),
 ];
 
@@ -767,9 +768,7 @@ mod tests {
             [
                 "Team 1 manage",
                 "Gemeinsame Ablage 1 manage",
-                "Gemeinsame Ablage 2 write",
-                "Für alle 1 read",
-                "Für alle 2 read"
+                "Gemeinsame Ablage 2 write"
             ]
         );
         // Nichts Vorhandenes wandert hinein.
@@ -810,6 +809,41 @@ mod tests {
             )
             .unwrap();
         assert_eq!(row, ("accepted".into(), None, false));
+    }
+
+    /// Wer aus der gemeinsamen Ablage entfernt war oder dort nur las, schreibt nach dem
+    /// Update wieder mit. Andere Bereiche bleiben, wie sie sind.
+    #[test]
+    fn everyone_is_back_in_the_common_space() {
+        let dir = tempfile::tempdir().unwrap();
+        let k = key(1).derive(Purpose::Database);
+        let mut c = open_keyed(&dir.path().join("alt.db"), &k).unwrap();
+        for (_, sql) in &MIGRATIONS[..37] {
+            c.execute_batch(sql).unwrap();
+        }
+        c.pragma_update(None, "user_version", 37).unwrap();
+        c.execute_batch(
+            "INSERT INTO users (id, username, display_name, password_hash, is_admin, created_at, \
+             password_changed_at) VALUES (1, 'chef', 'C', '$argon2id$dummy-hash-xx', 1, 0, 0), \
+             (2, 'anna', 'A', '$argon2id$dummy-hash-xx', 0, 0, 0), \
+             (3, 'ben', 'B', '$argon2id$dummy-hash-xx', 0, 0, 0); \
+             DELETE FROM space_members WHERE user_id IN (1, 2); \
+             UPDATE space_members SET role = 'read' WHERE user_id = 3; \
+             INSERT INTO spaces (id, kind, name, created_at) VALUES (99, 'shared', 'Alt', 0); \
+             INSERT INTO space_members VALUES (99, 3, 'read', 0);",
+        )
+        .unwrap();
+        migrate(&mut c, &k, &dir.path().join("b")).unwrap();
+        let roles: String = c
+            .query_row(
+                "SELECT group_concat(s.common || m.user_id || m.role, ' ' \
+                 ORDER BY s.common, m.user_id) \
+                 FROM space_members m JOIN spaces s ON s.id = m.space_id",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(roles, "03read 11manage 12write 13write");
     }
 
     #[test]

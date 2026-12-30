@@ -435,10 +435,10 @@ async fn load(db: &crate::db::Db, user: i64, id: i64) -> Result<Result<Loaded, D
         };
         let targets = spaces::list_for(c, user)?
             .into_iter()
-            .filter(|s| s.space.role >= Role::Write && s.space.id != entry.space_id)
+            .filter(|s| s.role >= Role::Write && s.id != entry.space_id)
             .map(|s| MoveTarget {
-                name: space_label(s.space.is_private(), &s.space.name),
-                id: s.space.id,
+                name: space_label(s.is_private(), &s.name),
+                id: s.id,
             })
             .collect();
         let text = match texts::for_entry(c, user, id)? {
@@ -475,7 +475,7 @@ async fn load(db: &crate::db::Db, user: i64, id: i64) -> Result<Result<Loaded, D
 fn parts_hint(why: Why, reader: i64) -> &'static str {
     match why {
         Why::Quota { user, .. } if user == reader => {
-            "Die Anhänge sind noch nicht abgelegt, der Platz reicht dafür nicht. Deinen Stand zeigt die Seite „Konto“, bei geteilten Bereichen hilft die Verwaltung. Sobald genug frei ist, holt die App das nach, wenn du diese Seite oder die Ablage öffnest."
+            "Die Anhänge sind noch nicht abgelegt, der Platz reicht dafür nicht. Deinen Stand zeigt die Seite „Konto“, bei der gemeinsamen Ablage hilft die Verwaltung. Sobald genug frei ist, holt die App das nach, wenn du diese Seite oder die Ablage öffnest."
         }
         _ => "Die Anhänge sind noch nicht abgelegt. Die App versucht es später erneut.",
     }
@@ -1011,6 +1011,17 @@ pub fn disposition(name: &str) -> HeaderValue {
     .unwrap_or_else(|_| HeaderValue::from_static("attachment"))
 }
 
+/// Kein Platz für noch einen Download frei.
+pub fn too_many(state: &AppState, current: &Current) -> Response {
+    pages::error_page(
+        state,
+        current,
+        StatusCode::SERVICE_UNAVAILABLE,
+        "Zu viele Downloads",
+        "Gerade laufen zu viele Downloads. Bitte warte, bis einer fertig ist, und versuche es noch einmal.",
+    )
+}
+
 /// Datei herunterladen (immer als Download).
 pub async fn file(
     State(state): State<Arc<AppState>>,
@@ -1031,13 +1042,7 @@ pub async fn file(
     };
     // Der Platz bleibt belegt, bis die Antwort ganz gesendet ist.
     let Some(slot) = download::slot(uid).await else {
-        return pages::error_page(
-            &state,
-            &current,
-            StatusCode::SERVICE_UNAVAILABLE,
-            "Zu viele Downloads",
-            "Gerade laufen zu viele Downloads. Bitte warte, bis einer fertig ist, und versuche es noch einmal.",
-        );
+        return too_many(&state, &current);
     };
     let (reader, slot) = match db.blobs().open_checked(&stored, slot).await {
         Ok(r) => r,

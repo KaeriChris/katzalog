@@ -1,8 +1,8 @@
 //! Kommentare an Karten.
 //!
-//! Lesen darf, wer die Karte lesen darf; schreiben, wer an ihr mitarbeiten darf
-//! ([`Card::can_work`]). Ändern kann einen Kommentar nur, wer ihn verfasst hat,
-//! löschen auch, wer den Bereich verwaltet oder das Team-Board bearbeitet.
+//! Lesen darf, wer die Karte lesen darf; schreiben braucht „Schreiben“. Ändern
+//! kann einen Kommentar nur, wer ihn verfasst hat, löschen auch, wer den Bereich
+//! verwaltet.
 
 use rusqlite::{Connection, OptionalExtension, params};
 
@@ -83,7 +83,7 @@ fn find(c: &Connection, card: i64, id: i64) -> Result<Option<(Option<i64>, Strin
 
 /// Schreibt einen Kommentar.
 pub fn add(c: &mut Connection, user: i64, card: i64, raw: &str) -> Outcome<()> {
-    cards::work(c, user, card, |c, _| {
+    cards::change(c, user, card, |c, _| {
         let Some(body) = normalize(raw) else {
             return Ok(Err(Refused::No(BAD_BODY)));
         };
@@ -108,7 +108,7 @@ pub fn add(c: &mut Connection, user: i64, card: i64, raw: &str) -> Outcome<()> {
 /// Was [`edit`] mit `raw` dazu an Platz braucht.
 pub fn growth(c: &Connection, user: i64, card: i64, id: i64, raw: &str) -> Result<Usage, DbError> {
     let mut add = Usage::default();
-    if cards::get(c, user, card, Role::Read)?.is_ok_and(|k| k.can_work())
+    if cards::get(c, user, card, Role::Write)?.is_ok()
         && let Some((author, old)) = find(c, card, id)?
         && author == Some(user)
         && let Some(new) = normalize(raw)
@@ -120,7 +120,7 @@ pub fn growth(c: &Connection, user: i64, card: i64, id: i64, raw: &str) -> Resul
 
 /// Ändert einen eigenen Kommentar.
 pub fn edit(c: &mut Connection, user: i64, card: i64, id: i64, raw: &str) -> Outcome<()> {
-    let res = cards::work(c, user, card, |c, _| {
+    let res = cards::change(c, user, card, |c, _| {
         let Some((author, _)) = find(c, card, id)? else {
             return Ok(Err(Denied::NotFound.into()));
         };
@@ -142,21 +142,14 @@ pub fn edit(c: &mut Connection, user: i64, card: i64, id: i64, raw: &str) -> Out
     Ok(res)
 }
 
-/// Darf `user` diesen Kommentar löschen? Setzt [`Card::can_work`] voraus.
+/// Darf `user` diesen Kommentar löschen? Setzt „Schreiben“ voraus.
 pub fn may_delete(card: &Card, author: Option<i64>, user: i64) -> bool {
-    let space = &card.board.space;
-    // Auf dem Team-Board verwaltet niemand; dort räumt die Gruppe auf.
-    let need = if space.team {
-        Role::Write
-    } else {
-        Role::Manage
-    };
-    author == Some(user) || space.role >= need
+    author == Some(user) || card.board.space.role >= Role::Manage
 }
 
 /// Löscht einen Kommentar.
 pub fn delete(c: &mut Connection, user: i64, card: i64, id: i64) -> Outcome<()> {
-    let res = cards::work(c, user, card, |c, k| {
+    let res = cards::change(c, user, card, |c, k| {
         let Some((author, _)) = find(c, card, id)? else {
             return Ok(Err(Denied::NotFound.into()));
         };

@@ -300,8 +300,6 @@ pub struct Filter {
     pub field: Option<FieldFilter>,
     /// Nur Notizen und Dateien, die noch nicht an dieser Karte hängen.
     pub linkable_to: Option<i64>,
-    /// Nur Einträge, die in keinem Buch stehen.
-    pub no_book: bool,
     /// Ein Wort im Titel fängt so an (gefaltet, aus [`parse`]).
     pub title_word: Option<String>,
 }
@@ -353,11 +351,6 @@ impl Filter {
                 "e.kind IN ('note', 'file') AND NOT EXISTS (SELECT 1 FROM card_links x \
                  WHERE x.card_id = {p} AND x.entry_id = e.id)"
             ));
-        }
-        if self.no_book {
-            out.push(
-                "NOT EXISTS (SELECT 1 FROM book_chapters x WHERE x.note_id = e.id)".to_owned(),
-            );
         }
         if let Some(word) = &self.title_word {
             let p = bind(Value::Text(word.clone()));

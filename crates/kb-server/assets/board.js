@@ -94,8 +94,7 @@
   function setup() {
     sortables = Array.from(board.querySelectorAll("[data-cards]"), function (el) {
       return new window.Sortable(el, Object.assign({}, common, {
-        // Verliehenes und Aufgaben mischen sich nicht.
-        group: el.hasAttribute("data-loans") ? "loans" : "cards",
+        group: "cards",
         draggable: "[data-card]",
         onEnd: function (e) {
           if (e.from === e.to && e.oldDraggableIndex === e.newDraggableIndex) return;

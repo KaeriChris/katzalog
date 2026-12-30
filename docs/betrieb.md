@@ -19,9 +19,7 @@ Was drin ist:
 - Die **Gemeinsame Ablage** (Anna verwaltet, Ben darf schreiben), noch leer.
 - Bereiche **Familie** (Ben darf nur lesen) und **Garten** (Ben darf mitschreiben), dazu je ein privater Bereich.
 - Familie: Stromrechnung (PDF) im freien Ordner *Rechnung › 2025 › Strom*, Mietvertrag mit Beschreibung, ein Kontoauszug mit Haken **Ohne Auslesen** (kein Textauszug).
-- Garten: Pflanzplan (JSON-Ansicht), ein Bild, das Board *Gartenjahr* mit zugewiesenen Karten und einer täglichen Erinnerung, das Buch *Gartenhandbuch* und die Gruppe *Gartenteam*.
-- Team-Board: einige Aufgaben und zwei verliehene Geräte, eines überfällig. Anna bearbeitet es über die Gruppe *Planung*, Ben sieht zu und ist für eine Karte angefragt.
-- Anna privat: eine Einkaufsliste unter „Später sortieren“. Ben privat: ein Bild.
+- Garten: Pflanzplan (JSON-Ansicht), ein Bild, das Board *Gartenjahr* mit zugewiesenen Karten und einer täglichen Erinnerung. Anna privat: eine Einkaufsliste unter „Später sortieren“. Ben privat: ein Bild.
 
 Beenden mit Strg+C. Alles wieder löschen (Volume mit Schlüssel und Daten): `docker compose -f compose.demo.yaml down -v`. Erreichbar ist die Demo nur auf dem eigenen Rechner (127.0.0.1).
 
@@ -46,7 +44,7 @@ Alle Einstellungen kommen aus Umgebungsvariablen. Ungültige Werte verhindern de
 | `KB_SESSION_IDLE_HOURS` | `12` | Abmeldung nach so vielen Stunden ohne Aktivität (1–168) |
 | `KB_SESSION_MAX_DAYS` | `14` | Abmeldung spätestens nach so vielen Tagen (1–90) |
 | `KB_QUOTA_GB` | `5` | Speicher je privatem Bereich in GB (1–100000); Vorgabe, die Verwaltung kann sie ändern |
-| `KB_QUOTA_SHARED_GB` | `100` | Speicher aller geteilten Bereiche zusammen in GB (1–100000); Vorgabe, die Verwaltung kann sie ändern |
+| `KB_QUOTA_SHARED_GB` | `100` | Speicher der gemeinsamen Ablage in GB (1–100000); Vorgabe, die Verwaltung kann sie ändern |
 | `KB_QUOTA_ENTRIES` | `20000` | Dateien, Notizen und Karten je Konto (1–10000000); Vorgabe, die Verwaltung kann sie ändern |
 | `KB_LOG` | `info` | Log-Stufe (`error`, `warn`, `info`, `debug`) |
 
@@ -69,7 +67,7 @@ Im Assistenten ergänzte Netze und Hostnamen landen in `/data/settings/access` (
 
 ## Anmeldung und Sitzungen
 
-- **Passwörter:** 15 bis 128 Zeichen, keine Pflicht zu Sonderzeichen. Abgelehnt werden häufige Passwörter (mitgelieferte Liste, offline), Passwörter mit dem Benutzernamen, „Katzalog“ oder „Knowledgebase“ und Wiederholungen eines Zeichens.
+- **Passwörter:** 10 bis 128 Zeichen, davon mindestens ein Sonderzeichen (alles außer Buchstaben und Ziffern), und keine Leerzeichen. Schon gesetzte Passwörter gelten weiter. Abgelehnt werden häufige Passwörter (mitgelieferte Liste, offline), Passwörter mit dem Benutzernamen, „Katzalog“ oder „Knowledgebase“ und Wiederholungen eines Zeichens.
 - **Bremse:** Nach 3 Fehlversuchen von einer Adresse wächst deren Wartezeit (1 s, 2 s, 4 s … bis 15 Minuten). Dazu zählt die App je Konto (nach 100 Fehlversuchen, höchstens 1 Minute) und je IPv6-Netz `/64` (nach 100, höchstens 5 Minuten). Das bremst Raten von vielen Adressen aus, ohne dass eine einzelne ein Konto sperren kann. Eine erfolgreiche Anmeldung setzt nur den Zähler des Kontos zurück. Nach 24 Stunden ohne Versuch und nach einem Neustart beginnt alles von vorn. Meldung und Antwortzeit verraten nicht, ob es ein Konto gibt.
 - **Bekannte Geräte:** Nach der ersten Anmeldung merkt sich die App den Browser (Cookie `__Host-kb_device`, 180 Tage ab der letzten Anmeldung, höchstens 20 je Konto). Dort zählen nur die eigenen Fehlversuche; wer von anderswo rät, hält die rechtmäßige Person also nicht auf. Das Cookie ersetzt kein Passwort, und ein neues Passwort macht alle anderen Geräte wieder unbekannt. Bekannte Grenze: In einem neuen Browser kann die Anmeldung stocken, solange viele Adressen dasselbe Konto angreifen oder ein Rechner im selben IPv6-Netz ständig die Adresse wechselt. Die Adressen stehen im Log; im zweiten Fall hilft der Aufruf über IPv4.
 - **Eigenes Passwort:** Setzt ein Admin das Passwort (neues Konto oder zurückgesetzt), gilt es nur für den Einstieg. Nach der Anmeldung geht nichts anderes, als ein eigenes zu wählen oder sich abzumelden.
@@ -82,24 +80,21 @@ Unter **Verwaltung** (nur für Admins, auch serverseitig geprüft):
 
 - **Passwort bestätigen:** Liegt die letzte Eingabe des eigenen Passworts mehr als 15 Minuten zurück (die Anmeldung zählt mit), fragt die Verwaltung noch einmal danach. Formulare auf einer schon offenen Seite nimmt sie bis 30 Minuten danach an. Ein vergessenes offenes Fenster reicht so nicht, um Konten oder Einstellungen zu ändern.
 - **Benutzer:** Konten anlegen (mit erstem Passwort nach denselben Regeln), zum Admin machen oder Rechte entziehen, sperren (beendet alle Sitzungen) und entsperren, alle Sitzungen beenden, ein neues Passwort setzen (beendet die Sitzungen des Kontos) und löschen (nur mit Bestätigung; Profilbild, Sitzungen und Anmeldeprotokoll werden mitgelöscht).
-- **Vorgesetzte:** Diese Rolle gibt man in der Liste der Benutzer. Sie öffnet nur die Team-Übersicht unter [Aufgaben](#aufgaben), sonst nichts; Admins sehen die Übersicht auch ohne sie.
-- **Gruppen:** fassen Konten zusammen, etwa ein Team (bis 100 Gruppen). Auf Karten lässt sich eine Gruppe auf einmal zuweisen, die Team-Übersicht lässt sich nach ihr filtern. Rechte gibt eine Gruppe nicht, mit einer Ausnahme: Unter den Gruppen legt ein Admin fest, welche eine das [Team-Board](#team-board) bearbeitet. Den Namen dieser Gruppe zeigt das Board allen Konten. Die Namen der anderen sehen alle, die Karten in einem geteilten Bereich bearbeiten dürfen, und Vorgesetzte; über den Filter erkennen Vorgesetzte auch, wer dazugehört.
 - **Schutzregeln:** Das eigene Konto lässt sich dort weder sperren, löschen noch herabstufen, und es bleibt immer mindestens ein aktiver Admin.
-- **Einstellungen:** Untertitel (falls nicht per `KB_SUBTITLE` fest), zusätzliche Netze und Hostnamen (wie im Assistenten, wirken sofort), Speicher für private und geteilte Bereiche, die Zeitzone für [Erinnerungen](#erinnerungen) und das Logo.
+- **Einstellungen:** Untertitel (falls nicht per `KB_SUBTITLE` fest), zusätzliche Netze und Hostnamen (wie im Assistenten, wirken sofort), Speicher für private Bereiche und die gemeinsame Ablage, die Zeitzone für [Erinnerungen](#erinnerungen) und das Logo.
 
 ## Bereiche und Rollen
 
-- **Gemeinsame Ablage:** Ein geteilter Bereich für alle, den es immer gibt. Er steht an erster Stelle und ist beim Hochladen und für Notizen, Bücher und Boards voreingestellt. Jedes neue Konto kommt von selbst dazu und darf **Schreiben**, Admins **Verwalten**. Wer Admin wird, verwaltet auch hier; wer es nicht mehr ist, schreibt wieder nur (außer es bliebe sonst niemand mit „Verwalten“). Wer verwaltet, kann Rollen ändern und Konten entfernen (Bereichsseite › Mitglieder). Darf ein Konto hier nicht schreiben, ist für es „Privat“ voreingestellt. Umbenennen geht, löschen nicht.
-- **Privater Bereich:** Jedes Konto hat genau einen, angelegt zusammen mit dem Konto. Nur der Besitzer hat Zugriff; Mitglieder lassen sich dort nicht hinzufügen (auch in der DB per Trigger gesperrt). Wird das Konto gelöscht, verschwindet der private Bereich mit.
-- **Geteilte Bereiche:** Jedes Konto kann unter **Bereiche** welche anlegen und hat darin die Rolle **Verwalten**. Rollen: **Lesen** (Inhalte ansehen), **Schreiben** (Inhalte anlegen und ändern), **Verwalten** (zusätzlich Mitglieder, Name, Löschen). Ein Bereich behält immer mindestens eine Person mit „Verwalten“.
-- **Rechteprüfung:** zentral auf dem Server, bei jedem Zugriff, im selben DB-Schritt wie die Änderung. Wer keinen Zugriff hat, bekommt „nicht gefunden“ (404), so lässt sich nicht erraten, welche Bereiche es gibt; wer Mitglied ist, aber die Rolle nicht hat, bekommt 403.
-- **Admins** haben in Bereichen keine Sonderrechte (die gemeinsame Ablage verwalten sie als Mitglieder). Einzige Ausnahme: Sie entscheiden Regelkonflikte geteilter Bereiche, ohne dabei Dateien oder Regelnamen zu sehen (siehe „Regeln“). Unter **Verwaltung → Bereiche** stehen nur Namen, Mitgliederzahl und Verwalter der geteilten Bereiche, keine Inhalte und keine privaten Bereiche.
-- **Bereich ohne Verwaltung:** Hat niemand Aktives mehr „Verwalten“ (Konto gelöscht oder gesperrt), kann ein Admin die Rolle einem **vorhandenen** aktiven Mitglied geben, nicht sich selbst und keinem Außenstehenden; so kommt niemand neu an Inhalte. Nur bei der gemeinsamen Ablage geht jedes aktive Konto. Einen Bereich ohne Mitglieder kann ein Admin löschen, die gemeinsame Ablage nicht. Beides wird protokolliert.
+Es gibt genau zwei Arten von Bereichen, weitere lassen sich nicht anlegen:
+
+- **Gemeinsame Ablage:** für alle Konten. Jedes neue Konto kommt von selbst dazu und darf alles ablegen, ändern, löschen und suchen. Sie ist beim Hochladen und für Notizen und Boards voreingestellt. Admins haben hier zusätzlich die Rolle **Verwalten** für die [Regeln](#regeln).
+- **Privater Bereich:** Jedes Konto hat genau einen, angelegt zusammen mit dem Konto. Nur der Besitzer hat Zugriff, auch Admins nicht. Wird das Konto gelöscht, verschwindet der private Bereich mit.
+- **Rechteprüfung:** zentral auf dem Server, bei jedem Zugriff, im selben DB-Schritt wie die Änderung. Wer keinen Zugriff hat, bekommt „nicht gefunden“ (404), so lässt sich nicht erraten, was es gibt; wem nur die Rolle fehlt, bekommt 403.
 - **Bekannte Grenze:** Ein Admin kann Passwörter zurücksetzen und sich damit als jemand anderes anmelden. Die betroffene Person merkt das, weil ihr Passwort danach nicht mehr geht.
 
 ## Hochladen (Ablage)
 
-Unter **Ablage** gibt es ein großes Feld: Dateien hineinziehen, anklicken und auswählen oder einen Screenshot mit **Strg+V** einfügen. Mehrere Dateien auf einmal gehen, jede bis **100 MB**. Eingefügte Screenshots ohne eigenen Namen heißen „Screenshot Datum Uhrzeit“; eingefügte Dateien behalten ihren Namen.
+Unter **Ablage › Hochladen** gibt es ein großes Feld: Dateien hineinziehen, anklicken und auswählen oder einen Screenshot mit **Strg+V** einfügen. Mehrere Dateien auf einmal gehen, jede bis **100 MB**. Eingefügte Screenshots ohne eigenen Namen heißen „Screenshot Datum Uhrzeit“; eingefügte Dateien behalten ihren Namen.
 
 - **Speichern unter** ist Pflicht: ein Bereich mit Recht „Schreiben“ (dann automatisch: Regeln wählen die Dokumentart, die Datei kommt in deren festen Ordner) oder ein freier Ordner darin. Dazu optional Dokumentart und Datum; ein freier Ordner gibt seine Dokumentart und sein Jahr vor (ohne Datum gilt sein Jahr, ein Datum aus einem anderen Jahr wird abgewiesen). Wird ein Upload ohne JavaScript abgewiesen, bleiben die Angaben samt Haken stehen. Die Angaben gelten für alle Dateien des Uploads. Ist der Ordner inzwischen gelöscht, landet die Datei unter „Später sortieren“; Dokumentart und Datum bleiben erhalten.
 - **Ohne Auslesen:** Haken beim Hochladen oder auf der Eintragsseite. Die Datei wird normal abgelegt, aber nie maschinell gelesen: kein Textauszug, keine Suche im Inhalt, keine Inhaltsregeln, keine gelösten Mail-Anhänge. Ein schon gelesener Text wird gelöscht, sobald nur noch solche Einträge die Datei nutzen. Vorschaubilder von Bildern entstehen weiter (das ist kein Lesen von Text). Gefunden wird sie über alle Angaben: Titel, Tags, Ordner, Dokumentart, Datum, Absender (bis 200 Zeichen), Beschreibung (bis 2000 Zeichen) und eigene Felder.
@@ -125,7 +120,7 @@ Unter **Ablage** gibt es ein großes Feld: Dateien hineinziehen, anklicken und a
 - **Vorschaubilder:** Für PNG, JPG und WebP erzeugt der isolierte Hilfsprozess im Hintergrund zwei neu kodierte PNGs ohne Metadaten (bis 320 und bis 1600 Pixel). Sie liegen in der verschlüsselten DB und gehören zur Datei, nicht zum Eintrag. Ist eine Datei kein lesbares Bild, wird das vermerkt und nicht erneut versucht. Das Original wird nie im Browser angezeigt.
 - **Herunterladen:** Dateien kommen immer als Download (`application/octet-stream`, `Content-Disposition: attachment` mit sauber kodiertem Namen), nie mit dem gespeicherten Typ. Datei- und Vorschau-Antworten haben eine eigene CSP mit `sandbox`. Eine Datei wird vor dem Senden vollständig geprüft und dann blockweise entschlüsselt, sie liegt nie ganz im Speicher. Gleichzeitig laufen höchstens 32 Downloads, je Konto höchstens 6; weitere warten bis zu 10 Sekunden und bekommen dann eine Meldung. Holt der Browser 60 Sekunden lang nichts ab oder lädt er im Mittel langsamer als 16 KB pro Sekunde, endet der Download.
 - **Löschen:** nur mit Häkchen zur Bestätigung. Die Datei verschwindet aus der Ablage, sobald kein Eintrag sie mehr nutzt; ihre Vorschauen gehen mit. Bricht das ab, holt es der nächste Start nach.
-- **Nummern** in Adressen (`/eintrag/7`, auch Bereiche, Konten, Boards, Bücher, Regeln) vergibt die App nie ein zweites Mal. Eine Seite, die noch offen ist, während etwas gelöscht wird, trifft mit ihrem Formular also nie etwas Neues.
+- **Nummern** in Adressen (`/eintrag/7`, auch Bereiche, Konten, Boards, Regeln) vergibt die App nie ein zweites Mal. Eine Seite, die noch offen ist, während etwas gelöscht wird, trifft mit ihrem Formular also nie etwas Neues.
 - **Unbekannte Dateien:** Liegen beim Start Dateien in der Ablage, die die Datenbank nicht kennt (nach einem Absturz oder wenn eine ältere Datenbank zurückgelegt wurde), meldet das Log ihre Zahl. Gelöscht werden sie erst beim ersten Start, der mindestens 30 Tage nach dem ersten Fund liegt.
 
 ## Ordner und Dokumentarten
@@ -134,7 +129,7 @@ Jeder Bereich hat eine Ablage mit Ordnern.
 
 - **Grundstruktur:** feste Ebenen unter jedem Bereich, Standard *Dokumentart › Jahr*. Der Admin wählt sie unter *Verwaltung › Ablage* (auch *Jahr › Dokumentart*, nur eine Ebene oder keine). Eine Änderung gilt für alles, was danach eingeordnet wird; vorhandene Ordner bleiben und lassen sich weiter als Ziel wählen, solange Dokumentart und Jahr passen.
 - **Feste Ordner** entstehen von selbst beim Einordnen. Ihr Name kommt aus der Dokumentart bzw. dem Jahr (aus dem Datum des Dokuments, ohne Datum aus dem Ordner, in dem die Datei schon liegt, sonst dem Ablagedatum). Umbenennen lassen sie sich nur über die Dokumentart; leere feste Ordner lassen sich löschen.
-- **Freie Ordner** legen alle mit „Schreiben“ unterhalb der festen Ebenen an (bis 12 Ebenen tief, Namen bis 64 Zeichen, höchstens 1300 je Bereich). Gibt es aus einer älteren Version schon mehr, bleiben sie; neue gehen erst wieder, wenn genug gelöscht sind. Löschen geht nur, wenn ein Ordner leer ist.
+- **Freie Ordner** legen alle mit „Schreiben“ unterhalb der festen Ebenen an (bis 12 Ebenen tief, Namen bis 64 Zeichen, höchstens 200 im privaten Bereich und 1300 in der gemeinsamen Ablage). Gibt es aus einer älteren Version schon mehr, bleiben sie; neue gehen erst wieder, wenn genug gelöscht sind. Löschen geht nur, wenn ein Ordner leer ist.
 - **Dokumentarten** pflegt nur der Admin. Vorgegeben sind Rechnung, Vertrag, Brief, Bescheid und Sonstiges. Löschen geht nur, solange nichts die Dokumentart nutzt, auch keine Regel und kein ausgefülltes eigenes Feld.
 - **Eigene Felder** (*Verwaltung › Ablage*, Spalte „Eigene Felder“): bis zu 20 je Dokumentart, als Text (bis 200 Zeichen), Betrag in Euro, Zahl (bis 3 Nachkommastellen), Datum oder Auswahl (bis 50 Möglichkeiten). Name, Reihenfolge und Möglichkeiten lassen sich ändern, die Art nicht. Eine entfernte Möglichkeit bleibt an Einträgen stehen, die sie schon haben. Wird ein Feld gelöscht, sind auch seine Werte an allen Einträgen weg; ist es irgendwo ausgefüllt, braucht das eine Bestätigung.
 - **Ausfüllen** geht beim Hochladen (gilt für alle Dateien des Uploads) und auf der Eintragsseite, sobald die Dokumentart gewählt ist, und ist nie Pflicht. Setzen Regeln oder ein gewählter Ordner die Dokumentart, stehen die Felder danach am Eintrag. Ohne JavaScript erst die Dokumentart speichern, dann erscheinen sie. Wechselt die Dokumentart, bleiben ausgefüllte Felder sichtbar, bis jemand sie leert. Die Werte sehen alle, die den Eintrag lesen dürfen. Notizen und Karten haben keine Dokumentart und damit keine eigenen Felder.
@@ -169,7 +164,7 @@ Regeln gehören zu einem Bereich und gelten für Dateien dort; anlegen, ändern 
 - **Dann:** Tags anhängen und/oder Dokumentart setzen. Die Dokumentart setzen Regeln nur, wo die App den Ort bestimmt: keine Dokumentart und kein freier Ordner gewählt. Die Datei wandert dann in den festen Ordner der Dokumentart, auch wenn sie noch nicht eingeordnet war oder das Konto dahinter gelöscht ist. Wer beim Hochladen selbst einen Ordner oder eine Dokumentart wählt („Speichern unter“), bekommt nur Tags. Mehr als 30 Tags je Eintrag gehen nicht; weitere aus Regeln entfallen.
 - **Mail-Anhänge** ziehen mit, wenn eine Regel die Nachricht einordnet, solange sie noch am selben Ort liegen. Bedingungen auf den Absender prüfen bei Anhängen den der Nachricht (eine angehängte Nachricht hat ihren eigenen).
 - **Widersprüche:** Wollen Regeln verschiedene Dokumentarten, setzt die App keine und fragt „Welche Regel soll gelten?“: auf der Eintragsseite (Rolle „Schreiben“, mit den Namen der Regeln), gesammelt unter **Ablage** für eigene Uploads und auf der Regelseite für alle mit „Verwalten“. „Keine davon“ lässt die Datei, wo sie ist. Die Frage entfällt auch, wenn jemand selbst eine Dokumentart oder einen Ordner wählt, die Datei verschiebt oder „Ohne Auslesen“ setzt. Wird eine beteiligte Regel geändert oder gelöscht, werden die Dateien neu ausgewertet.
-- **Bericht für Admins:** *Verwaltung › Regelkonflikte* fasst offene Fragen geteilter Bereiche nach Bereich und beteiligten Regeln zusammen; eine Antwort gilt für die ganze Gruppe (bis 500 Dateien je Klick) und wird protokolliert. Dateien und Regelnamen stehen nur dort, wo der Admin selbst „Schreiben“ hat, sonst nur Bereich, Anzahl und Dokumentarten. Private Bereiche erscheinen nur als Gesamtzahl.
+- **Bericht für Admins:** *Verwaltung › Regelkonflikte* fasst offene Fragen der gemeinsamen Ablage nach Bereich und beteiligten Regeln zusammen; eine Antwort gilt für die ganze Gruppe (bis 500 Dateien je Klick) und wird protokolliert. Dateien und Regelnamen stehen nur dort, wo der Admin selbst „Schreiben“ hat, sonst nur Bereich, Anzahl und Dokumentarten. Private Bereiche erscheinen nur als Gesamtzahl.
 - **Wann:** nach dem Hochladen im Hintergrund (auch für gelöste Mail-Anhänge), auf der Eintragsseite mit „Regeln erneut anwenden“ (Rolle „Schreiben“) und für den ganzen Bereich mit „Regeln jetzt anwenden“ (Rolle „Verwalten“). Beim Verschieben in einen anderen Bereich laufen dessen Regeln nicht von selbst. Scheitert das Lesen, laufen nur die Regeln ohne Inhaltsbedingung; einen neuen Versuch gibt es auf Knopfdruck.
 - **Nie bei „Ohne Auslesen“**, auch nicht, wenn der Haken gesetzt wird, während der Hilfsprozess schon liest: Dann verwirft der Server das Ergebnis. Wird der Haken entfernt, bleibt die Automatik für diese Datei aus (auch das Lösen von Anhängen), bis jemand einen der beiden Knöpfe drückt.
 - **Testen:** im Formular (auch ohne Name und Aktion) an einem Beispieltext mit Dateiname, Absender und Typ; zeigt jede Bedingung mit ✓/✗. Der Beispieltext wird nicht gespeichert.
@@ -212,7 +207,7 @@ Unter den Treffern stehen bis zu fünf weitere Einträge, die vom Sinn her zur S
 
 ## Notizen
 
-Im **Arbeitsbereich** stehen die zuletzt geänderten Notizen aus allen Bereichen, die man lesen darf. „Neue Notiz“ legt eine Notiz in einem Bereich mit Recht „Schreiben“ an; Titel bis 200 Zeichen, Text in Markdown bis 200 000 Zeichen. „Vorschau“ zeigt das Ergebnis, ohne zu speichern (der Server rendert, kein JavaScript nötig). Lesen mit Rolle „Lesen“, Bearbeiten und Löschen mit „Schreiben“ im Bereich der Notiz.
+Unter **Ablage › Notizen** stehen die zuletzt geänderten Notizen aus allen Bereichen, die man lesen darf. „Neue Notiz“ legt eine Notiz in einem Bereich mit Recht „Schreiben“ an; Titel bis 200 Zeichen, Text in Markdown bis 200 000 Zeichen. „Vorschau“ zeigt das Ergebnis, ohne zu speichern (der Server rendert, kein JavaScript nötig). Lesen mit Rolle „Lesen“, Bearbeiten und Löschen mit „Schreiben“ im Bereich der Notiz.
 
 - **Versionen:** Jedes Speichern mit geändertem Titel oder Text legt eine Version an (wer, wann, ganzer Text). Der **Verlauf** zeigt sie, jede mit der Änderung gegenüber der Version davor oder dem Unterschied zur aktuellen. „Zurücksetzen“ (Rolle „Schreiben“) macht eine alte Version wieder aktuell und legt dafür eine neue an.
 - **Gleichzeitig bearbeitet:** Hat inzwischen jemand anderes gespeichert, wird nichts überschrieben. Die Seite zeigt den Unterschied und behält den eigenen Text im Feld; erst ein zweites Speichern übernimmt ihn.
@@ -224,59 +219,42 @@ Im **Arbeitsbereich** stehen die zuletzt geänderten Notizen aus allen Bereichen
 - **Einzelne Versionen löschen:** auf der Seite einer alten Version, mit Häkchen (Rolle „Schreiben“, wie beim Löschen der ganzen Notiz). Das lässt sich nicht rückgängig machen; im Verlauf fehlt danach die Nummer, im Protokoll steht, wer sie gelöscht hat (ohne Titel und Text). Die aktuelle Version lässt sich so nicht löschen. Jede Version enthält den ganzen Text, Vertrauliches kann also in mehreren stehen. In Backups, die vorher entstanden sind (auch den automatischen unter `/data/db/backups/`), bleibt die Version enthalten.
 - **Schutz gegen eingeschleusten Code:** Der Server macht aus Markdown nur über eine feste Erlaubnisliste HTML, auch für die Vorschau im Editor: Überschriften, Absätze, Listen, Aufgaben (als ☑/☐), Zitate, Code, Tabellen, Hervorhebung, Links. Rohes HTML erscheint als Text, `style`, `class` und `id` gibt es nicht. Links nur mit `http`, `https`, `mailto` oder relativ. Bilder erscheinen nur in Notizen und nur, wenn die Adresse genau `/eintrag/<Nummer>` lautet; alle anderen werden zu Links, damit nichts von außen nachgeladen wird. Dazu gilt die strenge CSP.
 
-## Bücher
-
-Ein Buch stellt Notizen als Kapitel in eine feste Reihenfolge, etwa für ein Handbuch. Bücher stehen im **Arbeitsbereich** zwischen Boards und Notizen und auf der Seite ihres Bereichs.
-
-- **Rechte** kommen wie überall vom Bereich: Wer dort „Lesen“ darf, sieht das Buch, „Schreiben“ erlaubt alles andere, auch das Löschen. Kapitel sind immer Notizen aus demselben Bereich, deshalb sieht jeder Leser alle Kapitel. Das Buch bleibt in seinem Bereich.
-- **Kapitel hinzufügen:** „Neues Kapitel“ legt eine Notiz am Ende des Buchs an. „Vorhandene Notizen hinzufügen“ zeigt Notizen des Bereichs, die noch in keinem Buch stehen, mit Suche und Haken; sie kommen nach Titel geordnet ans Ende.
-- **Ordnen:** am Griff ziehen (Maus und Touch) oder über „Ändern“ nach oben, nach unten oder an eine bestimmte Stelle. Das geht auch ohne JavaScript.
-- **Eine Notiz steht in höchstens einem Buch.** Auf ihrer Seite lässt sie sich unter „Bearbeiten“ in ein anderes Buch desselben Bereichs umziehen oder herausnehmen; die Notiz selbst ändert sich dabei nicht.
-- **Lesen:** Unter dem Text eines Kapitels führen Links zum vorigen und nächsten Kapitel, dazu lässt sich das ganze Inhaltsverzeichnis aufklappen.
-- **Live:** Eine offene Seite eines Buchs meldet, wenn sich Name, Kapitel oder Reihenfolge geändert haben, und bietet das Neuladen an (Einzelheiten unter [Boards](#boards)).
-- **Löschen:** Mit dem Buch geht nur die Reihenfolge verloren, die Notizen bleiben. Eine gelöschte Notiz verschwindet aus ihrem Buch. Im Protokoll steht, wer ein Buch gelöscht hat, ohne Namen des Buchs.
-- **Grenzen:** 200 Bücher je Bereich, 500 Kapitel je Buch. Bücher zählen nicht zum Speicher, ihre Notizen schon.
-
 ## Boards
 
-Boards stehen im **Arbeitsbereich** über den Notizen und auf der Seite ihres Bereichs. Ein Board gehört zu einem Bereich: Wer dort „Lesen“ darf, sieht es mit allen Karten; „Schreiben“ erlaubt alles andere, auch das Löschen. Boards und Karten bleiben in ihrem Bereich, Karten auf ihrem Board.
+Unter **Kanban** gibt es das **Team-Board** und daneben **Weitere Boards**. Das Team-Board liegt in der gemeinsamen Ablage, alle bearbeiten es; seine Listen „Kurzfristig“ und „Langfristig“ stehen fest. Für alles andere legt man eigene Boards an. Ein Board gehört zu einem Bereich: Wer dort „Lesen“ darf, sieht es mit allen Karten; „Schreiben“ erlaubt alles andere, auch das Löschen. Boards und Karten bleiben in ihrem Bereich, Karten auf ihrem Board.
 
 - **Listen und Karten:** Karten und Listen lassen sich mit der Maus ziehen, auf Touch-Geräten nach kurzem Halten. Dasselbe geht ohne Ziehen und ohne JavaScript: auf der Seite der Karte unter „Verschieben“, bei Listen unter „Liste bearbeiten“. Passt ein Zug nicht mehr zum neuen Stand, lehnt der Server ihn mit einer Meldung ab.
 - **Karte:** Pflicht ist nur der Titel (bis 200 Zeichen). Dazu Beschreibung in Markdown (bis 20 000 Zeichen, gleiche Erlaubnisliste wie bei Notizen), Termin, Zuständige, Checkliste, Tags und „erledigt“. Überfällig ist eine offene Karte ab dem Tag nach dem Termin (UTC).
+- **Archiv:** Karten des Team-Boards legt „Ins Archiv“ auf der Karte ab, erledigt oder nicht. Sie fehlen dann auf dem Board, bei den Aufgaben und bei den Erinnerungen, die Suche findet sie weiter. „Zurückholen“ stellt sie wieder unten in ihre Liste, mit allem, was daran hing. Von allein kommt nichts ins Archiv.
 - **Gleichzeitig bearbeiten:** Hat inzwischen jemand Titel oder Beschreibung geändert, wird nichts überschrieben; der eigene Text bleibt im Formular. Einen Verlauf wie bei Notizen gibt es für Karten nicht.
 - **Kommentare:** in Markdown (bis 5000 Zeichen), schreiben mit „Schreiben“. Ändern kann einen Kommentar nur, wer ihn geschrieben hat; löschen auch, wer den Bereich verwaltet. Wird ein Konto gelöscht, bleiben seine Kommentare ohne Namen stehen.
 - **Verknüpfungen:** Unter „Notizen und Dateien“ auf der Karte lassen sich Notizen und Dateien suchen und verknüpfen, auch aus anderen Bereichen. Das braucht „Schreiben“ an der Karte und „Lesen“ am Ziel; lösen ebenso. Notizen und Dateien zeigen unter „Verwendet in“ ihre Karten. Rechte entstehen dadurch nicht: Wer nur eine Seite lesen darf, sieht von der anderen nichts, auch nicht in der Zahl auf dem Board. Änderungen an Zielen in einem anderen Bereich meldet eine offene Karte nicht. Wird eine Seite gelöscht, verschwindet nur die Verknüpfung.
 - **Live:** Ein offenes Board zeigt Änderungen anderer sofort, angefangener Text bleibt dabei stehen. Offene Karten und Notizen melden, dass sich etwas geändert hat, und bieten das Neuladen an. Hat dort jemand das Formular zum Bearbeiten offen, steht der Name für alle mit Zugriff auf den Bereich dabei; gespeichert wird das nicht. Dafür hält jede sichtbare Seite eine Anfrage offen, höchstens 8 je Konto und zusammen höchstens die Hälfte von `KB_MAX_CONNECTIONS`. Darüber laufen nur ein Zähler und Namen, nie Inhalte. Eine offene Seite verlängert die Sitzung nicht. Ohne JavaScript und über den Grenzen geht alles wie sonst, nur mit Neuladen.
-- **Zuständige:** nur Personen mit Zugriff auf den Bereich. Wer den Bereich verlässt, ist dort für nichts mehr zuständig. Zuweisen, annehmen und ablehnen: siehe [Aufgaben](#aufgaben).
+- **Zuständige:** nur Personen mit Zugriff auf den Bereich. Wer zugewiesen ist, ist sofort zuständig. Alle Aufgaben auf einen Blick: siehe [Aufgaben](#aufgaben).
 - **Löschen** ist endgültig. Eine Liste geht mit ihren Karten, aber nur, wenn darin noch dieselben liegen wie beim Bestätigen; ein Board geht mit allem darin. Im Protokoll steht, wer gelöscht hat, ohne Titel und Text.
-- **Grenzen:** 200 Boards je Bereich, 30 Listen und 2000 Karten je Board, 100 Punkte je Checkliste, 200 Kommentare und 50 Verknüpfungen je Karte (es zählen die, die man selbst sieht); „Verwendet in“ zeigt höchstens 100 Karten.
+- **Grenzen:** 200 Boards je Bereich, 30 Listen und 2000 Karten je Board (ohne Archiv), 100 Punkte je Checkliste, 200 Kommentare und 50 Verknüpfungen je Karte (es zählen die, die man selbst sieht); „Verwendet in“ zeigt höchstens 100 Karten.
 
 ## Aufgaben
 
-**Aufgaben** ist die Startseite. Eine Aufgabe ist eine offene Karte; die Seite sammelt sie aus allen Boards, die man lesen darf, das Dringendste zuerst.
+**Kanban › Meine Aufgaben** ist die Startseite. Eine Aufgabe ist eine offene Karte; die Seite sammelt sie aus allen Boards, die man lesen darf, das Dringendste zuerst.
 
-- **Neu für dich:** Wer jemandem eine Karte zuweist, fragt damit an. Die Person nimmt an oder lehnt ab, hier oder auf der Karte; dafür reicht „Lesen“. Die Antwort lässt sich ändern, solange die Karte offen ist. Wer sich selbst einträgt, hat angenommen.
-- **Aktiv:** angenommene Karten. **Frei:** Karten, für die niemand zuständig ist oder die alle abgelehnt haben, soweit man dort schreiben darf, und alle freien vom [Team-Board](#team-board); „Übernehmen“ trägt einen selbst ein. **Von dir zugewiesen:** was man anderen gegeben hat, mit deren Antwort, Abgelehntes zuerst.
-- **Abgelehnt:** Die Person bleibt mit dem Vermerk auf der Karte stehen, zählt aber auf dem Board nicht mehr als zuständig. Weist man sie einzeln noch einmal zu, wird sie neu gefragt.
-- **Gruppe zuweisen:** trägt alle ein, die den Bereich lesen dürfen und noch nicht auf der Karte stehen. Wer später in die Gruppe kommt, ist nicht dabei.
-- **Team-Übersicht** (nur Vorgesetzte und Admins): wer wie viele Aufgaben hat, dazu die Aufgaben selbst und die freien, mit Filter nach Gruppe, Person und Antwort. Sie zeigt nur geteilte Bereiche, in denen man selbst Mitglied ist. Private Bereiche erscheinen dort nie.
+- **Aktiv:** Karten, für die man zuständig ist. **Frei:** Karten ohne Zuständige, soweit man dort schreiben darf; „Übernehmen“ trägt einen selbst ein. **Von dir zugewiesen:** was man anderen gegeben hat.
+- **Übersicht:** wer wie viele Aufgaben hat, dazu die Aufgaben selbst und die freien, mit Filter nach Person. Aufgaben aus privaten Bereichen erscheinen dort nie.
 - **Grenzen:** Jede Liste zeigt höchstens 200 Aufgaben, „Frei“ höchstens 50.
 
-## Team-Board
+### Verleih
 
-Das **Team-Board** ist ein Board für alle Konten, zum Planen kurzer und langer Vorhaben. Es steht unter **Aufgaben**, ist immer da und lässt sich weder löschen noch umbauen: Die Listen sind *Kurzfristig*, *Langfristig* und *Verleih*, dazu kommt ein Archiv. Karten funktionieren wie auf anderen [Boards](#boards).
+**Kanban › Verleih** ist eine gemeinsame Liste für alle Konten: Jedes sieht und pflegt sie.
 
-- **Wer bearbeitet:** genau eine Gruppe, festgelegt unter **Verwaltung › Gruppen**. Wer drin ist, darf Karten anlegen, ändern, verschieben, zuweisen, archivieren und löschen, auch Kommentare anderer. Das gilt sofort, und es endet sofort, wenn jemand die Gruppe verlässt oder ein Admin eine andere auswählt. Solange keine festgelegt ist, kann dort niemand etwas anlegen. Admins und Vorgesetzte haben ohne diese Gruppe keine Sonderrechte.
-- **Alle anderen** sehen das ganze Board mit Archiv. Eine freie Aufgabe kann jeder übernehmen, auf der Karte oder unter „Frei“. Wer für eine Karte zuständig ist, darf dort kommentieren, Punkte der Checkliste abhaken und sie als erledigt markieren. Das endet mit „Ablehnen“.
-- **Verleih:** „Gerät verleihen“ fragt nach Art, Gerätenummer, Name der ausleihenden Person, Zeitpunkt und geschätzter Dauer. Der Name ist freier Text und für alle Konten sichtbar. Aus Tag und Dauer ergibt sich der Termin; am Tag danach (UTC) gilt das Gerät als überfällig und ist markiert. Verlängern: auf der Karte die Dauer ändern. „Zurückgegeben“ legt die Karte ins Archiv. Verliehenes zählt nicht als freie Aufgabe und bleibt in seiner Liste.
-- **Archiv:** Karten kommen einzeln oder mit „Erledigte ins Archiv“ hinein. Sie bleiben über die Suche auffindbar, erinnern nicht mehr und zählen nicht als Aufgabe. Im Archiv lässt sich an ihnen nichts ändern; die Gruppe kann sie zurückholen (ans Ende ihrer Liste) oder löschen. Ein zurückgeholtes Gerät gilt wieder als verliehen.
-- **Speicher und Grenzen:** Das Team-Board zählt zum Speicher der geteilten Bereiche. 2000 Karten auf dem Board, das Archiv zählt dabei nicht mit.
+- **Geräte:** mit Nummer und Art, grün für verfügbar, rot für verliehen. Jede Nummer gibt es einmal, höchstens 1000 Geräte. Löschen geht nur, wenn ein Gerät gerade nicht verliehen ist. **Kommentar** klappt je Gerät einen einzigen Text mit bis zu 300 Zeichen auf; leer gespeichert ist er weg.
+- **Verleihen:** Gerät, Name, Tag und Uhrzeit, geschätzte Dauer als freier Text. Wer ausleiht, braucht kein Konto.
+- **Rückgabe:** fragt einmal nach und löscht dann den Eintrag. Einen Verlauf gibt es nicht.
 
 ## Erinnerungen
 
 Erinnerungen legt man auf einer Karte an: einmal, täglich, wöchentlich an bestimmten Tagen, monatlich oder jährlich, auch „alle 2 Wochen“ und mit Enddatum. Der 31. gilt in kürzeren Monaten als letzter Tag.
 
-- **Für wen:** „nur ich“ geht mit „Lesen“, und niemand sonst sieht sie. „Alle Zuständigen“ braucht „Schreiben“ und erreicht alle, die nicht abgelehnt haben; ist niemand zuständig, die Person, die sie angelegt hat. Lehnt die letzte zuständige Person ab, geht eine schon fällige ebenfalls dorthin.
+- **Für wen:** „nur ich“ geht mit „Lesen“, und niemand sonst sieht sie. „Alle Zuständigen“ braucht „Schreiben“ und erreicht alle, die zuständig sind; ist niemand zuständig, die Person, die sie angelegt hat.
 - **Fällig:** Die Glocke oben zeigt die Zahl, die Seite dahinter die Liste. „Abhaken“ und „Später“ gelten nur für das eigene Konto und ändern die Karte nicht. Eine verschobene Erinnerung bleibt es bis zum gewählten Zeitpunkt, auch wenn vorher der nächste Termin kommt. Sind mehrere Termine verstrichen, auch weil der Server aus war, steht eine Erinnerung nur einmal da.
 - **Erledigte Karten** erinnern nicht. „Aussetzen“ hält eine Erinnerung an, ohne sie zu löschen.
 - **Offene Seiten** fragen jede Minute nach der Zahl; die Sitzung verlängert das nicht. Auf Wunsch meldet sich dabei der Browser, solange ein Tab offen ist, ohne Titel der Karten. Mails oder Nachrichten an andere Dienste gibt es nicht, nichts verlässt den Server.
@@ -311,11 +289,11 @@ Hochgeladene Dateien liegen unter `/data/blobs/`, jede einzeln verschlüsselt ([
 
 ### Speicher und Kontingent
 
-Damit niemand allein den Platz für alle verbraucht, gibt es drei Grenzen: **5 GB für jeden privaten Bereich**, **100 GB für alle geteilten Bereiche zusammen** (mit der gemeinsamen Ablage) und **20 000 Einträge je Konto**, egal in welchem Bereich. Admins ändern alle drei unter **Verwaltung › Einstellungen › Speicher**, das gilt sofort. Dort steht auch, wie viel in den geteilten Bereichen belegt ist. Ist ein Feld leer, gilt die Vorgabe aus `KB_QUOTA_GB`, `KB_QUOTA_SHARED_GB` oder `KB_QUOTA_ENTRIES` (Änderung nach einem Neustart). Eine kleinere Grenze löscht nichts. Den eigenen Stand zeigt die Seite **Konto**.
+Damit niemand allein den Platz für alle verbraucht, gibt es drei Grenzen: **5 GB für jeden privaten Bereich**, **100 GB für die gemeinsame Ablage** und **20 000 Einträge je Konto**, egal in welchem Bereich. Admins ändern alle drei unter **Verwaltung › Einstellungen › Speicher**, das gilt sofort. Dort steht auch, wie viel in den geteilten Bereichen belegt ist. Ist ein Feld leer, gilt die Vorgabe aus `KB_QUOTA_GB`, `KB_QUOTA_SHARED_GB` oder `KB_QUOTA_ENTRIES` (Änderung nach einem Neustart). Eine kleinere Grenze löscht nichts. Den eigenen Stand zeigt die Seite **Konto**.
 
-- Beim Speicher zählt, was im Bereich liegt, egal wer es angelegt hat: Dateien (auch gelöste Mail-Anhänge), jede gespeicherte Fassung einer Notiz und Karten auf Boards mit Beschreibung, Checkliste und Kommentaren. Verschieben zwischen „Privat“ und einem geteilten Bereich geht nur, wenn am Ziel Platz ist. Gleiche Dateien zählen bei jedem Eintrag voll, obwohl sie nur einmal gespeichert sind; sonst verriete der Verbrauch, ob es eine Datei anderswo schon gibt.
+- Beim Speicher zählt, was im Bereich liegt, egal wer es angelegt hat: Dateien (auch gelöste Mail-Anhänge), jede gespeicherte Fassung einer Notiz und Karten auf Boards mit Beschreibung, Checkliste und Kommentaren. Verschieben zwischen „Privat“ und der gemeinsamen Ablage geht nur, wenn am Ziel Platz ist. Gleiche Dateien zählen bei jedem Eintrag voll, obwohl sie nur einmal gespeichert sind; sonst verriete der Verbrauch, ob es eine Datei anderswo schon gibt.
 - Bei den Einträgen zählen die, die ein Konto angelegt hat. Bereiche, in denen es nicht mehr schreiben darf, zählen nicht mit.
-- In den geteilten Bereichen gibt es keinen Anteil je Person: Eine Person allein kann den gemeinsamen Platz füllen, begrenzt nur durch die Zahl ihrer Einträge.
+- In der gemeinsamen Ablage gibt es keinen Anteil je Person: Eine Person allein kann den gemeinsamen Platz füllen, begrenzt nur durch die Zahl ihrer Einträge.
 - Wer die Grenze erreicht, kann weiter lesen, herunterladen und löschen, aber nichts Neues ablegen. Passen die Anhänge einer Mail nicht alle hinein, legt die App keinen davon ab; die Mail selbst bleibt vollständig. Fehlende Anhänge holt sie nach, sobald wieder Platz ist (siehe „Lesemodi und Text aus Dateien“).
 - Vorschaubilder, gelesene Texte und Backups zählen nicht zum Kontingent; für den Datenträger also mehr einplanen als die Summe der Konten.
 
@@ -456,7 +434,7 @@ Unter **Verwaltung → Backup** (nur Admins):
 - Es läuft immer nur ein Auftrag. Nach einem neuen, heilen Backup bleiben insgesamt **5**: Zuerst löscht die App unbrauchbare, dann die mit Lücken, dann die ältesten. Hat das neue selbst Lücken (siehe „Prüfen“), löscht sie nichts, denn ältere enthalten vielleicht noch heile Fassungen. Zeitgesteuert gibt es sie noch nicht.
 - **Platz:** Jedes Backup ist etwa so groß wie Datenbank und Dateien zusammen. Reicht der Platz nicht (256 MB müssen für den Betrieb frei bleiben), beginnt es nicht.
 
-**Was drin ist:** Datenbank (Konten, Bereiche, Einträge, Notizen, Bücher, Boards, Erinnerungen, Gruppen, Suchindex, Vektoren, Einstellungen, Logo), alle Dateien und im Tresor-Modus die Tresor-Datei (Salz). **Nicht drin:** der Hauptschlüssel, `secrets/`, `.env`, das TLS-Zertifikat und die zusätzlichen Netze und Hostnamen aus `/data/settings/access`. Diese gesondert sichern oder nach dem Einspielen neu eintragen.
+**Was drin ist:** Datenbank (Konten, Bereiche, Einträge, Notizen, Boards, Erinnerungen, Verleih, Suchindex, Vektoren, Einstellungen, Logo), alle Dateien und im Tresor-Modus die Tresor-Datei (Salz). **Nicht drin:** der Hauptschlüssel, `secrets/`, `.env`, das TLS-Zertifikat und die zusätzlichen Netze und Hostnamen aus `/data/settings/access`. Diese gesondert sichern oder nach dem Einspielen neu eintragen.
 
 **Schutz:** Alles darin ist verschlüsselt wie auf dem Server. Wer die Datei hat, sieht ohne Schlüssel nur Zeitpunkt, Anzahl und Größe der Dateien. Jede Änderung an der Datei fällt auf. Im Tresor-Modus schützt allein die Passphrase: Wer das Backup hat, kann Passphrasen in Ruhe durchprobieren, also eine lange wählen. Endgültig Gelöschtes bleibt in älteren Backups enthalten.
 
@@ -465,6 +443,20 @@ Unter **Verwaltung → Backup** (nur Admins):
 **Ein Laufwerk für alles:** Datenbank und Dateien müssen zusammen in `/data` liegen. Ist `/data/db` oder `/data/blobs` extra eingebunden, lehnt die App das Einspielen ab, bevor sie etwas ändert.
 
 Einspielen, auch auf einem neuen Server: [`installation.md`](installation.md#backup-einspielen).
+
+## Export als ZIP
+
+Zwei Archive gibt es, beide mit den Ordnern wie in der Ablage:
+
+- **Gemeinsame Ablage:** nur für Admins, unter Verwaltung › Backup. Enthalten sind alle Dateien, auch die mit „Ohne Auslesen“, aber keine Notizen, Boards, Tags und anderen Angaben.
+- **Privater Bereich:** nur für die Person selbst, auf der Seite ihres privaten Bereichs. Enthalten sind Dateien und Notizen (als `.md`).
+
+**Das Archiv ist nicht verschlüsselt.** Es entsteht erst beim Herunterladen und liegt nie auf dem Server. Zum Wiederherstellen taugt es nicht, dafür sind [Backups](#backup) da.
+
+- **Namen:** Titel aus Katzalog mit der ursprünglichen Endung. Zeichen, die Windows nicht erlaubt, werden zu `_`, gleiche Namen im selben Ordner bekommen eine Nummer, lange Namen enden nach 120 Zeichen. Was noch in keinem Ordner liegt, steht unter „Noch nicht eingeordnet“.
+- **Beschädigte Dateien** fehlen im Archiv, `Nicht lesbar.txt` nennt sie. Alles andere ist geprüft.
+- **Während des Downloads** Gelöschtes oder Verschobenes kann fehlen. Wird das Konto gesperrt, abgemeldet oder verliert es die Admin-Rechte, bricht der Download ab.
+- **Große Ablagen:** Ab 4 GB oder 65 535 Dateien braucht das Programm zum Entpacken ZIP64. Windows, macOS und 7-Zip können das.
 
 ## Hilfsprozess für Dateien
 

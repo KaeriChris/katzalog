@@ -20,12 +20,12 @@ use crate::{
     boardseite::{
         self, Cost, change, db_error, delete_confirmed, done, from_script, parse_before, refused,
     },
-    cards::{self, Answer, Card, Check, CheckChange, Member, Person, Place},
+    cards::{self, Card, Check, CheckChange, Member, Person, Place},
     comments::{self, Comment},
     eintrag::space_label,
     entries,
     erinnerung::{NewReminder, ReminderView},
-    groups, links,
+    links,
     live::LiveView,
     markdown::{self, Titles},
     notes::Saved,
@@ -58,23 +58,9 @@ struct CardPage {
     members: Vec<Member>,
     /// Wer noch zugewiesen werden kann.
     others: Vec<Person>,
-    /// Gruppen zum Zuweisen: Nummer und Name.
-    groups: Vec<(i64, String)>,
-    /// Eigene Antwort, wenn das Konto zugewiesen ist.
-    my_answer: Option<Answer>,
     reminders: Vec<ReminderView>,
     new_reminder: NewReminder,
     can_write: bool,
-    /// Kommentieren, abhaken, erledigt markieren.
-    can_work: bool,
-    /// Selbst übernehmen, ohne sonst etwas ändern zu dürfen.
-    can_take: bool,
-    /// Aus dem Archiv holen und von dort löschen.
-    can_restore: bool,
-    me: i64,
-    archived: Option<String>,
-    /// Verliehen am, für die Anzeige.
-    lent: Option<String>,
     tags: Vec<String>,
     tags_action: String,
     suggestions: Vec<String>,
@@ -86,6 +72,8 @@ struct CardPage {
     /// Text für „Neuer Kommentar“, wenn er nicht gespeichert werden konnte.
     new_comment: CommentDraft,
     max_comment: usize,
+    /// Im Archiv seit.
+    archived: Option<String>,
     live: LiveView,
     notice: Option<&'static str>,
 }
@@ -140,10 +128,10 @@ fn comment_views(
     draft: &mut Option<CommentDraft>,
     titles: &Titles,
 ) -> Vec<CommentView> {
-    let can_work = card.can_work();
+    let can_write = card.board.space.role >= Role::Write;
     let view = |m: Comment| {
         let author = m.author.as_ref().map(|p| p.id);
-        let own = can_work && author == Some(user);
+        let own = can_write && author == Some(user);
         CommentView {
             form: own.then(|| {
                 draft
@@ -154,7 +142,7 @@ fn comment_views(
                         error: None,
                     })
             }),
-            can_delete: can_work && comments::may_delete(card, author, user),
+            can_delete: can_write && comments::may_delete(card, author, user),
             id: m.id,
             author: m.author,
             when: token::format_utc(m.created_at),
@@ -196,20 +184,12 @@ async fn show(
                 Ok(k) => k,
                 Err(d) => return Ok(Err(d)),
             };
-            let can_write = card.can_edit();
+            let can_write = card.board.space.role >= Role::Write;
             let members = cards::members(c, id)?;
-            let (mut others, mut suggestions, mut groups) = (Vec::new(), Vec::new(), Vec::new());
+            let (mut others, mut suggestions) = (Vec::new(), Vec::new());
             if can_write {
                 others = cards::assignable(c, card.board.space.id)?;
-                // Wer abgelehnt hat, lässt sich noch einmal fragen.
-                others.retain(|p| {
-                    !members
-                        .iter()
-                        .any(|m| m.person == *p && m.answer != Answer::Declined)
-                });
-                if !card.board.space.is_private() {
-                    groups = groups::names(c)?;
-                }
+                others.retain(|p| !members.iter().any(|m| m.person == *p));
                 suggestions = tags::suggestions(c, uid)?;
             }
             let lists = boards::lists(c, card.board.id)?;
@@ -230,14 +210,14 @@ async fn show(
                 .collect();
             let new_reminder =
                 NewReminder::new(card.due.as_deref(), schedule::zone_name(c)?, &zone);
-            let team = (members, others, groups, planned, new_reminder);
+            let team = (members, others, planned, new_reminder);
             Ok(Ok((card, lists, team, suggestions, rest)))
         })
         .await;
     let (
         card,
         lists,
-        (members, others, groups, reminders, new_reminder),
+        (members, others, reminders, new_reminder),
         suggestions,
         (checks, tag_list, all_comments, linked, titles),
     ) = match loaded {
@@ -258,7 +238,7 @@ async fn show(
     let e = &card.entry;
     pages::render_status(
         &CardPage {
-            layout: boardseite::layout(state, current, card.board.space.team),
+            layout: boardseite::layout(state, current),
             csrf: current.csrf.clone(),
             id,
             space_name: space_label(card.board.space.is_private(), &card.board.space.name),
@@ -266,16 +246,8 @@ async fn show(
             updated: (e.updated_at != e.created_at).then(|| token::format_utc(e.updated_at)),
             due: card.due.as_deref().map(german_date),
             html: markdown::render(&card.body, &titles),
-            can_write: card.can_edit(),
-            can_work: card.can_work(),
-            can_take: !card.can_edit() && card.can_take(),
-            can_restore: card.archived_at.is_some() && card.board.space.role >= Role::Write,
-            me: uid,
+            can_write: card.board.space.role >= Role::Write,
             archived: card.archived_at.map(token::format_utc),
-            lent: card
-                .loan
-                .as_ref()
-                .map(|l| format!("{}, {}", german_date(&l.lent_on), l.lent_at)),
             draft: drafts.card.unwrap_or_else(|| Draft {
                 title: e.title.clone(),
                 body: card.body.clone(),
@@ -285,13 +257,8 @@ async fn show(
             card,
             lists,
             checks,
-            my_answer: members
-                .iter()
-                .find(|m| m.person.id == uid)
-                .map(|m| m.answer),
             members,
             others,
-            groups,
             reminders,
             new_reminder,
             tags: tag_list,
@@ -320,11 +287,9 @@ pub async fn page(
         Some("gespeichert") => Some("Gespeichert."),
         Some("verschoben") => Some("Verschoben."),
         Some("tags") => Some("Tags gespeichert."),
-        Some("angenommen") => Some("Aufgabe angenommen."),
-        Some("abgelehnt") => Some("Aufgabe abgelehnt."),
-        Some("erinnerung") => Some("Erinnerung angelegt."),
         Some("archiviert") => Some("Liegt jetzt im Archiv."),
         Some("zurueck") => Some("Zurück auf dem Board."),
+        Some("erinnerung") => Some("Erinnerung angelegt."),
         Some("erinnerung-weg") => Some("Erinnerung gelöscht."),
         _ => None,
     };
@@ -451,6 +416,34 @@ pub async fn set_done(
     back(id, res.await, "")
 }
 
+/// Formular: ins Archiv oder zurück.
+#[derive(Debug, Deserialize)]
+pub struct ArchiveForm {
+    csrf: String,
+    /// `ja` oder `nein`.
+    on: String,
+    /// `archiv`: Das Formular stand im Archiv, sonst auf der Karte.
+    #[serde(default)]
+    from: String,
+}
+
+/// Eine Karte ins Archiv legen oder zurückholen.
+pub async fn archive(
+    State(state): State<Arc<AppState>>,
+    Extension(current): Extension<Current>,
+    Path(id): Path<i64>,
+    Form(f): Form<ArchiveForm>,
+) -> Response {
+    let on = f.on == "ja";
+    let res = change(&state, &current, &f.csrf, false, None, move |c, uid| {
+        cards::archive(c, uid, id, on)
+    });
+    match res.await {
+        Ok(()) if f.from == "archiv" => done(false, "/team-board/archiv?ok=zurueck"),
+        res => back(id, res, if on { "?ok=archiviert" } else { "?ok=zurueck" }),
+    }
+}
+
 /// Formular: Karte verschieben.
 #[derive(Debug, Deserialize)]
 pub struct MoveForm {
@@ -514,59 +507,6 @@ pub async fn assign(
     match (res.await, aufgaben::back_to(&f.from)) {
         (Ok(()), Some(to)) => done(false, &format!("{to}?ok=zugewiesen")),
         (res, _) => back(id, res, "#zustaendig"),
-    }
-}
-
-/// Formular: Gruppe zuweisen.
-#[derive(Debug, Deserialize)]
-pub struct GroupForm {
-    csrf: String,
-    group: i64,
-}
-
-/// Alle aus einer Gruppe zuweisen.
-pub async fn assign_group(
-    State(state): State<Arc<AppState>>,
-    Extension(current): Extension<Current>,
-    Path(id): Path<i64>,
-    Form(f): Form<GroupForm>,
-) -> Response {
-    let res = change(&state, &current, &f.csrf, false, None, move |c, uid| {
-        cards::assign_group(c, uid, id, f.group)
-    });
-    back(id, res.await, "#zustaendig")
-}
-
-/// Formular: annehmen oder ablehnen.
-#[derive(Debug, Deserialize)]
-pub struct AnswerForm {
-    csrf: String,
-    /// `ja` oder `nein`.
-    accept: String,
-    /// Wie bei [`AssignForm`].
-    #[serde(default)]
-    from: String,
-}
-
-/// Eigene Zuweisung annehmen oder ablehnen.
-pub async fn answer(
-    State(state): State<Arc<AppState>>,
-    Extension(current): Extension<Current>,
-    Path(id): Path<i64>,
-    Form(f): Form<AnswerForm>,
-) -> Response {
-    let accept = f.accept == "ja";
-    let res = change(&state, &current, &f.csrf, false, None, move |c, uid| {
-        cards::answer(c, uid, id, accept)
-    });
-    let ok = if accept {
-        "?ok=angenommen"
-    } else {
-        "?ok=abgelehnt"
-    };
-    match (res.await, aufgaben::back_to(&f.from)) {
-        (Ok(()), Some(to)) => done(false, &format!("{to}{ok}")),
-        (res, _) => back(id, res, ok),
     }
 }
 

@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block title %}{% if id.is_some() %}Notiz bearbeiten{% else %}Neue Notiz{% endif %}{% endblock %}
 {% block content %}
-<p class="crumbs"><a href="/arbeitsbereich">Arbeitsbereich</a>{% if let Some(i) = id %} › <a href="/notiz/{{ i }}">Notiz</a>{% endif %}</p>
+<p class="crumbs"><a href="/notizen">Notizen</a>{% if let Some(i) = id %} › <a href="/notiz/{{ i }}">Notiz</a>{% endif %}</p>
 <h1>{% if id.is_some() %}Notiz bearbeiten{% else %}Neue Notiz{% endif %}</h1>
 {%- if let Some(l) = self.live() %}
 {% include "live.html" %}
@@ -25,10 +25,6 @@
   <input type="hidden" name="csrf" value="{{ csrf }}">
   {%- if id.is_some() %}
   <input type="hidden" name="stand" value="{{ stand }}">
-  {%- else if let Some((b, name)) = book %}
-  <input type="hidden" name="buch" value="{{ b }}">
-  <input type="hidden" name="space" value="{{ space }}">
-  <p class="hint">Wird das letzte Kapitel in <a href="/buch/{{ b }}">{{ name }}</a>.</p>
   {%- else %}
   <label>Bereich
     <select name="space" required>
@@ -39,7 +35,7 @@
       <option value="{{ t.id }}"{% if t.id == space %} selected{% endif %}>{{ t.name }}</option>
       {%- endfor %}
     </select>
-    <span class="hint">In geteilten Bereichen sehen alle Mitglieder die Notiz, in „Privat“ nur du.</span>
+    <span class="hint">In der gemeinsamen Ablage sehen alle die Notiz, in „Privat“ nur du.</span>
   </label>
   {%- endif %}
   <label>Titel

@@ -18,13 +18,13 @@ use tower_http::timeout::TimeoutLayer;
 
 use crate::{
     ablage, ablage_admin, access, account, admin, admin_backup, admission, aehnlich, assets,
-    aufgaben, auth, bereiche, bestaetigen, boardseite, buch,
+    aufgaben, auth, bereiche, bestaetigen, boardseite,
     config::{Config, TlsMode},
     eintrag,
     embedder::Embedder,
-    erinnerung,
+    erinnerung, export,
     extract::Extractor,
-    felder, gruppen,
+    felder,
     headers::{HeaderPolicy, security_headers},
     karte,
     live::{self, Live},
@@ -33,9 +33,9 @@ use crate::{
     recent::Recent,
     regel_konflikte, regeln, setup, sortieren,
     store::{Phase, Store},
-    suche, tagseite, teamseite,
+    suche, tagseite,
     throttle::Throttle,
-    upload, verknuepfen,
+    upload, verknuepfen, verleih,
 };
 
 /// Gemeinsamer Zustand aller Handler.
@@ -145,24 +145,11 @@ fn admin_routes(state: &Arc<AppState>) -> Router<Arc<AppState>> {
         .route("/admin/speicher", post(admin::quota_save))
         .route("/admin/aehnlich", post(admin::similar_save))
         .route("/admin/zeitzone", post(admin::zone_save))
-        .route("/admin/gruppen", get(gruppen::page).post(gruppen::create))
-        .route("/admin/gruppen/team-board", post(gruppen::team_board))
-        .route("/admin/gruppen/{id}", post(gruppen::change))
-        .route("/admin/gruppen/{id}/mitglieder", post(gruppen::member))
         .route(
             "/admin/logo",
             post(admin::logo_upload).layer(DefaultBodyLimit::max(UPLOAD_LIMIT)),
         )
         .route("/admin/logo-entfernen", post(admin::logo_delete))
-        .route("/admin/bereiche", get(admin::spaces_page))
-        .route(
-            "/admin/bereiche/{id}/verwalter",
-            post(admin::assign_manager),
-        )
-        .route(
-            "/admin/bereiche/{id}/loeschen",
-            post(admin::delete_abandoned),
-        )
         .route(
             "/admin/regeln",
             get(regel_konflikte::report).post(regel_konflikte::answer_group),
@@ -171,6 +158,7 @@ fn admin_routes(state: &Arc<AppState>) -> Router<Arc<AppState>> {
             "/admin/backup",
             get(admin_backup::page).post(admin_backup::create),
         )
+        .route("/admin/backup/export", get(export::shared))
         .route("/admin/backup/{name}/pruefen", post(admin_backup::verify))
         .route("/admin/backup/{name}/datei", get(admin_backup::file))
         .route("/admin/ablage", get(ablage_admin::page))
@@ -210,19 +198,13 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/", get(pages::index))
         .route("/aufgaben", get(aufgaben::page))
         .route("/aufgaben/team", get(aufgaben::team))
-        .route("/team-board", get(teamseite::open))
+        .route("/verleih", get(verleih::page).post(verleih::lend))
+        .route("/verleih/{id}/zurueck", post(verleih::give_back))
+        .route("/verleih/geraete", post(verleih::add_device))
+        .route("/verleih/geraete/{id}/kommentar", post(verleih::set_note))
         .route(
-            "/team-board/archiv",
-            get(teamseite::archive_page).post(teamseite::archive_done),
-        )
-        .route("/karte/{id}/archiv", post(teamseite::archive))
-        .route(
-            "/karte/{id}/verleih",
-            get(teamseite::loan_page).post(teamseite::loan_save),
-        )
-        .route(
-            "/liste/{id}/verleih",
-            get(teamseite::lend_page).post(teamseite::lend),
+            "/verleih/geraete/{id}/loeschen",
+            post(verleih::delete_device),
         )
         .route("/erinnerungen", get(erinnerung::page))
         .route(erinnerung::COUNT_PATH, get(erinnerung::count))
@@ -266,7 +248,10 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/suche/ansichten", post(suche::save_view))
         .route("/suche/ansichten/{id}", post(suche::open_view))
         .route("/suche/ansichten/{id}/loeschen", post(suche::delete_view))
-        .route("/arbeitsbereich", get(notiz::list))
+        .route("/notizen", get(notiz::list))
+        .route("/boards", get(boardseite::list))
+        .route("/team-board", get(boardseite::team))
+        .route("/team-board/archiv", get(boardseite::archive))
         .route(
             "/notiz/neu",
             get(notiz::new_page)
@@ -304,21 +289,6 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/board/{id}/name", post(boardseite::rename))
         .route("/board/{id}/loeschen", post(boardseite::delete))
         .route("/board/{id}/listen", post(boardseite::add_list))
-        .route("/buch/neu", get(buch::new_page).post(buch::create))
-        .route("/buch/{id}", get(buch::page))
-        .route("/buch/{id}/live", get(live::book))
-        .route("/buch/{id}/name", post(buch::rename))
-        .route("/buch/{id}/loeschen", post(buch::delete))
-        .route(
-            "/buch/{id}/notizen",
-            get(buch::choose_page).post(buch::add_notes),
-        )
-        .route(
-            "/buch/{id}/notizen/suche",
-            get(buch::hits).post(buch::search),
-        )
-        .route("/buch/{id}/kapitel/{note}", post(buch::move_chapter))
-        .route("/notiz/{id}/buch", post(buch::assign))
         .route("/liste/{id}/name", post(boardseite::rename_list))
         .route("/liste/{id}/verschieben", post(boardseite::move_list))
         .route("/liste/{id}/loeschen", post(boardseite::delete_list))
@@ -342,10 +312,9 @@ pub fn router(state: Arc<AppState>) -> Router {
         )
         .route("/karte/{id}/termin", post(karte::due))
         .route("/karte/{id}/erledigt", post(karte::set_done))
+        .route("/karte/{id}/archiv", post(karte::archive))
         .route("/karte/{id}/verschieben", post(karte::move_to))
         .route("/karte/{id}/zustaendig", post(karte::assign))
-        .route("/karte/{id}/gruppe", post(karte::assign_group))
-        .route("/karte/{id}/antwort", post(karte::answer))
         .route("/karte/{id}/erinnerungen", post(erinnerung::create))
         .route(
             "/karte/{id}/verknuepfen",
@@ -371,17 +340,10 @@ pub fn router(state: Arc<AppState>) -> Router {
             "/entsperren",
             get(setup::unlock_page).post(setup::unlock_submit),
         )
-        .route("/bereiche", get(bereiche::list).post(bereiche::create))
+        .route("/bereiche", get(bereiche::list))
         .route("/bereiche/{id}", get(bereiche::detail))
-        .route("/bereiche/{id}/name", post(bereiche::rename))
-        .route("/bereiche/{id}/mitglieder", post(bereiche::add_member))
-        .route(
-            "/bereiche/{id}/mitglieder/{uid}",
-            post(bereiche::member_action),
-        )
-        .route("/bereiche/{id}/verlassen", post(bereiche::leave))
+        .route("/bereiche/{id}/export", get(export::private))
         .route("/bereiche/{id}/ordner", post(ordner::create_in_space))
-        .route("/bereiche/{id}/loeschen", post(bereiche::delete))
         .route("/bereiche/{id}/regeln", get(regeln::list))
         .route(
             "/bereiche/{id}/regeln/neu",

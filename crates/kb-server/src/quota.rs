@@ -17,7 +17,7 @@ use rusqlite::{Connection, OptionalExtension};
 
 use crate::{
     db::{self, DbError},
-    spaces::{self, Denied, Role, WRITABLE_IDS_SQL},
+    spaces::{self, Role, WRITABLE_IDS_SQL},
 };
 
 const GIB: u64 = 1024 * 1024 * 1024;
@@ -189,7 +189,7 @@ impl Full {
                 "Dein privater Bereich hat dafür nicht genug Platz. Lösche dort, was du nicht mehr brauchst, oder frage die Verwaltung. Den Stand zeigt die Seite „Konto“."
             }
             Self::Shared => {
-                "Die geteilten Bereiche haben dafür nicht genug Platz. Lösche dort, was niemand mehr braucht, oder frage die Verwaltung."
+                "Die gemeinsame Ablage hat dafür nicht genug Platz. Lösche dort, was niemand mehr braucht, oder frage die Verwaltung."
             }
             Self::Entries => {
                 "Du hast die Höchstzahl an Einträgen erreicht. Lösche, was du nicht mehr brauchst, oder frage die Verwaltung. Den Stand zeigt die Seite „Konto“."
@@ -304,8 +304,6 @@ pub enum At {
     Entry(i64),
     /// Liste auf einem Board.
     List(i64),
-    /// Buch.
-    Book(i64),
 }
 
 impl At {
@@ -318,7 +316,6 @@ impl At {
                  WHERE l.id = ?1",
                 id,
             ),
-            Self::Book(id) => ("SELECT space_id FROM books WHERE id = ?1", id),
         };
         Ok(c.query_row(sql, [id], |r| r.get(0)).optional()?)
     }
@@ -355,21 +352,7 @@ pub fn room(c: &Connection, user: i64, place: At, quota: Quota) -> Result<Option
     let Some(space) = place.space(c)? else {
         return Ok(None);
     };
-    let found = match place {
-        // Auf dem Team-Board kommentiert auch, wer dort nur liest. Es gehört
-        // allen, also verrät die Grenze nichts.
-        At::Entry(_) | At::List(_) => {
-            spaces::require_board(c, user, space, Role::Read)?.and_then(|s| {
-                if s.team || s.role >= Role::Write {
-                    Ok(s)
-                } else {
-                    Err(Denied::Forbidden)
-                }
-            })
-        }
-        At::Space(_) | At::Book(_) => spaces::require(c, user, space, Role::Write)?,
-    };
-    let Ok(space) = found else {
+    let Ok(space) = spaces::require(c, user, space, Role::Write)? else {
         return Ok(None);
     };
     let (pot, max, full) = if space.is_private() {
@@ -433,8 +416,8 @@ mod tests {
             assert_eq!(fits(c, anna, At::Entry(id), 2, 0), Err(Full::Shared));
             assert_eq!(fits(c, anna, At::Space(team), 1, 1), Err(Full::Entries));
             // Alle geteilten Bereiche teilen sich eine Grenze.
-            let common = spaces::list_for(c, bob)?[0].space.clone();
-            assert!(common.common);
+            let common = spaces::list_for(c, bob)?[0].clone();
+            assert!(!common.is_private());
             assert_eq!(fits(c, bob, At::Space(common.id), 2, 1), Err(Full::Shared));
             // Wie voll ein fremder Bereich ist, erfährt niemand.
             for place in [At::Space(own), At::Entry(id), At::Space(9999)] {

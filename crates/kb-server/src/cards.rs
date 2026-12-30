@@ -11,9 +11,7 @@ use crate::{
     boards::{self, Board, Outcome, PLACE_GONE, Refused},
     db::{self, DbError},
     entries::{self, Entry, Kind},
-    folders,
-    loans::{self, Loan},
-    notes,
+    folders, notes,
     quota::Usage,
     spaces::{self, Denied, Role},
     text, token,
@@ -35,10 +33,8 @@ pub const BAD_DATE: &str = "Bitte ein gültiges Datum eingeben.";
 pub const TOO_MANY_CARDS: &str =
     "Mehr als 2000 Karten je Board gehen nicht. Bitte zuerst alte Karten löschen.";
 pub const TOO_MANY_CHECKS: &str = "Mehr als 100 Punkte je Checkliste gehen nicht.";
+pub const ONLY_TEAM: &str = "Ein Archiv gibt es nur auf dem Team-Board.";
 pub const NOT_A_MEMBER: &str = "Diese Person hat keinen Zugriff auf den Bereich.";
-pub const NOBODY_NEW: &str = "Aus dieser Gruppe gibt es niemanden zum Zuweisen: Alle stehen schon an der Karte oder haben keinen Zugriff auf den Bereich.";
-pub const ARCHIVED: &str = "Die Karte liegt im Archiv, dort lässt sich nichts ändern.";
-pub const NOT_ASSIGNED: &str = "Du bist dieser Karte nicht (mehr) zugewiesen.";
 
 /// Eine Karte mit Text.
 #[derive(Debug, Clone)]
@@ -55,46 +51,17 @@ pub struct Card {
     pub overdue: bool,
     /// Erledigt seit (Unix-Sekunden).
     pub done_at: Option<i64>,
+    /// Im Archiv seit (Unix-Sekunden).
+    pub archived_at: Option<i64>,
     /// Stand von Titel und Beschreibung.
     pub version: i64,
     /// Markdown.
     pub body: String,
     /// Zählt jede Änderung an der Karte.
     pub revision: i64,
-    /// Im Archiv seit (Unix-Sekunden).
-    pub archived_at: Option<i64>,
-    /// Verliehenes Gerät, sonst eine Aufgabe.
-    pub loan: Option<Loan>,
-    /// Ist das Konto selbst zuständig (nicht abgelehnt)?
-    pub mine: bool,
-    /// Ist niemand zuständig?
-    pub free: bool,
 }
 
-impl Card {
-    /// Darf das Konto alles an der Karte ändern? Im Archiv ändert sich nichts.
-    pub fn can_edit(&self) -> bool {
-        self.board.space.role >= Role::Write && self.archived_at.is_none()
-    }
-
-    /// Darf das Konto kommentieren, Punkte abhaken und die Karte als erledigt
-    /// markieren? Auf dem Team-Board auch, wer dort nur liest, aber zuständig ist.
-    pub fn can_work(&self) -> bool {
-        self.can_edit() || (self.board.space.team && self.mine && self.archived_at.is_none())
-    }
-
-    /// Darf das Konto die Karte selbst übernehmen, obwohl es dort nur liest? Das
-    /// geht auf dem Team-Board bei Aufgaben, für die niemand zuständig ist.
-    pub fn can_take(&self) -> bool {
-        self.board.space.team
-            && self.free
-            && self.archived_at.is_none()
-            && self.done_at.is_none()
-            && self.loan.is_none()
-    }
-}
-
-/// Offen ist eine Karte, die weder erledigt ist noch im Archiv liegt.
+/// Offen: weder erledigt noch im Archiv.
 pub const OPEN: &str = "(k.done_at IS NULL AND k.archived_at IS NULL)";
 
 /// Überfällig ist eine offene Karte ab dem Tag nach dem Termin (UTC).
@@ -117,13 +84,10 @@ pub fn get(
         .query_row(
             &format!(
                 "SELECT l.board_id, k.list_id, k.due_date, {OVERDUE}, k.done_at, k.version, k.body, \
-                        k.revision, k.archived_at, \
-                        EXISTS (SELECT 1 FROM card_members m WHERE m.card_id = k.entry_id \
-                                AND m.user_id = ?2 AND m.state <> 'declined'), \
-                        {FREE} \
+                        k.revision, k.archived_at \
                  FROM cards k JOIN board_lists l ON l.id = k.list_id WHERE k.entry_id = ?1"
             ),
-            [id, user],
+            [id],
             |r| {
                 Ok((
                     r.get(0)?,
@@ -134,16 +98,15 @@ pub fn get(
                     r.get(5)?,
                     r.get(6)?,
                     r.get(7)?,
-                    (r.get(8)?, r.get(9)?, r.get(10)?),
+                    r.get(8)?,
                 ))
             },
         )
         .optional()?;
-    let Some((board, list_id, due, overdue, done_at, version, body, revision, more)) = row else {
+    let Some((board, list_id, due, overdue, done_at, version, body, revision, archived_at)) = row
+    else {
         return Ok(Err(Denied::NotFound));
     };
-    let (archived_at, mine, free) = more;
-    let loan = loans::of_card(c, id)?;
     Ok(boards::get(c, user, board, need)?.map(|board| Card {
         entry,
         board,
@@ -151,13 +114,10 @@ pub fn get(
         due,
         overdue,
         done_at,
+        archived_at,
         version,
         body,
         revision,
-        archived_at,
-        loan,
-        mine,
-        free,
     }))
 }
 
@@ -170,29 +130,8 @@ pub fn touch(c: &Connection, card: &Card) -> Result<(), DbError> {
     boards::touch(c, card.board.id)
 }
 
-/// Hängt unten an eine Liste eine Karte an (braucht „Schreiben“).
-pub fn create(c: &mut Connection, user: i64, list: i64, title: &str) -> Outcome<(i64, i64)> {
-    let tx = c.transaction()?;
-    let board = match boards::of_list(&tx, user, list, Role::Write)? {
-        Ok(b) => b,
-        Err(d) => return Ok(Err(d.into())),
-    };
-    if boards::lists(&tx, board.id)?
-        .iter()
-        .any(|l| l.id == list && l.loans)
-    {
-        return Ok(Err(Refused::No(loans::NEEDS_DETAILS)));
-    }
-    let id = match insert(&tx, user, &board, list, title)? {
-        Ok(id) => id,
-        Err(r) => return Ok(Err(r)),
-    };
-    tx.commit()?;
-    Ok(Ok((board.id, id)))
-}
-
-/// Ist auf dem Board Platz für eine weitere Karte? Das Archiv zählt nicht mit.
-pub fn has_room(c: &Connection, board: i64) -> Result<bool, DbError> {
+/// Passt noch eine Karte auf das Board? Karten im Archiv zählen nicht.
+fn has_room(c: &Connection, board: i64) -> Result<bool, DbError> {
     let have: i64 = c.query_row(
         "SELECT count(*) FROM cards k JOIN board_lists l ON l.id = k.list_id \
          WHERE l.board_id = ?1 AND k.archived_at IS NULL",
@@ -202,13 +141,17 @@ pub fn has_room(c: &Connection, board: i64) -> Result<bool, DbError> {
     Ok(have < MAX_CARDS)
 }
 
-/// Schreibt eine neue Karte. Rechte an `board` und dass `list` dazugehört, prüft
-/// der Aufrufer in derselben Transaktion.
-pub fn insert(tx: &Connection, user: i64, board: &Board, list: i64, title: &str) -> Outcome<i64> {
+/// Hängt unten an eine Liste eine Karte an (braucht „Schreiben“).
+pub fn create(c: &mut Connection, user: i64, list: i64, title: &str) -> Outcome<(i64, i64)> {
+    let tx = c.transaction()?;
+    let board = match boards::of_list(&tx, user, list, Role::Write)? {
+        Ok(b) => b,
+        Err(d) => return Ok(Err(d.into())),
+    };
     let Some(title) = entries::normalize_title(title) else {
         return Ok(Err(Refused::No(BAD_TITLE)));
     };
-    if !has_room(tx, board.id)? {
+    if !has_room(&tx, board.id)? {
         return Ok(Err(Refused::No(TOO_MANY_CARDS)));
     }
     tx.execute(
@@ -223,8 +166,9 @@ pub fn insert(tx: &Connection, user: i64, board: &Board, list: i64, title: &str)
          1 + coalesce((SELECT max(position) FROM cards WHERE list_id = ?2), 0))",
         params![id, list],
     )?;
-    boards::touch(tx, board.id)?;
-    Ok(Ok(id))
+    boards::touch(&tx, board.id)?;
+    tx.commit()?;
+    Ok(Ok((board.id, id)))
 }
 
 /// Wie viel Platz [`update`] mit `body` dazu braucht. Es gibt nur eine Fassung,
@@ -259,15 +203,6 @@ pub fn update(
         Ok(k) => k,
         Err(d) => return Ok(Err(d.into())),
     };
-    if card.archived_at.is_some() {
-        return Ok(Err(Refused::No(ARCHIVED)));
-    }
-    // Bei Verliehenem steht der Titel für Art und Nummer des Geräts.
-    let title = if card.loan.is_some() {
-        &card.entry.title
-    } else {
-        title
-    };
     let Some(title) = entries::normalize_title(title) else {
         return Ok(Err(Refused::No(BAD_TITLE)));
     };
@@ -296,46 +231,18 @@ pub fn update(
     Ok(Ok(notes::Saved::Done))
 }
 
-/// Führt `f` an einer Karte aus, die `user` ändern darf ([`Card::can_edit`]).
+/// Führt `f` an einer Karte aus, die `user` ändern darf.
 pub fn change(
     c: &mut Connection,
     user: i64,
     id: i64,
     f: impl FnOnce(&Connection, &Card) -> Outcome<()>,
 ) -> Outcome<()> {
-    change_if(c, user, id, Card::can_edit, f)
-}
-
-/// Wie [`change`], aber es reicht, daran mitzuarbeiten ([`Card::can_work`]).
-pub fn work(
-    c: &mut Connection,
-    user: i64,
-    id: i64,
-    f: impl FnOnce(&Connection, &Card) -> Outcome<()>,
-) -> Outcome<()> {
-    change_if(c, user, id, Card::can_work, f)
-}
-
-fn change_if(
-    c: &mut Connection,
-    user: i64,
-    id: i64,
-    allowed: impl FnOnce(&Card) -> bool,
-    f: impl FnOnce(&Connection, &Card) -> Outcome<()>,
-) -> Outcome<()> {
     let tx = c.transaction()?;
-    let card = match get(&tx, user, id, Role::Read)? {
+    let card = match get(&tx, user, id, Role::Write)? {
         Ok(k) => k,
         Err(d) => return Ok(Err(d.into())),
     };
-    if !allowed(&card) {
-        // Eigene Meldung, damit ein Text im Formular nicht verloren geht.
-        return Ok(Err(if card.archived_at.is_some() {
-            Refused::No(ARCHIVED)
-        } else {
-            Denied::Forbidden.into()
-        }));
-    }
     if let Err(r) = f(&tx, &card)? {
         return Ok(Err(r));
     }
@@ -346,10 +253,7 @@ fn change_if(
 
 /// Setzt oder entfernt (leer) den Termin.
 pub fn set_due(c: &mut Connection, user: i64, id: i64, date: &str) -> Outcome<()> {
-    change(c, user, id, |c, card| {
-        if card.loan.is_some() {
-            return Ok(Err(Refused::No(loans::HAS_DURATION)));
-        }
+    change(c, user, id, |c, _| {
         let Ok(date) = folders::parse_date(date) else {
             return Ok(Err(Refused::No(BAD_DATE)));
         };
@@ -361,15 +265,13 @@ pub fn set_due(c: &mut Connection, user: i64, id: i64, date: &str) -> Outcome<()
     })
 }
 
-/// Markiert eine Karte als erledigt oder wieder offen. Ein verliehenes Gerät ist
-/// damit zurück und kommt gleich ins Archiv.
+/// Markiert eine Karte als erledigt oder wieder offen.
 pub fn set_done(c: &mut Connection, user: i64, id: i64, done: bool) -> Outcome<()> {
-    work(c, user, id, |c, card| {
+    change(c, user, id, |c, _| {
         c.execute(
-            "UPDATE cards SET done_at = CASE WHEN ?2 THEN coalesce(done_at, ?3) END, \
-                    archived_at = CASE WHEN ?2 AND ?4 THEN ?3 END \
+            "UPDATE cards SET done_at = CASE WHEN ?2 THEN coalesce(done_at, ?3) END \
              WHERE entry_id = ?1",
-            params![id, done, token::now(), card.loan.is_some()],
+            params![id, done, token::now()],
         )?;
         Ok(Ok(()))
     })
@@ -389,12 +291,14 @@ pub enum Place {
 /// Verschiebt eine Karte in eine Liste desselben Boards.
 pub fn move_to(c: &mut Connection, user: i64, id: i64, list: i64, place: Place) -> Outcome<()> {
     change(c, user, id, |c, card| {
-        let lists = boards::lists(c, card.board.id)?;
-        let Some(to) = lists.iter().find(|l| l.id == list) else {
+        if card.archived_at.is_some() {
             return Ok(Err(Refused::No(PLACE_GONE)));
-        };
-        if to.loans != card.loan.is_some() {
-            return Ok(Err(Refused::No(loans::STAYS)));
+        }
+        if !boards::lists(c, card.board.id)?
+            .iter()
+            .any(|l| l.id == list)
+        {
+            return Ok(Err(Refused::No(PLACE_GONE)));
         }
         let mut order = {
             let mut stmt = c.prepare(
@@ -422,6 +326,70 @@ pub fn move_to(c: &mut Connection, user: i64, id: i64, list: i64, place: Place) 
         }
         Ok(Ok(()))
     })
+}
+
+/// Legt eine Karte des Team-Boards ins Archiv oder holt sie zurück, dann unten in
+/// ihre Liste: Die alte Stelle hat inzwischen eine andere Karte.
+pub fn archive(c: &mut Connection, user: i64, id: i64, on: bool) -> Outcome<()> {
+    change(c, user, id, |c, card| {
+        if !card.board.team {
+            return Ok(Err(Refused::No(ONLY_TEAM)));
+        }
+        if card.archived_at.is_some() == on {
+            return Ok(Ok(()));
+        }
+        if !on && !has_room(c, card.board.id)? {
+            return Ok(Err(Refused::No(TOO_MANY_CARDS)));
+        }
+        c.execute(
+            "UPDATE cards SET archived_at = ?2, position = CASE WHEN ?2 IS NULL \
+                 THEN 1 + (SELECT max(position) FROM cards WHERE list_id = ?3) \
+                 ELSE position END \
+             WHERE entry_id = ?1",
+            params![id, on.then(token::now), card.list_id],
+        )?;
+        Ok(Ok(()))
+    })
+}
+
+/// Karte im Archiv.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Archived {
+    /// Karte.
+    pub id: i64,
+    /// Titel.
+    pub title: String,
+    /// Liste, aus der sie kommt.
+    pub list: String,
+    /// Erledigt?
+    pub done: bool,
+    /// Im Archiv seit (Unix-Sekunden).
+    pub archived_at: i64,
+}
+
+/// Karten je Seite des Archivs.
+pub const ARCHIVE_PAGE: i64 = 50;
+
+/// Archiv eines Boards, das Neueste zuerst: eine Karte mehr als [`ARCHIVE_PAGE`],
+/// wenn es weitergeht. `page` zählt ab 0. Rechte prüft der Aufrufer.
+pub fn archived(c: &Connection, board: i64, page: i64) -> Result<Vec<Archived>, DbError> {
+    let mut stmt = c.prepare(
+        "SELECT k.entry_id, e.title, l.title, k.done_at IS NOT NULL, k.archived_at \
+         FROM cards k JOIN entries e ON e.id = k.entry_id JOIN board_lists l ON l.id = k.list_id \
+         WHERE k.archived_at IS NOT NULL AND l.board_id = ?1 \
+         ORDER BY k.archived_at DESC, k.entry_id DESC LIMIT ?2 OFFSET ?3",
+    )?;
+    let skip = page.saturating_mul(ARCHIVE_PAGE);
+    let rows = stmt.query_map([board, ARCHIVE_PAGE + 1, skip], |r| {
+        Ok(Archived {
+            id: r.get(0)?,
+            title: r.get(1)?,
+            list: r.get(2)?,
+            done: r.get(3)?,
+            archived_at: r.get(4)?,
+        })
+    })?;
+    Ok(rows.collect::<Result<_, _>>()?)
 }
 
 /// Löscht eine Karte (braucht „Schreiben“). Liefert das Board.
@@ -472,66 +440,19 @@ pub fn person(r: &rusqlite::Row<'_>) -> rusqlite::Result<Person> {
     })
 }
 
-/// Antwort einer zuständigen Person. Zuständig ist sie, bis sie ablehnt.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Answer {
-    /// Noch keine.
-    Open,
-    /// Angenommen oder selbst übernommen.
-    Accepted,
-    /// Abgelehnt: steht nur noch zur Übersicht da.
-    Declined,
-}
-
-impl Answer {
-    /// Wert in Formularen und in der DB.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Open => "open",
-            Self::Accepted => "accepted",
-            Self::Declined => "declined",
-        }
-    }
-
-    /// Liest einen Wert aus Formular oder DB.
-    pub fn parse(s: &str) -> Option<Self> {
-        [Self::Open, Self::Accepted, Self::Declined]
-            .into_iter()
-            .find(|a| a.as_str() == s)
-    }
-
-    /// Anzeigename.
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::Open => "noch keine Antwort",
-            Self::Accepted => "angenommen",
-            Self::Declined => "abgelehnt",
-        }
-    }
-}
-
-impl rusqlite::types::FromSql for Answer {
-    fn column_result(v: rusqlite::types::ValueRef<'_>) -> rusqlite::types::FromSqlResult<Self> {
-        Self::parse(v.as_str()?).ok_or(rusqlite::types::FromSqlError::InvalidType)
-    }
-}
-
-/// Wer einer Karte zugewiesen ist, mit Antwort.
+/// Wer für eine Karte zuständig ist.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Member {
     /// Person.
     pub person: Person,
-    /// Ihre Antwort.
-    pub answer: Answer,
     /// Wer sie zugewiesen hat; leer bei sich selbst und bei alten Zuweisungen.
     pub by: Option<String>,
 }
 
-/// Zugewiesene einer Karte, auch mit „abgelehnt“. Rechte prüft der Aufrufer mit
-/// [`get`].
+/// Zuständige einer Karte. Rechte prüft der Aufrufer mit [`get`].
 pub fn members(c: &Connection, id: i64) -> Result<Vec<Member>, DbError> {
     let mut stmt = c.prepare(&format!(
-        "SELECT {PERSON_COLS}, m.state, b.display_name FROM card_members m \
+        "SELECT {PERSON_COLS}, b.display_name FROM card_members m \
          JOIN users u ON u.id = m.user_id \
          LEFT JOIN users b ON b.id = m.assigned_by AND b.id <> m.user_id \
          WHERE m.card_id = ?1 ORDER BY u.display_name COLLATE NOCASE, u.id"
@@ -539,8 +460,7 @@ pub fn members(c: &Connection, id: i64) -> Result<Vec<Member>, DbError> {
     let rows = stmt.query_map([id], |r| {
         Ok(Member {
             person: person(r)?,
-            answer: r.get(3)?,
-            by: r.get(4)?,
+            by: r.get(3)?,
         })
     })?;
     Ok(rows.collect::<Result<_, _>>()?)
@@ -559,38 +479,10 @@ pub fn assignable(c: &Connection, space: i64) -> Result<Vec<Person>, DbError> {
     Ok(rows.collect::<Result<_, _>>()?)
 }
 
-/// Weist `who` zu. Wer sich selbst einträgt, hat damit angenommen; wer schon
-/// zugewiesen ist, bleibt es mit seiner Antwort, nach „abgelehnt“ wird neu gefragt.
-fn put_member(c: &Connection, user: i64, id: i64, who: i64) -> Result<(), DbError> {
-    let now = token::now();
-    if who == user {
-        c.execute(
-            "INSERT INTO card_members (card_id, user_id, state, assigned_by, assigned_at, answered_at) \
-             VALUES (?1, ?2, 'accepted', ?2, ?3, ?3) \
-             ON CONFLICT DO UPDATE SET state = 'accepted', answered_at = excluded.answered_at \
-             WHERE state <> 'accepted'",
-            [id, who, now],
-        )?;
-    } else {
-        c.execute(
-            "INSERT INTO card_members (card_id, user_id, state, assigned_by, assigned_at) \
-             VALUES (?1, ?2, 'open', ?3, ?4) \
-             ON CONFLICT DO UPDATE SET state = 'open', assigned_by = excluded.assigned_by, \
-                 assigned_at = excluded.assigned_at, answered_at = NULL \
-             WHERE state = 'declined'",
-            [id, who, user, now],
-        )?;
-    }
-    Ok(())
-}
-
 /// Macht `who` zuständig oder nimmt es zurück. Zuständig wird nur, wer den
-/// Bereich lesen darf; wer ihn verlässt, fällt durch einen Trigger heraus. Freie
-/// Aufgaben auf dem Team-Board nimmt sich jeder selbst ([`Card::can_take`]).
+/// Bereich lesen darf; wer ihn verlässt, fällt durch einen Trigger heraus.
 pub fn assign(c: &mut Connection, user: i64, id: i64, who: i64, on: bool) -> Outcome<()> {
-    let takes = on && who == user;
-    let allowed = |k: &Card| k.can_edit() || (takes && k.can_take());
-    change_if(c, user, id, allowed, |c, card| {
+    change(c, user, id, |c, card| {
         if !on {
             crate::reminders::forget_shared(c, who, id)?;
             c.execute(
@@ -602,71 +494,13 @@ pub fn assign(c: &mut Connection, user: i64, id: i64, who: i64, on: bool) -> Out
         if spaces::require(c, who, card.board.space.id, Role::Read)?.is_err() {
             return Ok(Err(Refused::No(NOT_A_MEMBER)));
         }
-        put_member(c, user, id, who)?;
+        c.execute(
+            "INSERT INTO card_members (card_id, user_id, assigned_by, assigned_at) \
+             VALUES (?1, ?2, ?3, ?4) ON CONFLICT DO NOTHING",
+            [id, who, user, token::now()],
+        )?;
         Ok(Ok(()))
     })
-}
-
-/// Weist alle aus einer Gruppe zu, die den Bereich lesen dürfen und noch nicht an
-/// der Karte stehen. Wer schon abgelehnt hat, wird so nicht noch einmal gefragt.
-/// Wer später in die Gruppe kommt, ist nicht dabei.
-pub fn assign_group(c: &mut Connection, user: i64, id: i64, group: i64) -> Outcome<()> {
-    change(c, user, id, |c, card| {
-        let there: Vec<i64> = members(c, id)?.iter().map(|m| m.person.id).collect();
-        let mut new: Vec<i64> = assignable(c, card.board.space.id)?
-            .iter()
-            .map(|p| p.id)
-            .filter(|p| !there.contains(p))
-            .collect();
-        let in_group = crate::groups::member_ids(c, group)?;
-        new.retain(|p| in_group.contains(p));
-        if new.is_empty() {
-            return Ok(Err(Refused::No(NOBODY_NEW)));
-        }
-        for who in new {
-            put_member(c, user, id, who)?;
-        }
-        Ok(Ok(()))
-    })
-}
-
-/// Nimmt eine Zuweisung an oder lehnt sie ab. Das darf nur die Person selbst,
-/// dafür reicht „Lesen“. Die Antwort lässt sich später ändern.
-pub fn answer(c: &mut Connection, user: i64, id: i64, accept: bool) -> Outcome<()> {
-    let tx = c.transaction()?;
-    let card = match get(&tx, user, id, Role::Read)? {
-        Ok(k) => k,
-        Err(d) => return Ok(Err(d.into())),
-    };
-    if card.archived_at.is_some() {
-        return Ok(Err(Refused::No(ARCHIVED)));
-    }
-    let to = if accept {
-        Answer::Accepted
-    } else {
-        Answer::Declined
-    };
-    let there: bool = tx.query_row(
-        "SELECT EXISTS (SELECT 1 FROM card_members WHERE card_id = ?1 AND user_id = ?2)",
-        [id, user],
-        |r| r.get(0),
-    )?;
-    if !there {
-        return Ok(Err(Refused::No(NOT_ASSIGNED)));
-    }
-    let changed = tx.execute(
-        "UPDATE card_members SET state = ?3, answered_at = ?4 \
-         WHERE card_id = ?1 AND user_id = ?2 AND state <> ?3",
-        params![id, user, to.as_str(), token::now()],
-    )?;
-    if changed > 0 {
-        if !accept {
-            crate::reminders::forget_shared(&tx, user, id)?;
-        }
-        touch(&tx, &card)?;
-    }
-    tx.commit()?;
-    Ok(Ok(()))
 }
 
 // ------------------------------------------------------- Checkliste
@@ -737,7 +571,7 @@ pub fn change_check(
     check: i64,
     what: CheckChange,
 ) -> Outcome<()> {
-    let run = |c: &Connection, _: &Card| {
+    let res = change(c, user, id, |c, _| {
         let hit = match what {
             CheckChange::Done(done) => c.execute(
                 "UPDATE card_checks SET done = ?3 WHERE id = ?1 AND card_id = ?2",
@@ -753,11 +587,7 @@ pub fn change_check(
         } else {
             Ok(())
         })
-    };
-    let res = match what {
-        CheckChange::Done(_) => work(c, user, id, run)?,
-        CheckChange::Delete => change(c, user, id, run)?,
-    };
+    })?;
     if res.is_ok() && what == CheckChange::Delete {
         db::flush_deleted(c);
     }
@@ -765,10 +595,6 @@ pub fn change_check(
 }
 
 // ------------------------------------------------------- Board-Ansicht
-
-/// Niemand ist zuständig: keiner zugewiesen, oder alle haben abgelehnt.
-pub const FREE: &str = "NOT EXISTS (SELECT 1 FROM card_members m \
-     WHERE m.card_id = k.entry_id AND m.state <> 'declined')";
 
 /// Karte auf dem Board.
 #[derive(Debug, Clone)]
@@ -797,16 +623,15 @@ pub struct Row {
     pub links: i64,
     /// Tags.
     pub tags: Vec<String>,
-    /// Zuständige, ohne die, die abgelehnt haben.
+    /// Zuständige.
     pub members: Vec<Person>,
-    /// Bei einem verliehenen Gerät: wer es hat.
-    pub borrower: Option<String>,
 }
 
-/// Alle Karten eines Boards ohne das Archiv, je Liste von oben nach unten. Rechte prüft der
+/// Alle Karten eines Boards außer denen im Archiv, je Liste von oben nach unten. Rechte prüft der
 /// Aufrufer mit [`boards::get`]; `user` zählt nur bei den Verknüpfungen.
 pub fn on_board(c: &Connection, user: i64, board: i64) -> Result<Vec<Row>, DbError> {
-    const CARDS: &str = "cards k JOIN board_lists l ON l.id = k.list_id AND l.board_id = ?1";
+    const CARDS: &str = "cards k JOIN board_lists l ON l.id = k.list_id AND l.board_id = ?1 \
+         AND k.archived_at IS NULL";
     let mut tags: HashMap<i64, Vec<String>> = HashMap::new();
     let mut stmt = c.prepare(&format!(
         "SELECT k.entry_id, t.tag FROM {CARDS} JOIN entry_tags t ON t.entry_id = k.entry_id \
@@ -819,7 +644,7 @@ pub fn on_board(c: &Connection, user: i64, board: i64) -> Result<Vec<Row>, DbErr
     let mut members: HashMap<i64, Vec<Person>> = HashMap::new();
     let mut stmt = c.prepare(&format!(
         "SELECT {PERSON_COLS}, k.entry_id FROM {CARDS} \
-         JOIN card_members m ON m.card_id = k.entry_id AND m.state <> 'declined' \
+         JOIN card_members m ON m.card_id = k.entry_id \
          JOIN users u ON u.id = m.user_id \
          ORDER BY u.display_name COLLATE NOCASE, u.id"
     ))?;
@@ -843,9 +668,8 @@ pub fn on_board(c: &Connection, user: i64, board: i64) -> Result<Vec<Row>, DbErr
                 k.body <> '', \
                 (SELECT count(*) FROM card_checks x WHERE x.card_id = k.entry_id AND x.done = 1), \
                 (SELECT count(*) FROM card_checks x WHERE x.card_id = k.entry_id), \
-                (SELECT count(*) FROM card_comments x WHERE x.card_id = k.entry_id), v.borrower \
+                (SELECT count(*) FROM card_comments x WHERE x.card_id = k.entry_id) \
          FROM {CARDS} JOIN entries e ON e.id = k.entry_id \
-         LEFT JOIN card_loans v ON v.card_id = k.entry_id WHERE k.archived_at IS NULL \
          ORDER BY k.list_id, k.position, k.entry_id"
     ))?;
     let rows = stmt.query_map([board], |r| {
@@ -861,7 +685,6 @@ pub fn on_board(c: &Connection, user: i64, board: i64) -> Result<Vec<Row>, DbErr
             checked: r.get(7)?,
             checks: r.get(8)?,
             comments: r.get(9)?,
-            borrower: r.get(10)?,
             links: links.remove(&id).unwrap_or_default(),
             tags: tags.remove(&id).unwrap_or_default(),
             members: members.remove(&id).unwrap_or_default(),
@@ -880,7 +703,7 @@ pub(crate) mod tests {
         notes::Saved,
         search::{self, Filter, Form},
         spaces::Change,
-        users,
+        tasks, users,
     };
 
     pub(crate) struct World {
@@ -939,6 +762,95 @@ pub(crate) mod tests {
     fn count(c: &Connection, table: &str) -> i64 {
         c.query_row(&format!("SELECT count(*) FROM {table}"), [], |r| r.get(0))
             .unwrap()
+    }
+
+    #[tokio::test]
+    async fn everyone_works_on_the_team_board_but_its_shape_stays() {
+        with_board(|c, w| {
+            let id = boards::team_id(c)?;
+            let lists = boards::lists(c, id)?;
+            let names: Vec<_> = lists.iter().map(|l| &*l.title).collect();
+            assert_eq!(names, ["Kurzfristig", "Langfristig"]);
+            let (short, long) = (lists[0].id, lists[1].id);
+            // Jedes Konto legt an, ändert, verschiebt und löscht.
+            let card = create(c, w.eve, short, "Umzug")?.unwrap().1;
+            set_done(c, w.bob, card, true)?.unwrap();
+            assert_eq!(get(c, w.anna, card, Role::Write)?.unwrap().board.id, id);
+            // Name und Listen ändert niemand, auch nicht an der App vorbei.
+            let fixed = Refused::No(boards::TEAM_FIXED);
+            assert_eq!(boards::rename(c, w.eve, id, "x")?, Err(fixed));
+            assert_eq!(boards::delete(c, w.eve, id)?, Err(fixed));
+            assert_eq!(boards::add_list(c, w.eve, id, "x")?, Err(fixed));
+            assert_eq!(boards::rename_list(c, w.eve, short, "x")?, Err(fixed));
+            assert_eq!(boards::move_list(c, w.eve, long, Some(short))?, Err(fixed));
+            assert_eq!(boards::delete_list(c, w.eve, long, &[])?, Err(fixed));
+            assert!(c.execute("DELETE FROM boards WHERE id = ?1", [id]).is_err());
+            assert!(
+                c.execute("DELETE FROM board_lists WHERE id = ?1", [long])
+                    .is_err()
+            );
+            // Unter „Weitere Boards“ steht es nicht.
+            assert!(boards::recent(c, w.eve, None, 9)?.is_empty());
+            delete(c, w.anna, card)?.unwrap();
+            Ok(())
+        })
+        .await;
+    }
+
+    #[tokio::test]
+    async fn the_archive_puts_a_card_away_and_back() {
+        with_board(|c, w| {
+            let team = boards::team_id(c)?;
+            let short = boards::lists(c, team)?[0].id;
+            let ids: Vec<i64> = ["Eins", "Zwei", "Drei"]
+                .map(|t| create(c, w.anna, short, t).unwrap().unwrap().1)
+                .into();
+            let on_team = |c: &Connection| -> Vec<i64> {
+                let rows = on_board(c, w.anna, team).unwrap();
+                rows.iter().map(|r| r.id).collect()
+            };
+            let k = ids[0];
+            set_due(c, w.anna, k, "2020-01-01")?.unwrap();
+            assign(c, w.anna, k, w.bob, true)?.unwrap();
+            assert_eq!(tasks::mine(c, w.bob)?.rows.len(), 1);
+            // Jedes Konto archiviert. Die Karte fehlt dann auf Board und Listen.
+            archive(c, w.eve, k, true)?.unwrap();
+            archive(c, w.eve, k, true)?.unwrap();
+            assert_eq!(on_team(c), ids[1..]);
+            assert!(tasks::mine(c, w.bob)?.rows.is_empty());
+            assert!(tasks::loads(c, w.anna, tasks::Filter::default())?.is_empty());
+            let stored = get(c, w.anna, k, Role::Read)?.unwrap();
+            assert!(stored.archived_at.is_some() && !stored.overdue);
+            let list = archived(c, team, 0)?;
+            assert_eq!(list.len(), 1);
+            assert_eq!(
+                (list[0].id, &*list[0].list, list[0].done),
+                (k, "Kurzfristig", false)
+            );
+            assert!(archived(c, team, 1)?.is_empty());
+            // Verschieben geht erst wieder auf dem Board, auch vor oder hinter andere.
+            let gone = Err(Refused::No(PLACE_GONE));
+            assert_eq!(move_to(c, w.anna, k, short, Place::Top)?, gone);
+            assert_eq!(move_to(c, w.anna, ids[2], short, Place::Before(k))?, gone);
+            move_to(c, w.anna, ids[2], short, Place::Top)?.unwrap();
+            // Zurück kommt sie nach unten, mit allem, was daran hing.
+            archive(c, w.bob, k, false)?.unwrap();
+            assert_eq!(on_team(c), [ids[2], ids[1], k]);
+            assert_eq!(tasks::mine(c, w.bob)?.rows.len(), 1);
+            assert!(archived(c, team, 0)?.is_empty());
+            // Auch aus dem Archiv lässt sich löschen.
+            archive(c, w.anna, k, true)?.unwrap();
+            delete(c, w.anna, k)?.unwrap();
+            assert!(archived(c, team, 0)?.is_empty());
+            // Andere Boards haben keins, und ohne Zugriff gibt es die Karte nicht.
+            let own = card(c, &w, 0, "Karte");
+            assert_eq!(archive(c, w.anna, own, true)?, Err(Refused::No(ONLY_TEAM)));
+            let no = |d| Err(Refused::Denied(d));
+            assert_eq!(archive(c, w.bob, own, true)?, no(Denied::Forbidden));
+            assert_eq!(archive(c, w.eve, own, true)?, no(Denied::NotFound));
+            Ok(())
+        })
+        .await;
     }
 
     #[tokio::test]
@@ -1110,12 +1022,12 @@ pub(crate) mod tests {
             fill(c, w.lists[1]);
             boards::delete(c, w.anna, w.board)?.unwrap();
             empty(c);
-            // Nur das Team-Board bleibt.
-            assert_eq!(count(c, "board_lists"), 3);
+            // Übrig bleibt das Team-Board mit seinen zwei Listen.
+            assert_eq!(count(c, "board_lists"), 2);
             let board = boards::create(c, w.anna, w.space, "Neu", &["x"])?.unwrap();
             let list = boards::lists(c, board)?[0].id;
             fill(c, list);
-            spaces::delete_shared(c, w.space)?.unwrap();
+            c.execute("DELETE FROM spaces WHERE id = ?1", [w.space])?;
             empty(c);
             assert_eq!(count(c, "boards"), 1);
             // Privater Bereich: geht mit dem Konto.
@@ -1227,65 +1139,21 @@ pub(crate) mod tests {
     }
 
     #[tokio::test]
-    async fn people_answer_for_themselves() {
+    async fn assigned_means_responsible() {
         with_board(|c, w| {
             let k = card(c, &w, 0, "Karte");
-            let state = |c: &Connection| -> Vec<(String, Answer, Option<String>)> {
+            let state = |c: &Connection| -> Vec<(String, Option<String>)> {
                 let all = members(c, k).unwrap();
-                all.into_iter()
-                    .map(|m| (m.person.name, m.answer, m.by))
-                    .collect()
+                all.into_iter().map(|m| (m.person.name, m.by)).collect()
             };
-            let bob = |a, by: &str| vec![("bob".to_owned(), a, Some(by.to_owned()))];
-            assert_eq!(answer(c, w.bob, k, true)?, Err(Refused::No(NOT_ASSIGNED)));
             assign(c, w.anna, k, w.bob, true)?.unwrap();
-            assert_eq!(state(c), bob(Answer::Open, "anna"));
-            // „Lesen“ reicht zum Antworten; ohne Zugriff gibt es die Karte nicht.
-            assert_eq!(
-                answer(c, w.eve, k, true)?,
-                Err(Refused::Denied(Denied::NotFound))
-            );
-            let before = get(c, w.anna, k, Role::Read)?.unwrap().revision;
-            answer(c, w.bob, k, false)?.unwrap();
-            assert_eq!(state(c), bob(Answer::Declined, "anna"));
-            assert!(get(c, w.anna, k, Role::Read)?.unwrap().revision > before);
-            assert!(on_board(c, w.anna, w.board)?[0].members.is_empty());
-            // Noch einmal zuweisen fragt neu.
+            // Noch einmal zuweisen ändert nichts; sich selbst trägt man ohne Vermerk ein.
             assign(c, w.anna, k, w.bob, true)?.unwrap();
-            assert_eq!(state(c), bob(Answer::Open, "anna"));
-            answer(c, w.bob, k, true)?.unwrap();
-            assign(c, w.anna, k, w.bob, true)?.unwrap();
-            assert_eq!(state(c), bob(Answer::Accepted, "anna"));
-            // Sich selbst eintragen gilt als angenommen.
             assign(c, w.anna, k, w.anna, true)?.unwrap();
-            assert_eq!(state(c)[0], ("anna".into(), Answer::Accepted, None));
-            Ok(())
-        })
-        .await;
-    }
-
-    #[tokio::test]
-    async fn groups_bring_only_people_with_access() {
-        with_board(|c, w| {
-            use crate::groups;
-            let k = card(c, &w, 0, "Karte");
-            let g = groups::create(c, "Garten")?.unwrap();
-            assert_eq!(assign_group(c, w.anna, k, g)?, Err(Refused::No(NOBODY_NEW)));
-            for who in [w.anna, w.bob, w.eve] {
-                assert!(groups::add(c, g, who)?);
-            }
             assert_eq!(
-                assign_group(c, w.bob, k, g)?,
-                Err(Refused::Denied(Denied::Forbidden))
+                state(c),
+                [("anna".into(), None), ("bob".into(), Some("anna".into()))]
             );
-            assign_group(c, w.anna, k, g)?.unwrap();
-            let all: Vec<_> = members(c, k)?
-                .into_iter()
-                .map(|m| (m.person.id, m.answer))
-                .collect();
-            assert_eq!(all, [(w.anna, Answer::Accepted), (w.bob, Answer::Open)]);
-            answer(c, w.bob, k, false)?.unwrap();
-            assert_eq!(assign_group(c, w.anna, k, g)?, Err(Refused::No(NOBODY_NEW)));
             Ok(())
         })
         .await;

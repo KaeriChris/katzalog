@@ -29,7 +29,7 @@ use crate::{
     quota::{self, Quota},
     schedule, session,
     session::Current,
-    spaces, upload, users,
+    upload, users,
 };
 
 /// Daten der Benutzerliste.
@@ -65,8 +65,6 @@ fn notice_text(key: &str) -> Option<&'static str> {
         }
         "admin" => "Admin-Rechte vergeben.",
         "kein-admin" => "Admin-Rechte entzogen.",
-        "vorgesetzt" => "Die Person sieht jetzt die Team-Übersicht unter „Aufgaben“.",
-        "nicht-vorgesetzt" => "Die Person sieht die Team-Übersicht nicht mehr.",
         "gesperrt" => "Konto gesperrt, alle Sitzungen beendet.",
         "entsperrt" => "Konto entsperrt.",
         "abgemeldet" => "Alle Sitzungen des Kontos beendet.",
@@ -83,8 +81,6 @@ fn notice_text(key: &str) -> Option<&'static str> {
         "aehnlich-aus" => "„Ähnliche Inhalte“ ist aus, die Vektoren sind gelöscht.",
         "logo" => "Logo gespeichert.",
         "logo-weg" => "Logo entfernt, das Standard-Logo ist wieder aktiv.",
-        "verwalter" => "Verwaltung des Bereichs zugewiesen.",
-        "bereich-weg" => "Leeren Bereich gelöscht.",
         _ => return None,
     })
 }
@@ -233,8 +229,6 @@ pub struct ActionForm {
 enum Action {
     MakeAdmin,
     RevokeAdmin,
-    MakeLead,
-    RevokeLead,
     Disable,
     Enable,
     EndSessions,
@@ -246,8 +240,6 @@ impl Action {
         Some(match s {
             "admin" => Self::MakeAdmin,
             "kein-admin" => Self::RevokeAdmin,
-            "vorgesetzt" => Self::MakeLead,
-            "nicht-vorgesetzt" => Self::RevokeLead,
             "sperren" => Self::Disable,
             "entsperren" => Self::Enable,
             "abmelden" => Self::EndSessions,
@@ -260,8 +252,6 @@ impl Action {
         match self {
             Self::MakeAdmin => "admin",
             Self::RevokeAdmin => "kein-admin",
-            Self::MakeLead => "vorgesetzt",
-            Self::RevokeLead => "nicht-vorgesetzt",
             Self::Disable => "gesperrt",
             Self::Enable => "entsperrt",
             Self::EndSessions => "abgemeldet",
@@ -271,7 +261,7 @@ impl Action {
 
     /// Geht auch am eigenen Konto: nimmt niemandem den Zugang.
     fn harmless(self) -> bool {
-        matches!(self, Self::EndSessions | Self::MakeLead | Self::RevokeLead)
+        matches!(self, Self::EndSessions)
     }
 
     /// Würde die Aktion dem Konto (falls aktiver Admin) die Admin-Wirkung nehmen?
@@ -324,8 +314,6 @@ fn apply_action(
     match action {
         Action::MakeAdmin => users::set_admin(&tx, id, true)?,
         Action::RevokeAdmin => users::set_admin(&tx, id, false)?,
-        Action::MakeLead => users::set_lead(&tx, id, true)?,
-        Action::RevokeLead => users::set_lead(&tx, id, false)?,
         Action::Disable => {
             users::set_disabled(&tx, id, true)?;
             session::delete_others(&tx, id, None)?;
@@ -808,127 +796,6 @@ pub async fn logo_delete(
     }
 }
 
-/// Daten der Bereichs-Übersicht (nur Namen und Mitglieder, keine Inhalte).
-#[derive(Debug, Default)]
-pub struct SpacesView {
-    /// Alle geteilten Bereiche.
-    pub rows: Vec<spaces::AdminRow>,
-    /// Erfolgsmeldung.
-    pub notice: Option<&'static str>,
-    /// Fehlermeldung.
-    pub error: Option<String>,
-}
-
-async fn show_spaces(
-    state: &AppState,
-    current: &Current,
-    mut v: SpacesView,
-    status: StatusCode,
-) -> Response {
-    let Some(db) = state.store.db() else {
-        return StatusCode::SERVICE_UNAVAILABLE.into_response();
-    };
-    match db.call(|c| spaces::all_shared(c)).await {
-        Ok(rows) => {
-            v.rows = rows;
-            pages::admin_spaces(Layout::new(state, None, current), v, status)
-        }
-        Err(e) => internal(&e),
-    }
-}
-
-/// Übersicht der geteilten Bereiche.
-pub async fn spaces_page(
-    State(state): State<Arc<AppState>>,
-    Extension(current): Extension<Current>,
-    Query(q): Query<Notice>,
-) -> Response {
-    let v = SpacesView {
-        notice: notice_text(&q.ok),
-        ..SpacesView::default()
-    };
-    show_spaces(&state, &current, v, StatusCode::OK).await
-}
-
-/// Formular „Verwaltung zuweisen“ bzw. „leeren Bereich löschen“.
-#[derive(Debug, Deserialize)]
-pub struct AssignForm {
-    csrf: String,
-    #[serde(default)]
-    user_id: Option<i64>,
-}
-
-/// Gibt in einem Bereich ohne aktiven Verwalter einem vorhandenen Mitglied „Verwalten“.
-pub async fn assign_manager(
-    State(state): State<Arc<AppState>>,
-    Extension(current): Extension<Current>,
-    Path(id): Path<i64>,
-    Form(form): Form<AssignForm>,
-) -> Response {
-    if !current.csrf_ok(&form.csrf) {
-        return pages::csrf_failed(&state);
-    }
-    let Some(db) = state.store.db() else {
-        return StatusCode::SERVICE_UNAVAILABLE.into_response();
-    };
-    let Some(uid) = form.user_id else {
-        return StatusCode::BAD_REQUEST.into_response();
-    };
-    let me = current.user.id;
-    let res = db
-        .call(
-            move |c| Ok(spaces::assign_manager(c, me, id, uid)?.map_err(spaces::Refusal::message)),
-        )
-        .await;
-    match res {
-        Ok(Ok(())) => {
-            tracing::info!(by = %current.user.username, space = id, user = uid, "Bereich neu zugewiesen");
-            Redirect::to("/admin/bereiche?ok=verwalter").into_response()
-        }
-        Ok(Err(msg)) => {
-            let v = SpacesView {
-                error: Some(msg.into()),
-                ..SpacesView::default()
-            };
-            show_spaces(&state, &current, v, StatusCode::UNPROCESSABLE_ENTITY).await
-        }
-        Err(e) => internal(&e),
-    }
-}
-
-/// Löscht einen verwaisten Bereich ohne Mitglieder.
-pub async fn delete_abandoned(
-    State(state): State<Arc<AppState>>,
-    Extension(current): Extension<Current>,
-    Path(id): Path<i64>,
-    Form(form): Form<crate::auth::CsrfForm>,
-) -> Response {
-    if !form.matches(&current) {
-        return pages::csrf_failed(&state);
-    }
-    let Some(db) = state.store.db() else {
-        return StatusCode::SERVICE_UNAVAILABLE.into_response();
-    };
-    let res = db
-        .call(move |c| Ok(spaces::delete_abandoned(c, id)?.map_err(spaces::Refusal::message)))
-        .await;
-    match res {
-        Ok(Ok(())) => {
-            tracing::info!(by = %current.user.username, space = id, "Leeren Bereich gelöscht");
-            crate::entries::collect_garbage_later(db);
-            Redirect::to("/admin/bereiche?ok=bereich-weg").into_response()
-        }
-        Ok(Err(msg)) => {
-            let v = SpacesView {
-                error: Some(msg.into()),
-                ..SpacesView::default()
-            };
-            show_spaces(&state, &current, v, StatusCode::UNPROCESSABLE_ENTITY).await
-        }
-        Err(e) => internal(&e),
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -951,12 +818,6 @@ mod tests {
                 assert_eq!(apply_action(c, me, me, a, true)?, Err(Refusal::Self_));
             }
             assert!(apply_action(c, me, me, Action::EndSessions, false)?.is_ok());
-            // Vorgesetzte sein kann auch ein Admin, es kommt nur eine Übersicht dazu.
-            assert!(apply_action(c, me, me, Action::MakeLead, false)?.is_ok());
-            let user = users::get(c, me)?.unwrap().user;
-            assert!(user.is_lead && user.is_admin);
-            assert!(apply_action(c, me, me, Action::RevokeLead, false)?.is_ok());
-            assert!(!users::get(c, me)?.unwrap().user.is_lead);
             // Unbekanntes Konto.
             assert_eq!(
                 apply_action(c, me, 999, Action::Disable, false)?,

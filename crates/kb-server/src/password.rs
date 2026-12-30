@@ -1,7 +1,7 @@
 //! Passwort-Regeln und -Speicherung (ASVS 6.2, OWASP Password Storage).
 //!
-//! - Länge 15 bis 128 Zeichen, keine Zeichenklassen-Pflicht, Abgleich mit einer
-//!   mitgelieferten Liste häufiger Passwörter.
+//! - Länge 10 bis 128 Zeichen mit mindestens einem Sonderzeichen, keine
+//!   Leerzeichen, Abgleich mit einer mitgelieferten Liste häufiger Passwörter.
 //! - Argon2id mit m = 46 MiB, t = 1, p = 1 (OWASP-Empfehlung).
 //! - Höchstens zwei Hash-Berechnungen gleichzeitig, damit viele Anmeldeversuche
 //!   den Speicher nicht erschöpfen.
@@ -13,7 +13,7 @@ use tokio::sync::Semaphore;
 use zeroize::Zeroizing;
 
 /// Mindestlänge in Zeichen.
-pub const MIN_CHARS: usize = 15;
+pub const MIN_CHARS: usize = 10;
 /// Höchstlänge in Zeichen.
 pub const MAX_CHARS: usize = 128;
 /// Höchstlänge in Bytes, bevor überhaupt geprüft wird (Schutz vor Riesen-Eingaben).
@@ -41,6 +41,10 @@ static COMMON: LazyLock<HashSet<&'static str>> = LazyLock::new(|| {
 pub enum Weakness {
     /// Zu kurz.
     TooShort,
+    /// Kein Sonderzeichen.
+    NoSpecial,
+    /// Enthält ein Leerzeichen.
+    Space,
     /// Zu lang.
     TooLong,
     /// Steht in der Liste häufiger Passwörter.
@@ -58,7 +62,11 @@ impl Weakness {
     pub fn message(self) -> &'static str {
         match self {
             Self::TooShort => {
-                "Das Passwort braucht mindestens 15 Zeichen. Tipp: mehrere Wörter als Satz."
+                "Das Passwort braucht mindestens 10 Zeichen, davon mindestens ein Sonderzeichen."
+            }
+            Self::Space => "Das Passwort darf keine Leerzeichen enthalten.",
+            Self::NoSpecial => {
+                "Das Passwort braucht mindestens ein Sonderzeichen, zum Beispiel ! ? - oder #."
             }
             Self::TooLong => "Das Passwort darf höchstens 128 Zeichen haben.",
             Self::Common => "Dieses Passwort ist zu bekannt. Bitte ein anderes wählen.",
@@ -69,6 +77,11 @@ impl Weakness {
             Self::Mismatch => "Die beiden Passwörter stimmen nicht überein.",
         }
     }
+}
+
+/// Enthält der Text ein Zeichen, das weder Buchstabe noch Ziffer ist?
+fn has_special(password: &str) -> bool {
+    password.chars().any(|c| !c.is_alphanumeric())
 }
 
 /// Prüft ein neues Passwort gegen die Regeln.
@@ -83,18 +96,29 @@ pub fn check_new(password: &str, repeat: &str, username: &str) -> Result<(), Wea
     if chars > MAX_CHARS {
         return Err(Weakness::TooLong);
     }
+    if password.chars().any(char::is_whitespace) {
+        return Err(Weakness::Space);
+    }
+    if !has_special(password) {
+        return Err(Weakness::NoSpecial);
+    }
     if password != repeat {
         return Err(Weakness::Mismatch);
     }
+    check_guessable(password)?;
+    let lower = Zeroizing::new(password.to_lowercase());
+    let name = username.to_lowercase();
+    if (name.chars().count() >= 3 && lower.contains(&name)) || names_app(password) {
+        return Err(Weakness::ContainsName);
+    }
+    Ok(())
+}
+
+/// Gemeinsam mit der Tresor-Passphrase: häufig oder nur ein Zeichen.
+pub fn check_guessable(password: &str) -> Result<(), Weakness> {
     let lower = Zeroizing::new(password.to_lowercase());
     if COMMON.contains(lower.as_str()) {
         return Err(Weakness::Common);
-    }
-    let name = username.to_lowercase();
-    if (name.chars().count() >= 3 && lower.contains(&name))
-        || APP_NAMES.iter().any(|app| lower.contains(app))
-    {
-        return Err(Weakness::ContainsName);
     }
     let mut it = password.chars();
     if let Some(first) = it.next()
@@ -103,6 +127,12 @@ pub fn check_new(password: &str, repeat: &str, username: &str) -> Result<(), Wea
         return Err(Weakness::Repetitive);
     }
     Ok(())
+}
+
+/// Name der App in einem Text?
+pub fn names_app(password: &str) -> bool {
+    let lower = Zeroizing::new(password.to_lowercase());
+    APP_NAMES.iter().any(|app| lower.contains(app))
 }
 
 fn hasher() -> Argon2<'static> {
@@ -218,7 +248,7 @@ mod tests {
 
     #[test]
     fn rules() {
-        let good = "grüne Tasse auf dem Tisch";
+        let good = "grüne-Tasse-auf-dem-Tisch";
         assert_eq!(check_new(good, good, "anna"), Ok(()));
         assert_eq!(check_new("kurz", "kurz", "anna"), Err(Weakness::TooShort));
         let long = "a".repeat(129) + "b";
@@ -227,19 +257,26 @@ mod tests {
         assert_eq!(check_new(&big, &big, "anna"), Err(Weakness::TooLong));
         assert_eq!(check_new(good, "anders", "anna"), Err(Weakness::Mismatch));
         assert_eq!(
-            check_new("123456789123456", "123456789123456", "anna"),
+            check_new("Butterfly!", "Butterfly!", "anna"),
             Err(Weakness::Common)
         );
-        assert_eq!(
-            check_new("ZXCVBNMQWERTYUIOP", "ZXCVBNMQWERTYUIOP", "anna"),
-            Err(Weakness::Common)
-        );
-        let named = "meine Anna ist die Beste";
+        assert_eq!(check_guessable("ZXCVBNMQWERTYUIOP"), Err(Weakness::Common));
+        // Genau zehn Zeichen mit Sonderzeichen reichen, neun oder keins nicht.
+        assert_eq!(check_new("Tasse#4711", "Tasse#4711", "anna"), Ok(()));
+        let short = "Tasse#471";
+        assert_eq!(check_new(short, short, "anna"), Err(Weakness::TooShort));
+        let plain = "grüneTasse4711";
+        assert_eq!(check_new(plain, plain, "anna"), Err(Weakness::NoSpecial));
+        // Leerzeichen sind gesperrt, auch am Rand und als geschütztes.
+        for spaced in ["grüne Tasse!", " Tasse#4711", "Tasse#\u{a0}4711"] {
+            assert_eq!(check_new(spaced, spaced, "anna"), Err(Weakness::Space));
+        }
+        let named = "meine-Anna-ist-die-Beste";
         assert_eq!(check_new(named, named, "anna"), Err(Weakness::ContainsName));
-        for app in ["Mein Katzalog Passwort", "Mein Knowledgebase Passwort"] {
+        for app in ["Mein-Katzalog-Passwort", "Mein-Knowledgebase-Passwort"] {
             assert_eq!(check_new(app, app, "bob"), Err(Weakness::ContainsName));
         }
-        let rep = "ü".repeat(16);
+        let rep = "#".repeat(16);
         assert_eq!(check_new(&rep, &rep, "anna"), Err(Weakness::Repetitive));
     }
 

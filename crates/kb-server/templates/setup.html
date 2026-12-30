@@ -51,8 +51,8 @@
       <input name="display_name" value="{{ v.display_name }}" maxlength="64" autocomplete="name">
     </label>
     <label>Passwort
-      <input name="password" type="password" autocomplete="new-password" minlength="{{ min_password }}" maxlength="128" required data-strength="pw-meter">
-      <span class="meter" id="pw-meter" aria-live="polite"><span class="meter-bar"></span><span class="meter-text">Mindestens {{ min_password }} Zeichen. Ein Satz aus mehreren Wörtern ist stark und gut zu merken.</span></span>
+      <input name="password" type="password" autocomplete="new-password" minlength="{{ min_password }}" maxlength="128" required data-special data-strength="pw-meter">
+      <span class="meter" id="pw-meter" aria-live="polite"><span class="meter-bar"></span><span class="meter-text">Mindestens {{ min_password }} Zeichen und ein Sonderzeichen, keine Leerzeichen.</span></span>
     </label>
     <label>Passwort wiederholen
       <input name="password2" type="password" autocomplete="new-password" minlength="{{ min_password }}" maxlength="128" required>

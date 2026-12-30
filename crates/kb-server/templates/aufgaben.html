@@ -1,31 +1,11 @@
 {% extends "base.html" %}
 {% block title %}Meine Aufgaben{% endblock %}
 {% block content %}
-<h1>Meine Aufgaben</h1>
-<p class="lead">Offene Karten aus allen Boards, die du sehen darfst.</p>
+<h1>Kanban</h1>
 {%- let tab = "meine" %}
 {% include "aufgaben_tabs.html" %}
 {%- if let Some(n) = notice %}
 <p class="ok" role="status">{{ n }}</p>
-{%- endif %}
-{%- if !asked.rows.is_empty() %}
-<section class="card">
-  <h2>Neu für dich <span class="badge">{{ asked.rows.len() }}{% if asked.more %}+{% endif %}</span></h2>
-  <ul class="link-list">
-    {%- for a in asked.rows %}
-    {%- let t = a.task %}
-    <li>
-      <span>{% include "aufgabe.html" %}{% if let Some(b) = a.by %} <span class="hint">· zugewiesen von {{ b }}</span>{% endif %}</span>
-      <form method="post" action="/karte/{{ t.id }}/antwort" class="row-buttons">
-        <input type="hidden" name="csrf" value="{{ csrf }}">
-        <input type="hidden" name="from" value="aufgaben">
-        <button name="accept" value="ja" class="btn">Annehmen<span class="sr-only">: {{ t.title }}</span></button>
-        <button name="accept" value="nein" class="btn-quiet">Ablehnen<span class="sr-only">: {{ t.title }}</span></button>
-      </form>
-    </li>
-    {%- endfor %}
-  </ul>
-</section>
 {%- endif %}
 <section class="card">
   <h2><span class="icon icon-aufgaben" aria-hidden="true"></span>Aktiv{% if !active.rows.is_empty() %} <span class="badge">{{ active.rows.len() }}{% if active.more %}+{% endif %}</span>{% endif %}</h2>
@@ -73,7 +53,7 @@
     {%- let t = a.task %}
     <li>
       <span>{% include "aufgabe.html" %}</span>
-      <span class="answer">{{ a.person.name }}<br><span class="badge{% if a.answer == Answer::Declined %} warn{% endif %}">{{ a.answer.label() }}</span></span>
+      <span class="answer">{{ a.person.name }}</span>
     </li>
     {%- endfor %}
   </ul>

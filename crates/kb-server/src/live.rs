@@ -1,4 +1,4 @@
-//! Live-Aktualisierung: Offene Seiten von Boards, Büchern, Karten und Notizen erfahren,
+//! Live-Aktualisierung: Offene Seiten von Boards, Karten und Notizen erfahren,
 //! dass sich etwas geändert hat und wer gerade bearbeitet (Server-Sent Events).
 //!
 //! Eine Meldung enthält nie Inhalte, nur einen Zähler und die Namen der
@@ -32,7 +32,7 @@ use tokio::sync::{mpsc, watch};
 
 use crate::{
     app::AppState,
-    boards, books, cards,
+    boards, cards,
     db::{Db, DbError},
     notes,
     session::{self, Current, Lifetime},
@@ -194,17 +194,16 @@ impl Drop for Editing {
 #[derive(Debug, Clone, Copy)]
 enum Subject {
     Board(i64),
-    Book(i64),
     Card(i64),
     Note(i64),
 }
 
 impl Subject {
-    /// Eintrag, den man bearbeiten kann. Boards, Bücher und Einträge haben
+    /// Eintrag, den man bearbeiten kann. Boards und Einträge haben
     /// getrennte Nummern.
     fn entry(self) -> Option<i64> {
         match self {
-            Self::Board(_) | Self::Book(_) => None,
+            Self::Board(_) => None,
             Self::Card(id) | Self::Note(id) => Some(id),
         }
     }
@@ -214,9 +213,6 @@ impl Subject {
         Ok(match self {
             Self::Board(id) => {
                 boards::get(c, user, id, Role::Read)?.map(|b| (b.revision, b.space.role))
-            }
-            Self::Book(id) => {
-                books::get(c, user, id, Role::Read)?.map(|b| (b.revision, b.space.role))
             }
             Self::Card(id) => {
                 cards::get(c, user, id, Role::Read)?.map(|k| (k.revision, k.board.space.role))
@@ -464,16 +460,6 @@ pub async fn board(
     Query(q): Query<LiveQuery>,
 ) -> Response {
     stream(&state, current, Subject::Board(id), &q).await
-}
-
-/// Strom für ein Buch.
-pub async fn book(
-    State(state): State<Arc<AppState>>,
-    Extension(current): Extension<Current>,
-    Path(id): Path<i64>,
-    Query(q): Query<LiveQuery>,
-) -> Response {
-    stream(&state, current, Subject::Book(id), &q).await
 }
 
 /// Strom für eine Karte.

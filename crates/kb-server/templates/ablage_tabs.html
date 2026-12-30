@@ -1,6 +1,8 @@
 {#- Reiter der Ablage. Erwartet: tab, layout. -#}
-<nav class="tabs" aria-label="Ansicht">
+<nav class="tabs" aria-label="Ablage">
+  <a href="/bereiche"{% if tab == "ordner" %} aria-current="page"{% endif %}>Ordner</a>
+  <a href="/notizen"{% if tab == "notizen" %} aria-current="page"{% endif %}>Notizen</a>
+  <a href="/ablage/galerie"{% if tab == "galerie" %} aria-current="page"{% endif %}>Galerie</a>
   <a href="/ablage"{% if tab == "hochladen" %} aria-current="page"{% endif %}>Hochladen</a>
   <a href="/ablage/sortieren"{% if tab == "sortieren" %} aria-current="page"{% endif %}>Später sortieren{% if let Some(n) = layout.unsorted %} <span class="count">{{ n }}</span>{% endif %}</a>
-  <a href="/ablage/galerie"{% if tab == "galerie" %} aria-current="page"{% endif %}>Galerie</a>
 </nav>

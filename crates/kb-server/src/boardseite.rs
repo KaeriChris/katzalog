@@ -16,9 +16,8 @@ use serde::Deserialize;
 
 use crate::{
     app::AppState,
-    aufgaben,
     boards::{self, DEFAULT_LISTS, Outcome, Refused},
-    cards::{self, Row},
+    cards::{self, Archived, Row},
     db::DbError,
     eintrag::space_label,
     live::LiveView,
@@ -28,7 +27,7 @@ use crate::{
     session::Current,
     spaces::{Denied, Role},
     suche::german_date,
-    teamboard,
+    token,
 };
 
 /// Diese Kopfzeile schickt board.js mit; die Antwort ist dann nur ein Status
@@ -55,8 +54,6 @@ struct ListView {
     id: i64,
     title: String,
     cards: Vec<CardView>,
-    /// Für verliehene Geräte.
-    loans: bool,
     /// Vor dieser Liste landet sie bei „nach links“.
     left: Option<i64>,
     /// Bei „nach rechts“; `Some(None)`: ganz ans Ende.
@@ -70,16 +67,11 @@ struct BoardPage {
     csrf: String,
     id: i64,
     title: String,
-    space_id: i64,
     space_name: String,
+    /// Team-Board: Name und Listen stehen fest.
+    team: bool,
     lists: Vec<ListView>,
     can_write: bool,
-    /// Ist das das Team-Board? Dann stehen Name und Listen fest.
-    team: bool,
-    /// Gruppe, die es bearbeitet.
-    group: Option<String>,
-    /// Reiter „Team-Übersicht“ zeigen?
-    team_view: bool,
     live: LiveView,
     notice: Option<&'static str>,
 }
@@ -108,12 +100,12 @@ pub fn refused(state: &AppState, current: &Current, r: Refused, script: bool) ->
         Refused::Denied(Denied::NotFound) => (
             StatusCode::NOT_FOUND,
             "Nicht gefunden",
-            "Dieses Board, dieses Buch oder diese Karte gibt es nicht, oder du hast keinen Zugriff.",
+            "Dieses Board oder diese Karte gibt es nicht, oder du hast keinen Zugriff.",
         ),
         Refused::Denied(Denied::Forbidden) => (
             StatusCode::FORBIDDEN,
             "Kein Zugriff",
-            "Dafür brauchst du in diesem Bereich die Rolle „Schreiben“. Auf dem Team-Board darf das nur die Gruppe, die es bearbeitet.",
+            "Dafür brauchst du in diesem Bereich die Rolle „Schreiben“.",
         ),
         Refused::No(m) => (StatusCode::UNPROCESSABLE_ENTITY, "Nicht gespeichert", m),
     };
@@ -211,7 +203,7 @@ pub async fn new_page(
     };
     pages::render_status(
         &NewPage {
-            layout: notiz::layout(&state, &current),
+            layout: layout(&state, &current),
             csrf: current.csrf.clone(),
             space: q.space(&targets),
             targets,
@@ -260,7 +252,6 @@ fn list_views(lists: Vec<boards::List>, cards: Vec<Row>) -> Vec<ListView> {
             id: l.id,
             title: l.title,
             cards: Vec::new(),
-            loans: l.loans,
             left: i.checked_sub(1).and_then(|p| ids.get(p).copied()),
             right: (i + 1 < ids.len()).then(|| ids.get(i + 2).copied()),
         })
@@ -277,13 +268,141 @@ fn list_views(lists: Vec<boards::List>, cards: Vec<Row>) -> Vec<ListView> {
     out
 }
 
-/// Das Team-Board gehört zu den Aufgaben, andere Boards zum Arbeitsbereich.
-pub fn layout(state: &AppState, current: &Current, team: bool) -> Layout {
-    if team {
-        Layout::new(state, Some(Section::Aufgaben), current)
-    } else {
-        notiz::layout(state, current)
+/// Boards und Karten gehören zu „Kanban“.
+pub fn layout(state: &AppState, current: &Current) -> Layout {
+    Layout::new(state, Some(Section::Kanban), current)
+}
+
+/// Board in der Liste.
+#[derive(Debug)]
+struct BoardRow {
+    id: i64,
+    title: String,
+    space: String,
+    open: i64,
+    when: String,
+}
+
+#[derive(Template)]
+#[template(path = "boards.html")]
+struct ListPage {
+    layout: Layout,
+    boards: Vec<BoardRow>,
+    notice: Option<&'static str>,
+}
+
+/// Reiter „Weitere Boards“: alle außer dem Team-Board, zuletzt geänderte zuerst.
+pub async fn list(
+    State(state): State<Arc<AppState>>,
+    Extension(current): Extension<Current>,
+    Query(q): Query<Notice>,
+) -> Response {
+    let Some(db) = state.store.db() else {
+        return StatusCode::SERVICE_UNAVAILABLE.into_response();
+    };
+    let uid = current.user.id;
+    // Gemeinsame Ablage und privater Bereich, mehr gibt es nicht.
+    let load = move |c: &mut Connection| boards::recent(c, uid, None, 2 * boards::MAX_BOARDS);
+    let rows = match db.call(load).await {
+        Ok(r) => r,
+        Err(e) => return db_error(&e),
+    };
+    pages::render(&ListPage {
+        layout: layout(&state, &current),
+        boards: rows
+            .into_iter()
+            .map(|b| BoardRow {
+                id: b.id,
+                title: b.title,
+                space: space_label(b.private, &b.space_name),
+                open: b.open,
+                when: token::format_utc(b.updated_at),
+            })
+            .collect(),
+        notice: (q.ok.as_deref() == Some("board-weg")).then_some("Board gelöscht."),
+    })
+}
+
+/// Reiter „Team-Board“: führt zum Board.
+pub async fn team(State(state): State<Arc<AppState>>) -> Response {
+    let Some(db) = state.store.db() else {
+        return StatusCode::SERVICE_UNAVAILABLE.into_response();
+    };
+    match db.call(|c| boards::team_id(c)).await {
+        Ok(id) => Redirect::to(&format!("/board/{id}")).into_response(),
+        Err(e) => db_error(&e),
     }
+}
+
+#[derive(Template)]
+#[template(path = "archiv.html")]
+struct ArchivePage {
+    layout: Layout,
+    csrf: String,
+    rows: Vec<ArchiveRow>,
+    /// Vorige und nächste Seite.
+    newer: Option<i64>,
+    older: Option<i64>,
+    notice: Option<&'static str>,
+}
+
+/// Zeile im Archiv.
+#[derive(Debug)]
+struct ArchiveRow {
+    card: Archived,
+    when: String,
+}
+
+/// Seite des Archivs, ab 1.
+#[derive(Debug, Deserialize)]
+pub struct ArchiveQuery {
+    seite: Option<String>,
+    ok: Option<String>,
+}
+
+/// Archiv des Team-Boards.
+pub async fn archive(
+    State(state): State<Arc<AppState>>,
+    Extension(current): Extension<Current>,
+    Query(q): Query<ArchiveQuery>,
+) -> Response {
+    let Some(db) = state.store.db() else {
+        return StatusCode::SERVICE_UNAVAILABLE.into_response();
+    };
+    let number = |s: &str| s.parse().ok().filter(|n| (1..=1_000_000).contains(n));
+    let page: i64 = q.seite.as_deref().and_then(number).unwrap_or(1);
+    let uid = current.user.id;
+    let loaded = db
+        .call(move |c| {
+            let id = boards::team_id(c)?;
+            Ok(match boards::get(c, uid, id, Role::Read)? {
+                Ok(b) => Ok(cards::archived(c, b.id, page - 1)?),
+                Err(d) => Err(d),
+            })
+        })
+        .await;
+    let mut rows = match loaded {
+        Ok(Ok(v)) => v,
+        Ok(Err(d)) => return refused(&state, &current, d.into(), false),
+        Err(e) => return db_error(&e),
+    };
+    let max = usize::try_from(cards::ARCHIVE_PAGE).unwrap_or(usize::MAX);
+    let more = rows.len() > max;
+    rows.truncate(max);
+    pages::render(&ArchivePage {
+        layout: layout(&state, &current),
+        csrf: current.csrf.clone(),
+        rows: rows
+            .into_iter()
+            .map(|card| ArchiveRow {
+                when: token::format_utc(card.archived_at),
+                card,
+            })
+            .collect(),
+        newer: (page > 1).then_some(page - 1),
+        older: more.then_some(page + 1),
+        notice: (q.ok.as_deref() == Some("zurueck")).then_some("Zurück auf dem Board."),
+    })
 }
 
 /// Board ansehen.
@@ -300,34 +419,23 @@ pub async fn page(
     let loaded = db
         .call(move |c| {
             Ok(match boards::get(c, uid, id, Role::Read)? {
-                Ok(b) => {
-                    let group = if b.space.team {
-                        teamboard::group_name(c)?
-                    } else {
-                        None
-                    };
-                    let lists = boards::lists(c, id)?;
-                    Ok((b, lists, cards::on_board(c, uid, id)?, group))
-                }
+                Ok(b) => Ok((b, boards::lists(c, id)?, cards::on_board(c, uid, id)?)),
                 Err(d) => Err(d),
             })
         })
         .await;
-    let (board, lists, cards, group) = match loaded {
+    let (board, lists, cards) = match loaded {
         Ok(Ok(v)) => v,
         Ok(Err(d)) => return refused(&state, &current, d.into(), false),
         Err(e) => return db_error(&e),
     };
     pages::render_status(
         &BoardPage {
-            layout: layout(&state, &current, board.space.team),
+            layout: layout(&state, &current),
             csrf: current.csrf.clone(),
             id,
-            team: board.space.team,
-            group,
-            team_view: aufgaben::sees_team(&current),
             title: board.title,
-            space_id: board.space.id,
+            team: board.team,
             space_name: space_label(board.space.is_private(), &board.space.name),
             lists: list_views(lists, cards),
             can_write: board.space.role >= Role::Write,
@@ -374,7 +482,7 @@ pub async fn delete(
     match res.await {
         Ok(()) => {
             tracing::info!(board = id, by = %current.user.username, "Board gelöscht");
-            done(false, "/arbeitsbereich?ok=board-weg")
+            done(false, "/boards?ok=board-weg")
         }
         Err(r) => r,
     }

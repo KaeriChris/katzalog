@@ -4,7 +4,7 @@
 {%- if let Some(url) = layout.back %}
 <p class="crumbs"><a href="{{ url }}">← Zurück zur Suche</a></p>
 {%- endif %}
-<p class="crumbs">{% if card.board.space.team %}<a href="/aufgaben">Aufgaben</a>{% else %}<a href="/arbeitsbereich">Arbeitsbereich</a> › <a href="/bereiche/{{ card.board.space.id }}">{{ space_name }}</a>{% endif %} › <a href="/board/{{ card.board.id }}#liste-{{ card.list_id }}">{{ card.board.title }}</a></p>
+<p class="crumbs">{% if !card.board.team %}<a href="/boards">Weitere Boards</a> › {{ space_name }} › {% endif %}<a href="/board/{{ card.board.id }}#liste-{{ card.list_id }}">{{ card.board.title }}</a></p>
 <h1 class="entry-title">{{ card.entry.title }}</h1>
 <p class="lead">Karte in „{{ self.list_title() }}“ · angelegt {{ created }}{% if let Some(u) = updated %} · geändert {{ u }}{% endif %}{% if layout.similar %} · <a href="/karte/{{ id }}/aehnlich">Ähnliche Einträge</a>{% endif %}</p>
 {%- if let Some(n) = notice %}
@@ -16,28 +16,15 @@
 {%- let l = live %}
 {% include "live.html" %}
 {%- if let Some(a) = archived %}
-<div class="note-box" role="status">
-  <p>Im Archiv seit {{ a }}. Hier lässt sich nichts ändern.</p>
-  {%- if can_restore %}
+<div class="card" role="status">
+  <p>Im Archiv seit {{ a }}. Auf dem Board und bei den Aufgaben fehlt die Karte so lange.</p>
+  {%- if can_write %}
   <form method="post" action="/karte/{{ id }}/archiv">
     <input type="hidden" name="csrf" value="{{ csrf }}">
-    <button name="on" value="nein" class="btn-quiet">{% if card.loan.is_some() %}Doch nicht zurück{% else %}Zurückholen{% endif %}</button>
+    <button name="on" value="nein" class="btn-quiet">Zurückholen</button>
   </form>
   {%- endif %}
 </div>
-{#- Wird die Karte beim Schreiben archiviert, geht der Text nicht verloren. #}
-{%- if draft.error.is_some() || new_comment.error.is_some() %}
-<section class="card stack" id="entwurf">
-  <h2>Nicht gespeichert</h2>
-  {%- if let Some(e) = new_comment.error %}
-  <p class="alert" role="alert">{{ e }}</p>
-  {%- endif %}
-  <label>Dein Text zum Kopieren
-    <textarea rows="8" readonly>
-{# Der Browser verwirft den ersten Zeilenumbruch im Feld. #}{% if draft.error.is_some() %}{{ draft.body }}{% else %}{{ new_comment.body }}{% endif %}</textarea>
-  </label>
-</section>
-{%- endif %}
 {%- endif %}
 <div class="split">
 <div>
@@ -50,17 +37,13 @@
   <div class="note-body">{{ html|safe }}</div>
   {%- endif %}
   {%- if can_write %}
-  <details class="more" data-live-edit{% if draft.error.is_some() %} open{% endif %}><summary>{% if card.loan.is_some() %}Beschreibung{% else %}Titel und Beschreibung{% endif %} bearbeiten</summary>
+  <details class="more" data-live-edit{% if draft.error.is_some() %} open{% endif %}><summary>Titel und Beschreibung bearbeiten</summary>
     <form method="post" action="/karte/{{ id }}" class="stack"{% if draft.error.is_some() %} data-unsaved{% endif %}>
       <input type="hidden" name="csrf" value="{{ csrf }}">
       <input type="hidden" name="stand" value="{{ draft.stand }}">
-      {%- if card.loan.is_some() %}
-      <input type="hidden" name="title" value="{{ draft.title }}">
-      {%- else %}
       <label>Titel
         <input name="title" value="{{ draft.title }}" maxlength="200" required autocomplete="off">
       </label>
-      {%- endif %}
       <label>Beschreibung (Markdown, optional)
         <textarea name="body" rows="10" maxlength="{{ max }}">
 {# Der Browser verwirft den ersten Zeilenumbruch im Feld. #}{{ draft.body }}</textarea>
@@ -79,17 +62,15 @@
   <ul class="check-list">
     {%- for k in checks %}
     <li{% if k.done %} class="is-done"{% endif %}>
-      {%- if can_work %}
+      {%- if can_write %}
       <form method="post" action="/karte/{{ id }}/checkliste/{{ k.id }}">
         <input type="hidden" name="csrf" value="{{ csrf }}">
         <button name="done" value="{% if k.done %}nein{% else %}ja{% endif %}" class="check-toggle" role="checkbox" aria-checked="{{ k.done }}"><span aria-hidden="true">{% if k.done %}☑{% else %}☐{% endif %}</span> <span class="check-text">{{ k.text }}</span></button>
       </form>
-      {%- if can_write %}
       <form method="post" action="/karte/{{ id }}/checkliste/{{ k.id }}/loeschen">
         <input type="hidden" name="csrf" value="{{ csrf }}">
         <button type="submit" class="tag-remove" aria-label="Punkt „{{ k.text }}“ löschen">×</button>
       </form>
-      {%- endif %}
       {%- else %}
       <span class="check-toggle">{% if k.done %}☑<span class="sr-only"> erledigt:</span>{% else %}☐<span class="sr-only"> offen:</span>{% endif %} <span class="check-text">{{ k.text }}</span></span>
       {%- endif %}
@@ -177,7 +158,7 @@
     {%- endfor %}
   </ol>
   {%- endif %}
-  {%- if can_work %}
+  {%- if can_write %}
   <form method="post" action="/karte/{{ id }}/kommentare" class="stack" id="neuer-kommentar"{% if new_comment.error.is_some() %} data-unsaved{% endif %}>
     <input type="hidden" name="csrf" value="{{ csrf }}">
     {%- if let Some(e) = new_comment.error %}
@@ -194,45 +175,26 @@
 </div>
 
 <div>
-{%- if let Some(v) = card.loan %}
-<section class="card" id="verleih">
-  <h2>Verleih</h2>
-  <dl class="facts">
-    <dt>Art</dt><dd>{{ v.kind }}</dd>
-    <dt>Gerätenummer</dt><dd>{{ v.number }}</dd>
-    <dt>Ausgeliehen von</dt><dd>{{ v.borrower }}</dd>
-    {%- if let Some(d) = lent %}
-    <dt>Verliehen</dt><dd>{{ d }}</dd>
-    {%- endif %}
-    <dt>Geschätzte Dauer</dt><dd>{{ v.amount }} {{ v.unit.label() }}</dd>
-  </dl>
-  {%- if can_write %}
-  <p class="button-row"><a class="btn-quiet" href="/karte/{{ id }}/verleih">Ändern oder verlängern</a></p>
-  {%- endif %}
-</section>
-{%- endif %}
 <section class="card">
   <h2>Stand</h2>
-  <p>{% if card.done_at.is_some() %}<span class="badge">{% if card.loan.is_some() %}zurückgegeben{% else %}erledigt{% endif %}</span>{% else %}{% if card.loan.is_some() %}Verliehen{% else %}Offen{% endif %}{% endif %}
-    {%- if let Some(d) = due %} · {% if card.overdue %}<span class="badge warn">überfällig seit {{ d }}</span>{% else %}{% if card.loan.is_some() %}bis{% else %}Termin{% endif %} {{ d }}{% endif %}{% endif %}</p>
-  {%- if can_work %}
+  <p>{% if card.done_at.is_some() %}<span class="badge">erledigt</span>{% else %}Offen{% endif %}
+    {%- if let Some(d) = due %} · {% if card.overdue %}<span class="badge warn">überfällig seit {{ d }}</span>{% else %}Termin {{ d }}{% endif %}{% endif %}</p>
+  {%- if can_write %}
   <form method="post" action="/karte/{{ id }}/erledigt">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     {%- if card.done_at.is_some() %}
     <button name="done" value="nein" class="btn-quiet">Wieder öffnen</button>
     {%- else %}
-    <button name="done" value="ja" class="btn">{% if card.loan.is_some() %}Zurückgegeben{% else %}Als erledigt markieren{% endif %}</button>
+    <button name="done" value="ja" class="btn">Als erledigt markieren</button>
     {%- endif %}
   </form>
-  {%- endif %}
-  {%- if can_write && card.loan.is_none() %}
   <form method="post" action="/karte/{{ id }}/termin" class="inline-form">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <label>Termin <input type="date" name="date" value="{{ card.due.as_deref().unwrap_or_default() }}"></label>
     <button type="submit" class="btn-quiet">Speichern</button>
   </form>
   <p class="hint">Leeres Datum: kein Termin.</p>
-  {%- if card.board.space.team %}
+  {%- if card.board.team && archived.is_none() %}
   <form method="post" action="/karte/{{ id }}/archiv">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <button name="on" value="ja" class="btn-quiet">Ins Archiv</button>
@@ -249,7 +211,7 @@
   <ul class="plain-list">
     {%- for m in members %}
     {%- let p = m.person %}
-    <li class="who">{% include "person.html" %} <span>{{ p.name }}{% if m.answer != Answer::Accepted || m.by.is_some() %} <span class="hint">{{ m.answer.label() }}{% if let Some(b) = m.by %} · zugewiesen von {{ b }}{% endif %}</span>{% endif %}</span>
+    <li class="who">{% include "person.html" %} <span>{{ p.name }}{% if let Some(b) = m.by %} <span class="hint">zugewiesen von {{ b }}</span>{% endif %}</span>
       {%- if can_write %}
       <form method="post" action="/karte/{{ id }}/zustaendig" class="inline">
         <input type="hidden" name="csrf" value="{{ csrf }}">
@@ -260,26 +222,6 @@
     </li>
     {%- endfor %}
   </ul>
-  {%- endif %}
-  {%- if let Some(a) = my_answer %}
-  {%- if card.done_at.is_none() && archived.is_none() %}
-  <form method="post" action="/karte/{{ id }}/antwort" class="button-row">
-    <input type="hidden" name="csrf" value="{{ csrf }}">
-    {%- if *a != Answer::Accepted %}
-    <button name="accept" value="ja" class="btn">Annehmen</button>
-    {%- endif %}
-    {%- if *a != Answer::Declined %}
-    <button name="accept" value="nein" class="btn-quiet">Ablehnen</button>
-    {%- endif %}
-  </form>
-  {%- endif %}
-  {%- endif %}
-  {%- if can_take %}
-  <form method="post" action="/karte/{{ id }}/zustaendig">
-    <input type="hidden" name="csrf" value="{{ csrf }}">
-    <input type="hidden" name="user" value="{{ me }}">
-    <button name="on" value="ja" class="btn">Übernehmen</button>
-  </form>
   {%- endif %}
   {%- if can_write && !others.is_empty() %}
   <form method="post" action="/karte/{{ id }}/zustaendig" class="inline-form">
@@ -293,20 +235,6 @@
     </label>
     <button name="on" value="ja" class="btn-quiet">Zuweisen</button>
   </form>
-  {%- if !groups.is_empty() %}
-  <form method="post" action="/karte/{{ id }}/gruppe" class="inline-form">
-    <input type="hidden" name="csrf" value="{{ csrf }}">
-    <label>Ganze Gruppe
-      <select name="group">
-        {%- for (gid, name) in groups %}
-        <option value="{{ gid }}">{{ name }}</option>
-        {%- endfor %}
-      </select>
-    </label>
-    <button type="submit" class="btn-quiet">Zuweisen</button>
-  </form>
-  <p class="hint">Dabei sind nur die, die diesen Bereich lesen dürfen.</p>
-  {%- endif %}
   {%- endif %}
 </section>
 
@@ -372,6 +300,7 @@
 </section>
 
 {%- if can_write %}
+{%- if archived.is_none() %}
 <section class="card">
   <h2>Verschieben</h2>
   <form method="post" action="/karte/{{ id }}/verschieben" class="stack">
@@ -379,9 +308,7 @@
     <label>Liste
       <select name="list">
         {%- for l in lists %}
-        {%- if l.loans == card.loan.is_some() %}
         <option value="{{ l.id }}"{% if l.id == card.list_id %} selected{% endif %}>{{ l.title }}</option>
-        {%- endif %}
         {%- endfor %}
       </select>
     </label>
@@ -395,7 +322,6 @@
   </form>
 </section>
 {%- endif %}
-{%- if can_write || can_restore %}
 <section class="card">
   <h2>Löschen</h2>
   <form method="post" action="/karte/{{ id }}/loeschen" class="stack">

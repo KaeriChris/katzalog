@@ -39,6 +39,8 @@ pub const PAST: &str = "Dieser Zeitpunkt ist schon vorbei.";
 pub const NO_DATE_LEFT: &str = "Bis zum Enddatum gibt es keinen Termin mehr.";
 pub const CARD_DONE: &str =
     "Erledigte Karten erinnern nicht. Bitte die Karte zuerst wieder öffnen.";
+pub const CARD_ARCHIVED: &str =
+    "Karten im Archiv erinnern nicht. Bitte die Karte zuerst zurückholen.";
 pub const GONE: &str = "Diese Erinnerung ist schon abgehakt.";
 
 /// Eine Erinnerung zum Anzeigen.
@@ -170,7 +172,7 @@ pub fn upcoming(c: &Connection, user: i64) -> Result<Vec<Item>, DbError> {
         "SELECT {ITEM_COLS}, {RULE_COLS} FROM reminders r {ITEM_FROM} \
          WHERE r.next_at IS NOT NULL AND {OPEN} AND e.space_id IN ({}) \
            AND (r.created_by = ?1 OR (r.for_all = 1 AND EXISTS (SELECT 1 FROM card_members m \
-                WHERE m.card_id = r.card_id AND m.user_id = ?1 AND m.state <> 'declined'))) \
+                WHERE m.card_id = r.card_id AND m.user_id = ?1))) \
          ORDER BY r.paused, r.next_at, r.id LIMIT {MAX_LISTED}",
         spaces::READABLE_IDS_SQL
     ))?;
@@ -205,11 +207,11 @@ pub fn create(
         Ok(k) => k,
         Err(d) => return Ok(Err(d.into())),
     };
+    if card.archived_at.is_some() {
+        return Ok(Err(Refused::No(CARD_ARCHIVED)));
+    }
     if card.done_at.is_some() {
         return Ok(Err(Refused::No(CARD_DONE)));
-    }
-    if card.archived_at.is_some() {
-        return Ok(Err(Refused::No(cards::ARCHIVED)));
     }
     // Vergangene, die nur noch jemand abhaken muss, zählen nicht: Löschen ließen sie sich nicht.
     let have: i64 = tx.query_row(
@@ -400,13 +402,13 @@ pub fn snooze(c: &Connection, user: i64, id: i64, later: Later, now: i64) -> Out
 }
 
 /// Nimmt gemeinsame Erinnerungen einer Karte aus der Liste von `user`, der
-/// ablehnt oder nicht mehr zuständig ist. War es die letzte zuständige Person,
+/// nicht mehr zuständig ist. War es die letzte zuständige Person,
 /// bekommt sie, wer die Erinnerung angelegt hat, wie in [`recipients`]; sonst
 /// ginge der Termin verloren.
 pub fn forget_shared(c: &Connection, user: i64, card: i64) -> Result<(), DbError> {
     let others: bool = c.query_row(
         "SELECT EXISTS (SELECT 1 FROM card_members m JOIN users u ON u.id = m.user_id \
-         WHERE m.card_id = ?1 AND m.user_id <> ?2 AND m.state <> 'declined' AND u.disabled = 0)",
+         WHERE m.card_id = ?1 AND m.user_id <> ?2 AND u.disabled = 0)",
         [card, user],
         |r| r.get(0),
     )?;
@@ -463,8 +465,8 @@ const TICK: Duration = Duration::from_secs(20);
 /// So viele je Durchgang, damit die Datenbank dazwischen frei wird.
 const BATCH: i64 = 200;
 
-/// Wer an diesen Termin erinnert wird. Für alle: alle Zuständigen, die nicht
-/// abgelehnt haben; gibt es keine, die Person, die sie angelegt hat, damit der
+/// Wer an diesen Termin erinnert wird. Für alle: alle Zuständigen;
+/// gibt es keine, die Person, die sie angelegt hat, damit der
 /// Termin nicht verloren geht.
 fn recipients(
     c: &Connection,
@@ -477,7 +479,7 @@ fn recipients(
     if for_all {
         let mut stmt = c.prepare(
             "SELECT m.user_id FROM card_members m JOIN users u ON u.id = m.user_id \
-             WHERE m.card_id = ?1 AND m.state <> 'declined' AND u.disabled = 0",
+             WHERE m.card_id = ?1 AND u.disabled = 0",
         )?;
         for id in stmt.query_map([card], |r| r.get(0))? {
             who.push(id?);
@@ -673,7 +675,7 @@ pub(crate) mod tests {
                 Err(Refused::Denied(Denied::Forbidden))
             );
             // Wer ablehnt, wird nicht mehr erinnert.
-            cards::answer(c, w.bob, k, false)?.unwrap();
+            cards::assign(c, w.anna, k, w.bob, false)?.unwrap();
             assert_eq!(waiting(c, w.bob, now), 0);
             // Den schon fälligen Termin bekommt, wer die Erinnerung angelegt hat.
             assert_eq!(waiting(c, w.anna, now), 1);
