@@ -6,16 +6,15 @@ use encoding_rs::{UTF_16LE, WINDOWS_1252};
 use crate::{
     cells::{Format, Rows},
     office::{Old, Sink, blips, size_at, stream, u16_at, u32_at},
-    ooxml::{give, margin, truth},
+    ooxml::{give, truth},
 };
 
 const FORMULA: u16 = 0x0006;
 const EOF: u16 = 0x000A;
-const HEADER: u16 = 0x0014;
-const FOOTER: u16 = 0x0015;
 const DATE_MODE: u16 = 0x0022;
 const FILE_PASS: u16 = 0x002F;
 const CONTINUE: u16 = 0x003C;
+const OBJECT: u16 = 0x005D;
 const BOUND_SHEET: u16 = 0x0085;
 const MUL_RK: u16 = 0x00BD;
 const XF: u16 = 0x00E0;
@@ -30,6 +29,8 @@ const STRING: u16 = 0x0207;
 const RK: u16 = 0x027E;
 const FORMAT: u16 = 0x041E;
 const BOF: u16 = 0x0809;
+/// Art eines `OBJECT`, das zu einem Kommentar gehört.
+const NOTE: u16 = 0x0019;
 /// Fassung in `BOF`.
 const BIFF8: u16 = 0x0600;
 
@@ -223,7 +224,8 @@ impl Book {
                     }
                 }
                 XF => styles.push(u16_at(data, 2).unwrap_or(0)),
-                BOUND_SHEET => {
+                // Ausgeblendete Blätter bleiben weg.
+                BOUND_SHEET if data.get(4).is_some_and(|state| state & 3 == 0) => {
                     if let (Some(at), Some(name)) =
                         (size_at(data, 0), Bytes::new(&r.parts, 6).string::<1>())
                     {
@@ -256,6 +258,8 @@ impl Book {
         let (mut rows, mut row, mut boxes) = (Rows::default(), None, String::new());
         // Diagramme auf dem Blatt sind eigene Abschnitte darin.
         let (mut depth, mut ended) = (0u32, false);
+        // Gehört der nächste Text zu einem Kommentar?
+        let mut note = false;
         for (n, r) in records.enumerate() {
             if n % 1000 == 999 && out.late() {
                 break;
@@ -283,14 +287,8 @@ impl Book {
                         break;
                     }
                 }
-                HEADER | FOOTER if !data.is_empty() => {
-                    let text = Bytes::new(&r.parts, 0).string::<2>().unwrap_or_default();
-                    rows.text(&margin(&text));
-                    if let Some(full) = rows.end_row() {
-                        give(&full, out);
-                    }
-                }
-                TEXT_BOX => {
+                OBJECT => note = u16_at(data, 4) == Some(NOTE),
+                TEXT_BOX if !note => {
                     // Der Text steht in den Fortsetzungen, danach die Schriftwechsel.
                     let chars = u16_at(data, 10).map_or(0, usize::from);
                     if chars > 0 {
@@ -308,8 +306,7 @@ impl Book {
             out.missing();
         }
         if !boxes.is_empty() {
-            // Kommentare und Textfelder sehen hier gleich aus.
-            out.place(&format!("{spot}, Kommentar oder Textfeld"));
+            out.place(&format!("{spot}, Zeichnung"));
             out.text(&boxes);
         }
     }

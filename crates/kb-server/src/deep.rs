@@ -942,8 +942,8 @@ mod tests {
         let unread =
             |e: &&Event| matches!(e, Event::Unread(_, t, Unread::Kind) if t == "folien.pptx");
         assert_eq!(found.iter().filter(unread).count(), 1, "{found:?}");
-        let found = search(&w, w.anna, "Übergröße", Scope::Shared).await;
-        assert_eq!(hits(&found)[0].places[0].0, "Tabelle „Geheimblatt“");
+        let found = search(&w, w.anna, "Stromrechnung 7.3.2025", Scope::Shared).await;
+        assert_eq!(hits(&found)[0].places[0].0, "Tabelle „Kosten“");
     }
 
     #[tokio::test]

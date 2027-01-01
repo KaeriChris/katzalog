@@ -96,7 +96,7 @@
         "Treffer öffnen sich in einem neuen Tab. So läuft die Suche hier weiter.",
         "Wähle unter dem Suchfeld, wo gesucht wird. Weniger Dateien heißt: schneller fertig.",
         "Auch Dateien mit „Ohne Auslesen“ werden hier gelesen. Solche Treffer sind gekennzeichnet, gespeichert wird nichts.",
-        "In Excel findest du ein Datum oder einen Betrag so, wie du es schreibst: 7.3.2025 oder 1.234,50. Auch ausgeblendete Tabellenblätter und Kommentare zählen mit.",
+        "In Excel findest du ein Datum oder einen Betrag so, wie du es schreibst: 7.3.2025 oder 1.234,50.",
         "Kann die Tiefensuche eine Datei nicht lesen, steht sie am Ende in einer Liste, samt Grund."
       ]
     },

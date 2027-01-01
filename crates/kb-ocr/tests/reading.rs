@@ -181,12 +181,15 @@ fn old_word_files_are_read_with_their_pictures() {
         assert!(found.complete, "{word}");
         found.places.into_iter().next().map(|p| (p.spot, p.text))
     };
-    for word in ["Kündigung", "Birne", "Briefkopfzeile", "Nashorn", "Größe"] {
+    for word in ["Kündigung", "Birne", "Größe"] {
         let (spot, text) = place(word).unwrap();
         assert!(spot.is_empty() && text.contains(word), "{word}: {text}");
     }
     assert_eq!(place("Zählerstand").unwrap().0, "Bild");
-    assert_eq!(place("Geloeschtwort"), None);
+    // Gelöscht, Kopfzeile, Kommentar.
+    for word in ["Geloeschtwort", "Briefkopfzeile", "Nashorn"] {
+        assert_eq!(place(word), None, "{word}");
+    }
 }
 
 #[test]
@@ -205,16 +208,16 @@ fn old_excel_files_are_read_like_excel_shows_them() {
         "19",
         "01234",
         "7000",
-        "Kopfzeilenwort",
         "WAHR",
     ] {
         assert_eq!(spot(word), "Tabelle „Kosten“", "{word}");
     }
-    for word in ["Übergröße", "299"] {
-        assert_eq!(spot(word), "Tabelle „Geheimblatt“", "{word}");
-    }
-    assert!(spot("Giraffe").ends_with("Kommentar oder Textfeld"));
     assert_eq!(spot("warranty"), "Bild");
+    // Ausgeblendetes Blatt, Kommentar, Kopfzeile.
+    for word in ["Übergröße", "Giraffe", "Kopfzeilenwort"] {
+        let found = report("office", &[word], XLS);
+        assert!(!found.hit && found.complete, "{word}: {found:?}");
+    }
 }
 
 #[test]

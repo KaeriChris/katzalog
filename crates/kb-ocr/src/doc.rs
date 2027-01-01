@@ -1,7 +1,8 @@
 //! Word 97 bis 2003 (.doc, MS-DOC).
 //!
 //! Der Text liegt in Stücken im Strom `WordDocument`, hintereinander Haupttext,
-//! Fußnoten, Kopfzeilen, Kommentare, Endnoten und Textfelder. Eine Tabelle in
+//! Fußnoten, Kopfzeilen, Kommentare, Endnoten und Textfelder. Kopfzeilen und
+//! Kommentare bleiben weg. Eine Tabelle in
 //! `0Table` oder `1Table` nennt die Stücke.
 
 use std::ops::Range;
@@ -63,7 +64,11 @@ pub fn read(file: &mut Old<'_>, out: &mut impl Sink) -> Result<(), String> {
         }
     }
     out.text(&text.out);
-    if file.is_storage("/ObjectPool") {
+    // Eingebettete Dateien. Manche Programme legen den Ordner auch leer an.
+    if file
+        .read_storage("/ObjectPool")
+        .is_ok_and(|mut list| list.next().is_some())
+    {
         out.missing();
     }
     // Eingefügte Bilder liegen in `Data`, frei schwebende hinter dem Text.
@@ -93,22 +98,41 @@ fn pieces(main: &[u8], table: &[u8]) -> Option<Vec<Piece>> {
     let [2, rest @ ..] = clx else { return None };
     let list = rest.get(4..size_at(rest, 0)?.checked_add(4)?)?;
     let count = list.len().checked_sub(4)? / 12;
+    let wanted = wanted(main)?;
     let mut out = Vec::new();
     for i in 0..count {
         let (from, to) = (size_at(list, i * 4)?, size_at(list, i * 4 + 4)?);
-        let chars = to.checked_sub(from)?;
+        to.checked_sub(from)?;
         let place = size_at(list, (count + 1) * 4 + i * 8 + 2)?;
         let wide = place & 0x4000_0000 == 0;
         let place = place & 0x3FFF_FFFF;
-        let (start, len) = if wide {
-            (place, chars.checked_mul(2)?)
-        } else {
-            (place / 2, chars)
-        };
-        out.push(Piece {
-            at: start..start.checked_add(len)?,
-            wide,
-        });
+        let (start, size) = if wide { (place, 2) } else { (place / 2, 1) };
+        for part in &wanted {
+            let (first, last) = (part.start.max(from), part.end.min(to));
+            if first < last {
+                let at = |char: usize| start.checked_add((char - from).checked_mul(size)?);
+                out.push(Piece {
+                    at: at(first)?..at(last)?,
+                    wide,
+                });
+            }
+        }
+    }
+    Some(out)
+}
+
+/// Zeichen, die zählen. Der Kopf nennt die Länge jedes Teils, in der Reihenfolge des
+/// Textes: Haupttext, Fußnoten, Kopfzeilen, Unbenutztes, Kommentare, Endnoten,
+/// Textfelder, Textfelder der Kopfzeilen.
+fn wanted(main: &[u8]) -> Option<Vec<Range<usize>>> {
+    const PARTS: [bool; 8] = [true, true, false, false, false, true, true, false];
+    let (mut out, mut at) = (Vec::new(), 0usize);
+    for (i, wanted) in PARTS.into_iter().enumerate() {
+        let end = at.checked_add(size_at(main, 0x4C + i * 4)?)?;
+        if wanted {
+            out.push(at..end);
+        }
+        at = end;
     }
     Some(out)
 }

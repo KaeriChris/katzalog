@@ -53,6 +53,9 @@ const LANGUAGES: &CStr = c"deu+eng";
 const TIME: Duration = Duration::from_secs(170);
 /// Harte Grenze der Rechenzeit, falls eine einzelne Seite nicht endet.
 const CPU_SECONDS: u64 = 3 * 60;
+/// So viele Bilder je Word- oder Excel-Datei gehen durch die Texterkennung, die ersten.
+/// Mehr würde die Suche zu sehr bremsen.
+const MAX_PICTURES: u32 = 3;
 /// Bilder in Word und Excel, deren längste Kante höchstens so lang ist, sind Symbole.
 const ICON: u32 = 64;
 /// Flacher ist keine lesbare Zeile.
@@ -198,7 +201,14 @@ fn read(
         }
         Mode::Office => {
             let ocr = ocr.ok_or("ohne Texterkennung")?;
-            let read = office::read(file, &mut Office { ocr, search });
+            let read = office::read(
+                file,
+                &mut Office {
+                    ocr,
+                    search,
+                    pictures: 0,
+                },
+            );
             search.at("");
             return read;
         }
@@ -365,6 +375,8 @@ fn read_tiff(file: &[u8], ocr: &mut Tesseract, search: &mut Search<'_>) -> Resul
 struct Office<'a, 'r> {
     ocr: &'a mut Tesseract,
     search: &'a mut Search<'r>,
+    /// So viele Bilder sind gelesen.
+    pictures: u32,
 }
 
 impl office::Sink for Office<'_, '_> {
@@ -380,13 +392,14 @@ impl office::Sink for Office<'_, '_> {
         self.search.add_variant(text);
     }
 
-    fn picture(&mut self, data: &[u8]) {
-        if self.late() {
-            return self.missing();
+    fn picture(&mut self, data: &[u8]) -> bool {
+        if self.pictures >= MAX_PICTURES {
+            return false;
         }
         // Scheitert das Bild, zählt, was bis hierher gefunden ist.
-        if !send(&Message::Found(self.search.report(false))) {
-            return self.missing();
+        if self.late() || !send(&Message::Found(self.search.report(false))) {
+            self.missing();
+            return false;
         }
         let img = if tiff::is_tiff(data) {
             let first = tiff::Pages::open(data).ok().and_then(|mut p| p.next());
@@ -395,18 +408,21 @@ impl office::Sink for Office<'_, '_> {
             scan::decode(data)
         };
         let Ok(img) = img else {
-            return self.missing();
+            self.missing();
+            return true;
         };
         // Symbole und Linien.
         let (w, h) = img.dimensions();
         if w.max(h) <= ICON || w.min(h) < MIN_HEIGHT {
-            return;
+            return true;
         }
+        self.pictures += 1;
         let text = scan::read(self.ocr, &scan::fit(img));
         self.search.add(0, &text);
         if self.late() {
             self.missing();
         }
+        self.pictures < MAX_PICTURES
     }
 
     fn missing(&mut self) {

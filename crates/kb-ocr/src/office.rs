@@ -20,8 +20,8 @@ pub trait Sink {
     fn text(&mut self, text: &str);
     /// Der letzte Text in anderer Schreibweise.
     fn again(&mut self, text: &str);
-    /// Eingefügtes Bild, in irgendeinem Format.
-    fn picture(&mut self, data: &[u8]);
+    /// Eingefügtes Bild, in irgendeinem Format. `false`, wenn kein weiteres mehr zählt.
+    fn picture(&mut self, data: &[u8]) -> bool;
     /// Etwas ließ sich nicht lesen.
     fn missing(&mut self);
     /// Bis wann gelesen wird.
@@ -92,7 +92,9 @@ pub fn blips(data: &[u8], out: &mut impl Sink) {
             let start = at + 8 + if two { 33 } else { 17 };
             let blip = data.get(start..end);
             if let Some(blip) = blip.filter(|b| image::guess_format(b).is_ok()) {
-                out.picture(blip);
+                if !out.picture(blip) {
+                    return;
+                }
                 at = end;
                 continue;
             }
@@ -141,8 +143,9 @@ pub mod tests {
         fn again(&mut self, text: &str) {
             self.again.push_str(text);
         }
-        fn picture(&mut self, data: &[u8]) {
+        fn picture(&mut self, data: &[u8]) -> bool {
             self.pictures.push((self.spot.clone(), data.to_vec()));
+            true
         }
         fn missing(&mut self) {
             self.missing = true;

@@ -1,7 +1,8 @@
 //! Word und Excel ab 2007 (.docx, .xlsx und ihre Vorlagen): ZIP mit XML darin.
 //!
-//! Gelesen wird, was die Verweise zwischen den Teilen nennen. Gelöschter Text der
-//! Änderungsverfolgung, Formeln und Makros zählen nicht.
+//! Gelesen wird, was die Verweise zwischen den Teilen nennen. Kommentare, Kopf- und
+//! Fußzeilen, ausgeblendete Blätter, gelöschter Text der Änderungsverfolgung, Formeln
+//! und Makros zählen nicht.
 
 use std::{
     collections::{HashMap, HashSet, VecDeque},
@@ -216,45 +217,60 @@ pub fn read(input: &[u8], out: &mut impl Sink) -> Result<(), String> {
     }
 }
 
-/// Liest, was an einem Teil hängt: Kopfzeilen, Kommentare, Diagramme, Bilder.
+/// Liest, was an einem Teil hängt: Fußnoten, Textfelder, Diagramme, Bilder.
 struct Rest {
     seen: HashSet<String>,
-    /// Kopfzeilen stehen oft mehrfach gleich in der Datei.
-    texts: HashSet<String>,
     /// Ort und Pfad. Bilder kommen zuletzt, sie dauern am längsten.
     pictures: Vec<(String, String)>,
-    /// Zahlen in Diagrammen? In Excel stehen sie schon in der Tabelle.
-    values: bool,
+    /// Was in Zeichnungen und Diagrammen zu lesen ist. In Excel stehen die Zahlen
+    /// eines Diagramms schon in der Tabelle.
+    tags: &'static [&'static str],
 }
 
 impl Rest {
-    fn new(values: bool) -> Self {
+    fn new(tags: &'static [&'static str]) -> Self {
         Self {
             seen: HashSet::new(),
-            texts: HashSet::new(),
             pictures: Vec::new(),
-            values,
+            tags,
         }
     }
 
-    /// `spot` ist der Ort von `from`, leer bei Word.
-    fn follow(&mut self, file: &mut Package<'_>, from: &str, spot: &str, out: &mut impl Sink) {
-        let mut todo = VecDeque::from([from.to_owned()]);
-        while let Some(path) = todo.pop_front() {
+    /// `spot` ist der Ort von `from`, leer bei Word. `shown` nennt die Bilder darin.
+    fn follow(
+        &mut self,
+        file: &mut Package<'_>,
+        from: String,
+        shown: Vec<String>,
+        spot: &str,
+        out: &mut impl Sink,
+    ) {
+        let place = |name: &str| {
+            if spot.is_empty() {
+                name.to_owned()
+            } else {
+                format!("{spot}, {name}")
+            }
+        };
+        let mut todo = VecDeque::from([(from, shown)]);
+        while let Some((path, shown)) = todo.pop_front() {
             let from_chart = path.contains("/charts/");
-            for link in file.links(&path) {
+            let links = file.links(&path);
+            let image = |id: &String| links.iter().find(|l| l.kind == "image" && l.id == *id);
+            for link in shown.iter().filter_map(image) {
+                if self.seen.insert(key(&link.path)) {
+                    self.pictures.push((place("Bild"), link.path.clone()));
+                }
+            }
+            for link in links {
                 if out.late() || self.seen.len() >= MAX_PARTS {
                     return out.missing();
                 }
                 let name = match link.kind.as_str() {
-                    "header" => "Kopfzeile",
-                    "footer" => "Fußzeile",
                     "footnotes" => "Fußnote",
                     "endnotes" => "Endnote",
-                    "comments" => "Kommentar",
                     "chart" | "chartEx" => "Diagramm",
-                    "drawing" | "diagramData" | "vmlDrawing" => "Zeichnung",
-                    "image" => "Bild",
+                    "drawing" | "diagramData" => "Zeichnung",
                     // Die Zahlen eines Diagramms stehen auch in ihm selbst.
                     "package" if from_chart => continue,
                     // Eingebettete Dateien.
@@ -267,45 +283,21 @@ impl Rest {
                 if !self.seen.insert(key(&link.path)) {
                     continue;
                 }
-                let spot = if spot.is_empty() {
-                    name.to_owned()
-                } else {
-                    format!("{spot}, {name}")
+                out.place(&place(name));
+                let shown = match file.part(&link.path) {
+                    Some(part) => read_text(part, self.tags, out),
+                    None => {
+                        out.missing();
+                        continue;
+                    }
                 };
-                if link.kind == "image" {
-                    self.pictures.push((spot, link.path));
-                    continue;
-                }
-                let mut texts = Vec::new();
-                match file.part(&link.path) {
-                    Some(part) => {
-                        let tags = match link.kind.as_str() {
-                            // Beschriftete Schaltflächen und Bilder der Kopfzeile in Excel.
-                            "vmlDrawing" => &["div", "font"][..],
-                            _ if self.values => &["t", "v"],
-                            _ => &["t"],
-                        };
-                        read_text(part, tags, out, |_, t| texts.push(t));
-                    }
-                    None => out.missing(),
-                }
-                out.place(&spot);
-                for t in texts {
-                    if self.texts.insert(t.clone()) {
-                        out.text(&t);
-                    }
-                }
-                todo.push_back(link.path);
+                todo.push_back((link.path, shown));
             }
         }
     }
 
     fn show_pictures(self, file: &mut Package<'_>, out: &mut impl Sink) {
         for (spot, path) in self.pictures {
-            // Zu Vektorbildern legt Office immer ein normales dazu.
-            if key(&path).ends_with(".svg") {
-                continue;
-            }
             let mut data = Vec::new();
             let read = file
                 .part(&path)
@@ -315,7 +307,9 @@ impl Rest {
                 continue;
             }
             out.place(&spot);
-            out.picture(&data);
+            if !out.picture(&data) {
+                break;
+            }
         }
         if file.broken {
             out.missing();
@@ -326,25 +320,30 @@ impl Rest {
 fn word(file: &mut Package<'_>, main: String, out: &mut impl Sink) -> Result<(), String> {
     out.place("");
     let part = file.part(&main).ok_or("Hauptteil fehlt")?;
-    read_text(part, &["t"], out, |out, t| out.text(&t));
-    let mut rest = Rest::new(true);
-    rest.follow(file, &main, "", out);
+    let shown = read_text(part, &["t"], out);
+    let mut rest = Rest::new(&["t", "v"]);
+    rest.follow(file, main, shown, "", out);
     rest.show_pictures(file, out);
     Ok(())
 }
 
-/// Text in Word, Zeichnungen, Diagrammen und Kommentaren: alles, was direkt in
-/// einem der `tags` steht. Gibt ihn in Abschnitten weiter.
-fn read_text<S: Sink>(
-    xml: impl BufRead,
-    tags: &[&str],
-    out: &mut S,
-    mut done: impl FnMut(&mut S, String),
-) {
+/// Text in Word, Zeichnungen und Diagrammen: alles, was direkt in einem der `tags`
+/// steht. Gibt ihn in Abschnitten weiter und nennt die Bilder, in ihrer Reihenfolge.
+fn read_text(xml: impl BufRead, tags: &[&str], out: &mut impl Sink) -> Vec<String> {
+    let mut pictures = Vec::new();
     let (mut text, mut skip, mut inside) = (String::new(), Skip::default(), false);
     let read = walk(xml, out.until(), |e| {
         if skip.covers(&e) {
             return true;
+        }
+        if let Event::Start(s) | Event::Empty(s) = &e
+            && pictures.len() < MAX_PARTS
+        {
+            pictures.extend(match s.local_name().into_inner() {
+                "blip" => attribute(s, "embed"),
+                "imagedata" => attribute(s, "id"),
+                _ => None,
+            });
         }
         match e {
             Event::Start(s) => {
@@ -362,23 +361,24 @@ fn read_text<S: Sink>(
             Event::End(end) => {
                 inside = false;
                 match end.local_name().into_inner() {
-                    "p" | "comment" | "div" => text.push('\n'),
+                    "p" => text.push('\n'),
                     "tc" | "v" => text.push('\t'),
                     _ => {}
                 }
                 // Nur nach ganzen Absätzen, damit kein Wort zerreißt.
                 if text.len() >= CHUNK && text.ends_with('\n') {
-                    done(out, std::mem::take(&mut text));
+                    out.text(&std::mem::take(&mut text));
                 }
             }
             _ => {}
         }
         true
     });
-    done(out, text);
+    out.text(&text);
     if read.is_err() {
         out.missing();
     }
+    pictures
 }
 
 fn excel(file: &mut Package<'_>, main: &str, out: &mut impl Sink) -> Result<(), String> {
@@ -387,7 +387,7 @@ fn excel(file: &mut Package<'_>, main: &str, out: &mut impl Sink) -> Result<(), 
     walk(part, out.until(), |e| {
         if let Event::Start(s) | Event::Empty(s) = &e {
             match s.local_name().into_inner() {
-                "sheet" => {
+                "sheet" if attribute(s, "state").is_none_or(|s| s == "visible") => {
                     let name = attribute(s, "name").unwrap_or_default();
                     sheets.push((name, attribute(s, "id").unwrap_or_default()));
                 }
@@ -418,7 +418,7 @@ fn excel(file: &mut Package<'_>, main: &str, out: &mut impl Sink) -> Result<(), 
             None => out.missing(),
         }
     }
-    let mut rest = Rest::new(false);
+    let mut rest = Rest::new(&["t"]);
     let mut pages = Vec::new();
     for (name, id) in sheets {
         let spot = format!("Tabelle „{name}“");
@@ -435,10 +435,10 @@ fn excel(file: &mut Package<'_>, main: &str, out: &mut impl Sink) -> Result<(), 
                 None => out.missing(),
             }
         }
-        pages.push((&link.path, spot));
+        pages.push((link.path.clone(), spot));
     }
     for (path, spot) in pages {
-        rest.follow(file, path, &spot, out);
+        rest.follow(file, path, Vec::new(), &spot, out);
     }
     rest.show_pictures(file, out);
     Ok(())
@@ -534,7 +534,6 @@ impl Book {
                         text.clear();
                     }
                     "v" | "t" => inside = true,
-                    n if is_margin(n) => inside = true,
                     _ => {}
                 },
                 Event::Text(t) if inside => text.push_str(&t.xml10_content()),
@@ -551,10 +550,6 @@ impl Book {
                             if let Some(full) = rows.end_row() {
                                 give(&full, out);
                             }
-                        }
-                        n if is_margin(n) => {
-                            rows.text(&margin(&text));
-                            text.clear();
                         }
                         _ => {}
                     }
@@ -603,35 +598,6 @@ pub fn give(rows: &Rows, out: &mut impl Sink) {
     }
 }
 
-/// Kopf- oder Fußzeile einer Tabelle?
-fn is_margin(name: &str) -> bool {
-    matches!(
-        name,
-        "oddHeader" | "oddFooter" | "evenHeader" | "evenFooter" | "firstHeader" | "firstFooter"
-    )
-}
-
-/// Kopf- und Fußzeilen ohne ihre Steuerzeichen: `&L` links, `&"Arial"` Schrift, `&12`
-/// Größe, `&K` Farbe.
-pub fn margin(text: &str) -> String {
-    let (mut out, mut chars) = (String::new(), text.chars().peekable());
-    while let Some(c) = chars.next() {
-        if c != '&' {
-            out.push(c);
-            continue;
-        }
-        match chars.next() {
-            Some('&') => out.push('&'),
-            Some('"') => drop(chars.by_ref().find(|c| *c == '"')),
-            Some('K') => drop(chars.by_ref().take(6).last()),
-            Some(c) if c.is_ascii_digit() => while chars.next_if(char::is_ascii_digit).is_some() {},
-            Some('L' | 'C' | 'R') => out.push(' '),
-            _ => {}
-        }
-    }
-    out
-}
-
 #[cfg(test)]
 pub mod tests {
     use std::io::Write;
@@ -670,7 +636,7 @@ pub mod tests {
             <w:p><w:del><w:r><w:delText>weg</w:delText><w:t>weg</w:t></w:r></w:del>\
             <mc:AlternateContent><mc:Choice><w:t>Kasten</w:t></mc:Choice>\
             <mc:Fallback><w:t>Kasten</w:t></mc:Fallback></mc:AlternateContent>\
-            <w:instrText>PAGE</w:instrText></w:p></w:body></w:document>";
+            <w:instrText>PAGE</w:instrText><a:blip r:embed=\"r6\"/><a:blip r:embed=\"r2\"/></w:p></w:body></w:document>";
         let p = |t: &str| format!("<w:hdr><w:p><w:r><w:t>{t}</w:t></w:r></w:p></w:hdr>");
         let chart = b"<c:chart><a:p><a:t>Titel</a:t></a:p><c:v>12.5</c:v></c:chart>";
         let parts = [
@@ -687,6 +653,9 @@ pub mod tests {
                     ("image", "media/a.png"),
                     ("comments", "../word/Comments.xml"),
                     ("chart", "charts/chart1.xml"),
+                    ("footnotes", "footnotes.xml"),
+                    ("image", "media/b.png"),
+                    ("image", "media/ungenutzt.png"),
                 ]),
             ),
             ("word/header1.xml", p("Briefkopf").into()),
@@ -697,7 +666,9 @@ pub mod tests {
                 "word/charts/_rels/chart1.xml.rels",
                 links(&[("package", "../embeddings/a.xlsx")]),
             ),
-            ("word/media/a.png", b"PNG".to_vec()),
+            ("word/footnotes.xml", p("Quelle").into()),
+            ("word/media/a.png", b"A".to_vec()),
+            ("word/media/b.png", b"B".to_vec()),
         ];
         let mut parts: Vec<_> = parts.iter().map(|(n, d)| (*n, &d[..])).collect();
         let s = seen(&parts);
@@ -706,15 +677,18 @@ pub mod tests {
             s.texts,
             [
                 text("", "Stromrechnung & Müll\t\nKasten\n"),
-                text("Kopfzeile", "Briefkopf\n"),
-                text("Kommentar", "Notiz\n"),
                 text("Diagramm", "Titel\n12.5\t"),
+                text("Fußnote", "Quelle\n"),
             ]
         );
-        assert_eq!(s.pictures, [("Bild".to_owned(), b"PNG".to_vec())]);
+        // In der Reihenfolge des Textes.
+        assert_eq!(
+            s.pictures,
+            [text("Bild", "B"), text("Bild", "A")].map(|(s, t)| (s, t.into()))
+        );
         assert!(!s.missing);
         // Eine eingebettete Datei oder ein fehlender Teil fällt auf.
-        parts.retain(|(n, _)| *n != "word/comments.xml");
+        parts.retain(|(n, _)| *n != "word/footnotes.xml");
         assert!(seen(&parts).missing);
     }
 
@@ -727,7 +701,8 @@ pub mod tests {
             <headerFooter><oddHeader>&amp;L&amp;\"Arial,Fett\"&amp;12Geheim &amp;P</oddHeader></headerFooter>\
             </worksheet>";
         let book = "<workbook><workbookPr/><sheets>\
-            <sheet name=\"Kosten &amp; mehr\" state=\"hidden\" r:id=\"r0\"/></sheets></workbook>";
+            <sheet name=\"Kosten &amp; mehr\" r:id=\"r0\"/>\
+            <sheet name=\"Weg\" state=\"hidden\" r:id=\"r0\"/></sheets></workbook>";
         let styles = "<styleSheet><numFmts><numFmt numFmtId=\"164\" formatCode=\"#,##0.00\\ &quot;€&quot;\"/>\
             </numFmts><cellStyleXfs><xf numFmtId=\"9\"/></cellStyleXfs>\
             <cellXfs><xf numFmtId=\"0\"/><xf numFmtId=\"14\"/><xf numFmtId=\"164\"/></cellXfs></styleSheet>";
@@ -763,35 +738,31 @@ pub mod tests {
         let parts: Vec<_> = parts.iter().map(|(n, d)| (*n, &d[..])).collect();
         let s = seen(&parts);
         let spot = "Tabelle „Kosten & mehr“";
-        let [name, cells, note] = &s.texts[..] else {
+        let [name, cells] = &s.texts[..] else {
             panic!("{s:?}")
         };
         assert_eq!(name, &(spot.to_owned(), "Kosten & mehr".to_owned()));
         assert_eq!(
             cells.1,
-            "Zählerstand\t07.03.2025\t1.234,50\t\ndirekt\tWAHR\tErgebnis\t\n Geheim \t"
+            "Zählerstand\t07.03.2025\t1.234,50\t\ndirekt\tWAHR\tErgebnis\t\n"
         );
         assert!(s.again.contains("7. März 2025\t1234,5\t"), "{}", s.again);
-        assert_eq!(
-            note,
-            &(format!("{spot}, Kommentar"), "Anmerkung\n".to_owned())
-        );
         assert!(!s.missing);
     }
 
     #[test]
-    fn damaged_links_and_header_pictures_in_excel() {
+    fn pictures_and_damaged_links_in_excel() {
         let root = links(&[("officeDocument", "b.xml")]);
         let book = b"<workbook><sheets><sheet name=\"A\" r:id=\"r0\"/></sheets></workbook>";
-        let vml = b"<xml><v:textbox><div><font>Knopf<br></font></div></v:textbox></xml>";
+        let drawing = b"<d><a:p><a:t>Kasten</a:t></a:p><a:blip r:embed=\"r0\"/></d>";
         let good = [
             ("_rels/.rels", root),
             ("b.xml", book.to_vec()),
             ("_rels/b.xml.rels", links(&[("worksheet", "s.xml")])),
             ("s.xml", b"<worksheet/>".to_vec()),
-            ("_rels/s.xml.rels", links(&[("vmlDrawing", "d.vml")])),
-            ("d.vml", vml.to_vec()),
-            ("_rels/d.vml.rels", links(&[("image", "i.png")])),
+            ("_rels/s.xml.rels", links(&[("drawing", "d.xml")])),
+            ("d.xml", drawing.to_vec()),
+            ("_rels/d.xml.rels", links(&[("image", "i.png")])),
             ("i.png", b"PNG".to_vec()),
         ];
         let seen = |parts: &[(&str, Vec<u8>)]| {
@@ -800,7 +771,7 @@ pub mod tests {
         };
         let s = seen(&good);
         assert_eq!(s.pictures[0].0, "Tabelle „A“, Bild", "{s:?}");
-        assert!(s.texts.iter().any(|(_, t)| t.contains("Knopf")), "{s:?}");
+        assert!(s.texts.iter().any(|(_, t)| t.contains("Kasten")), "{s:?}");
         let mut bad = good;
         bad[4].1 = b"<Relationships><Relationship></x>".to_vec();
         assert!(seen(&bad).missing);
@@ -824,10 +795,9 @@ pub mod tests {
     }
 
     #[test]
-    fn paths_and_margins() {
+    fn paths_are_resolved() {
         assert_eq!(resolve("word/charts", "../media/a.png"), "word/media/a.png");
         assert_eq!(resolve("word", "/xl/./b.xml"), "xl/b.xml");
         assert_eq!(resolve("", "../../a"), "a");
-        assert_eq!(margin("&C&KFF0000Rot && &14gro&Bß"), " Rot & groß");
     }
 }
