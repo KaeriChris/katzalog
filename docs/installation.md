@@ -15,7 +15,7 @@ Schritt für Schritt vom leeren Server bis zum geprobten Backup. Was die App im 
 1. Ordner anlegen und die Compose-Vorlage der gewünschten Version holen. Die Versionen stehen unter [Releases](https://github.com/KaeriChris/katzalog/releases):
 
    ```sh
-   VERSION=1.0.0
+   VERSION=1.1.0
    sudo install -d -o "$USER" /opt/knowledgebase
    cd /opt/knowledgebase
    curl -fLO "https://raw.githubusercontent.com/KaeriChris/katzalog/v$VERSION/compose.yaml"
@@ -61,7 +61,7 @@ Statt Schritt 1 das ganze Repository holen (Git ab 2.30), `KB_IMAGE` weglassen, 
 
 ```sh
 sudo install -d -o "$USER" /opt/knowledgebase
-git clone --branch v1.0.0 https://github.com/KaeriChris/katzalog.git /opt/knowledgebase
+git clone --branch v1.1.0 https://github.com/KaeriChris/katzalog.git /opt/knowledgebase
 cd /opt/knowledgebase
 docker compose up -d --build   # der erste Bau dauert einige Minuten
 ```
@@ -162,7 +162,7 @@ Seit `1.0.0` gibt es nur noch eine gemeinsame Ablage für alle. Das Update ände
 
 - **Alle Konten sehen die gemeinsame Ablage** und dürfen dort ablegen, ändern und löschen. Das gilt auch für Konten, die dort entfernt oder auf „Lesen“ gesetzt waren. Was nicht alle sehen sollen, vor dem Update in einen privaten Bereich verschieben oder herausnehmen.
 - **Weitere geteilte Bereiche** bleiben für ihre bisherigen Mitglieder offen, lassen sich danach aber nicht mehr verwalten oder löschen. Am besten vorher auflösen.
-- **Abgelehnte Aufgaben** bleiben abgelehnt: Wer abgelehnt hat, ist nicht zuständig. Haben alle abgelehnt, ist die Karte frei. Nur mit `1.0.0` selbst erscheinen sie wieder bei der Person; das nächste Update räumt das auf.
+- **Abgelehnte Aufgaben** bleiben abgelehnt: Wer abgelehnt hat, ist nicht zuständig. Haben alle abgelehnt, ist die Karte frei. Nur mit `1.0.0` selbst erscheinen sie wieder bei der Person; das Update auf `1.1.0` räumt das auf.
 - **Gruppen, die Rolle „Vorgesetzt“ und Bücher** entfallen. Zuweisungen an einzelne Personen und die Notizen bleiben.
 
 Datenbanken und Backups der Fassung `katzalog-enterprise` lassen sich hier nicht verwenden. Die App erkennt sie, startet nicht und ändert nichts.
