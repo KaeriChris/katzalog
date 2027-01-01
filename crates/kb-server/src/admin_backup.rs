@@ -32,7 +32,7 @@ use crate::{
     entries,
     pages::{self, Layout},
     session::Current,
-    users, vault,
+    vault,
 };
 
 /// So oft lädt die Seite neu, solange etwas läuft (Sekunden).
@@ -386,9 +386,7 @@ pub async fn file(
     tracing::info!(by = %current.user.username, name = %name, "Backup heruntergeladen");
     // Gesperrt, abgemeldet oder kein Admin mehr: Der Download endet.
     let session = current.ticket(state.config.session);
-    let allowed = move |c: &rusqlite::Connection| {
-        Ok(session.is_open(c)? && users::get(c, session.user())?.is_some_and(|u| u.user.is_admin))
-    };
+    let allowed = move |c: &rusqlite::Connection| session.is_open_admin(c);
     let body = download::body(Raw(f), size, slot, download::ask(db, allowed));
     let mut res = Body::new(body).into_response();
     let h = res.headers_mut();

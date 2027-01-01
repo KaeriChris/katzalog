@@ -35,6 +35,9 @@ pub const BAD_BORROWER: &str = "Der Name braucht 1 bis 100 Zeichen ohne Steuerze
 pub const BAD_START: &str = "Bitte einen gültigen Tag und eine gültige Uhrzeit eingeben.";
 pub const BAD_DURATION: &str =
     "Die geschätzte Dauer braucht 1 bis 60 Zeichen, zum Beispiel „2 Wochen“.";
+pub const OTHER_LOAN: &str =
+    "Das Gerät wurde inzwischen zurückgegeben und neu verliehen. Der neue Verleih bleibt bestehen.";
+pub const NOTE_CHANGED: &str = "Noch nicht gespeichert: Jemand hat diesen Kommentar inzwischen geändert. Dein Text steht noch im Formular.";
 pub const LENT: &str = "Dieses Gerät ist gerade verliehen. Bitte zuerst zurückgeben.";
 
 /// Wer ein Gerät hat.
@@ -63,12 +66,15 @@ pub struct Device {
     pub note: String,
     /// Verleih, wenn es unterwegs ist.
     pub loan: Option<Loan>,
+    /// Nummer dieses Verleihs für die Rückgabe, 0 ohne Verleih.
+    pub loan_number: i64,
 }
 
 /// Alle Geräte nach Art und Nummer.
 pub fn list(c: &Connection) -> Result<Vec<Device>, DbError> {
     let mut stmt = c.prepare(
-        "SELECT d.id, d.number, d.kind, l.borrower, l.lent_on, l.lent_at, l.duration, d.note \
+        "SELECT d.id, d.number, d.kind, l.borrower, l.lent_on, l.lent_at, l.duration, d.note, \
+                coalesce(l.number, 0) \
          FROM loan_devices d LEFT JOIN loans l ON l.device_id = d.id \
          ORDER BY d.kind COLLATE NOCASE, d.number COLLATE NOCASE, d.id",
     )?;
@@ -88,6 +94,7 @@ pub fn list(c: &Connection) -> Result<Vec<Device>, DbError> {
             kind: r.get(2)?,
             note: r.get(7)?,
             loan,
+            loan_number: r.get(8)?,
         })
     })?;
     Ok(rows.collect::<Result<_, _>>()?)
@@ -121,22 +128,33 @@ pub fn add_device(c: &mut Connection, number: &str, kind: &str) -> Outcome<()> {
 }
 
 /// Setzt den einen Kommentar zu einem Gerät, auch wenn es verliehen ist. Leer
-/// löscht ihn.
-pub fn set_note(c: &Connection, id: i64, raw: &str) -> Outcome<()> {
+/// löscht ihn. `before` ist der Kommentar, den das Formular gezeigt hat; steht dort
+/// inzwischen ein anderer, bleibt er.
+pub fn set_note(c: &mut Connection, id: i64, before: &str, raw: &str) -> Outcome<()> {
     // Der Browser schickt Zeilenumbrüche als zwei Zeichen, zählt aber eines.
     let raw = raw.replace("\r\n", "\n");
+    let before = before.replace("\r\n", "\n");
     let note = text::nfc(raw.trim());
     let bad = |ch: char| ch != '\n' && (ch.is_control() || text::is_hidden(ch));
     if note.chars().count() > MAX_NOTE || note.contains(bad) {
         return Ok(Err(Refused::No(BAD_NOTE)));
     }
-    if c.execute(
+    let tx = c.transaction()?;
+    let now: Option<String> = tx
+        .query_row("SELECT note FROM loan_devices WHERE id = ?1", [id], |r| {
+            r.get(0)
+        })
+        .optional()?;
+    match now {
+        None => return Ok(Err(Refused::Denied(Denied::NotFound))),
+        Some(n) if n != before && n != note => return Ok(Err(Refused::No(NOTE_CHANGED))),
+        Some(_) => {}
+    }
+    tx.execute(
         "UPDATE loan_devices SET note = ?2 WHERE id = ?1",
         params![id, note],
-    )? == 0
-    {
-        return Ok(Err(Refused::Denied(Denied::NotFound)));
-    }
+    )?;
+    tx.commit()?;
     db::flush_deleted(c);
     Ok(Ok(()))
 }
@@ -191,9 +209,10 @@ pub fn lend(c: &mut Connection, id: i64, raw: &Loan) -> Outcome<()> {
     if let Err(r) = require_free(&tx, id)? {
         return Ok(Err(r));
     }
+    tx.execute("UPDATE last_ids SET id = id + 1 WHERE name = 'loans'", [])?;
     tx.execute(
-        "INSERT INTO loans (device_id, borrower, lent_on, lent_at, duration) \
-         VALUES (?1, ?2, ?3, ?4, ?5)",
+        "INSERT INTO loans (device_id, borrower, lent_on, lent_at, duration, number) \
+         VALUES (?1, ?2, ?3, ?4, ?5, (SELECT id FROM last_ids WHERE name = 'loans'))",
         params![
             id,
             borrower,
@@ -206,10 +225,18 @@ pub fn lend(c: &mut Connection, id: i64, raw: &Loan) -> Outcome<()> {
     Ok(Ok(()))
 }
 
-/// Rückgabe: löscht den Eintrag, das Gerät ist wieder da.
-pub fn give_back(c: &Connection, id: i64) -> Outcome<()> {
-    if c.execute("DELETE FROM loans WHERE device_id = ?1", [id])? == 0 {
-        return Ok(Err(Refused::Denied(Denied::NotFound)));
+/// Rückgabe: löscht den Eintrag, das Gerät ist wieder da. `number` ist der Verleih,
+/// den die Seite gezeigt hat; ein neuerer bleibt.
+pub fn give_back(c: &Connection, id: i64, number: i64) -> Outcome<()> {
+    let gone = c.execute(
+        "DELETE FROM loans WHERE device_id = ?1 AND number = ?2",
+        [id, number],
+    )?;
+    if gone == 0 {
+        return Ok(Err(match is_lent(c, id)? {
+            Some(true) => Refused::No(OTHER_LOAN),
+            _ => Refused::Denied(Denied::NotFound),
+        }));
     }
     db::flush_deleted(c);
     Ok(Ok(()))
@@ -256,19 +283,32 @@ mod tests {
 
             // Ein Kommentar je Gerät, auch während es verliehen ist.
             let full = "ü".repeat(MAX_NOTE - 2) + "\r\nx";
-            set_note(c, id, &full)?.unwrap();
+            set_note(c, id, "", &full)?.unwrap();
             assert_eq!(list(c)?[1].note.chars().count(), MAX_NOTE);
             for bad in ["x".repeat(MAX_NOTE + 1), "a\u{202E}b".into()] {
-                assert_eq!(set_note(c, id, &bad)?, Err(Refused::No(BAD_NOTE)));
+                assert_eq!(set_note(c, id, "", &bad)?, Err(Refused::No(BAD_NOTE)));
             }
-            set_note(c, id, " Netzteil fehlt ")?.unwrap();
+            set_note(c, id, &full, " Netzteil fehlt ")?.unwrap();
             assert_eq!(list(c)?[1].note, "Netzteil fehlt");
-            set_note(c, id, "  ")?.unwrap();
+            // Zwei offene Formulare: Der erste Text bleibt, derselbe geht durch.
+            let changed = Err(Refused::No(NOTE_CHANGED));
+            assert_eq!(set_note(c, id, &full, "Akku schwach")?, changed);
+            assert_eq!(set_note(c, id, "", "")?, changed);
+            set_note(c, id, "", "Netzteil fehlt")?.unwrap();
+            assert_eq!(list(c)?[1].note, "Netzteil fehlt");
+            set_note(c, id, "Netzteil fehlt", "  ")?.unwrap();
             assert_eq!(list(c)?[1].note, "");
-            assert_eq!(set_note(c, 999, "x")?, gone);
+            assert_eq!(set_note(c, 999, "", "x")?, gone);
 
-            give_back(c, id)?.unwrap();
-            assert_eq!(give_back(c, id)?, gone);
+            let first = list(c)?[1].loan_number;
+            give_back(c, id, first)?.unwrap();
+            assert_eq!(give_back(c, id, first)?, gone);
+            // Die alte Bestätigung trifft den nächsten Verleih nicht.
+            lend(c, id, &loan())?.unwrap();
+            assert_eq!(give_back(c, id, first)?, Err(Refused::No(OTHER_LOAN)));
+            let second = list(c)?[1].loan_number;
+            assert!(second > first && list(c)?[1].loan.is_some());
+            give_back(c, id, second)?.unwrap();
             assert!(list(c)?[1].loan.is_none());
             delete_device(c, id)?.unwrap();
             assert_eq!(delete_device(c, id)?, gone);

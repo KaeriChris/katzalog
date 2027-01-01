@@ -276,6 +276,11 @@ impl Ticket {
             |r| r.get(0),
         )?)
     }
+
+    /// Wie [`Self::is_open`], und das Konto ist noch Admin.
+    pub fn is_open_admin(&self, c: &Connection) -> Result<bool, DbError> {
+        Ok(self.is_open(c)? && crate::users::get(c, self.user)?.is_some_and(|u| u.user.is_admin))
+    }
 }
 
 /// Beendet eine Sitzung.
@@ -399,6 +404,31 @@ mod tests {
         idle: 3600,
         absolute: 86400,
     };
+
+    /// Nach einem langen Upload zählt, was dann gilt, nicht was am Anfang galt.
+    #[tokio::test]
+    async fn a_ticket_ends_with_session_and_admin_right() {
+        let (_d, db) = test_db();
+        db.call(|c| {
+            let uid = users::create(c, "anna", "Anna", "$argon2id$dummy-hash-xx", true)?;
+            let tok = create(c, uid, "192.168.1.5", "Firefox")?;
+            let cur = lookup(c, &tok, LIFE, Origin::Person)?.unwrap();
+            let ticket = cur.ticket(LIFE);
+            let both =
+                |c: &Connection| (ticket.is_open(c).unwrap(), ticket.is_open_admin(c).unwrap());
+            assert_eq!(both(c), (true, true));
+            c.execute("UPDATE users SET is_admin = 0", [])?;
+            assert_eq!(both(c), (true, false));
+            c.execute("UPDATE users SET is_admin = 1, disabled = 1", [])?;
+            assert_eq!(both(c), (false, false));
+            c.execute("UPDATE users SET disabled = 0", [])?;
+            delete(c, &cur.token_hash)?;
+            assert_eq!(both(c), (false, false));
+            Ok(())
+        })
+        .await
+        .unwrap();
+    }
 
     #[tokio::test]
     async fn create_lookup_expire_delete() {

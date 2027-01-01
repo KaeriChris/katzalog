@@ -453,7 +453,7 @@ Zwei Archive gibt es, beide mit den Ordnern wie in der Ablage:
 
 **Das Archiv ist nicht verschlüsselt.** Es entsteht erst beim Herunterladen und liegt nie auf dem Server. Zum Wiederherstellen taugt es nicht, dafür sind [Backups](#backup) da.
 
-- **Namen:** Titel aus Katzalog mit der ursprünglichen Endung. Zeichen, die Windows nicht erlaubt, werden zu `_`, gleiche Namen im selben Ordner bekommen eine Nummer, lange Namen enden nach 120 Zeichen. Was noch in keinem Ordner liegt, steht unter „Noch nicht eingeordnet“.
+- **Namen:** Titel aus Katzalog mit der ursprünglichen Endung. Zeichen, die Windows nicht erlaubt, werden zu `_`, gleiche Namen im selben Ordner bekommen eine Nummer, lange Namen enden nach 120 Zeichen, bei Schriften wie Japanisch oder bei Emojis früher. Was noch in keinem Ordner liegt, steht unter „Noch nicht eingeordnet“.
 - **Beschädigte Dateien** fehlen im Archiv, `Nicht lesbar.txt` nennt sie. Alles andere ist geprüft.
 - **Während des Downloads** Gelöschtes oder Verschobenes kann fehlen. Wird das Konto gesperrt, abgemeldet oder verliert es die Admin-Rechte, bricht der Download ab.
 - **Große Ablagen:** Ab 4 GB oder 65 535 Dateien braucht das Programm zum Entpacken ZIP64. Windows, macOS und 7-Zip können das.

@@ -42,6 +42,8 @@ const UNFILED: &str = "Noch nicht eingeordnet";
 const DAMAGED: &str = "Nicht lesbar.txt";
 /// Längster Name einer Datei oder eines Ordners in Zeichen, ohne Endung.
 const MAX_NAME: usize = 120;
+/// Dasselbe in Byte. Linux erlaubt 255 je Name, der Rest ist für Endung und Nummer.
+const MAX_BYTES: usize = 230;
 
 /// Namen, die Windows nicht als Datei oder Ordner anlegt.
 const RESERVED: [&str; 22] = [
@@ -61,6 +63,9 @@ fn safe_name(raw: &str) -> String {
         })
         .take(MAX_NAME)
         .collect();
+    let name = name
+        .get(..name.floor_char_boundary(MAX_BYTES))
+        .unwrap_or(&name);
     let name = name.trim().trim_end_matches(['.', ' ']);
     let base = name.split('.').next().unwrap_or_default().trim_end();
     if name.is_empty() || RESERVED.contains(&base.to_lowercase().as_str()) {
@@ -458,7 +463,15 @@ mod tests {
         ] {
             assert_eq!(safe_name(raw), want, "{raw}");
         }
-        assert_eq!(safe_name(&"ä".repeat(200)).chars().count(), MAX_NAME);
+        assert_eq!(safe_name(&"a".repeat(200)).chars().count(), MAX_NAME);
+        // Auch bei Schriften mit vielen Byte je Zeichen passt alles in 255 Byte.
+        let mut long = Names::default();
+        for _ in 0..1200 {
+            for raw in ["🐈", "猫"] {
+                let path = long.unique("", &safe_name(&raw.repeat(200)), ".abcdefghij");
+                assert!(path.len() <= 255 && path.ends_with(".abcdefghij"));
+            }
+        }
         let mut n = Names::default();
         assert_eq!(n.unique("x/", "Bild", ".png"), "x/Bild.png");
         assert_eq!(n.unique("x/", "bild", ".PNG"), "x/bild (2).PNG");

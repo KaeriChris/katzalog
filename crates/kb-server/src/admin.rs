@@ -764,8 +764,18 @@ pub async fn logo_upload(
         Ok(p) => p,
         Err(e) => return show_err(e.message()),
     };
-    match db.call(move |c| images::set_logo(c, &png)).await {
-        Ok(v) => {
+    // Einlesen und Umrechnen dauern: Endet derweil die Sitzung oder das Admin-Recht,
+    // bleibt das alte Logo.
+    let session = current.ticket(state.config.session);
+    let saved = db.call(move |c| {
+        if !session.is_open_admin(c)? {
+            return Ok(None);
+        }
+        images::set_logo(c, &png).map(Some)
+    });
+    match saved.await {
+        Ok(None) => Redirect::to("/").into_response(),
+        Ok(Some(v)) => {
             state.store.set_logo_version(Some(v));
             tracing::info!(by = %current.user.username, "Logo geändert");
             Redirect::to("/admin/einstellungen?ok=logo").into_response()
