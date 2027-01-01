@@ -1,0 +1,36 @@
+[package]
+name = "kb-ocr"
+description = "Katzalog: isolierter Hilfsprozess der Tiefensuche, mit Texterkennung"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+hayro = "0.10"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp"] }
+kb-extract = { path = "../kb-extract", version = "1.0.0" }
+kb-text = { path = "../kb-text", version = "1.0.0" }
+
+# Wie im Workspace, aber `deny` statt `forbid` für `unsafe`: Nur `tesseract.rs`
+# darf es, weil die Texterkennung eine C-Bibliothek ist.
+[lints.rust]
+unsafe_code = "deny"
+missing_debug_implementations = "warn"
+unused_qualifications = "warn"
+rust_2018_idioms = { level = "warn", priority = -1 }
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+unwrap_used = "warn"
+expect_used = "warn"
+panic = "warn"
+indexing_slicing = "warn"
+todo = "warn"
+unimplemented = "warn"
+dbg_macro = "warn"
+print_stdout = "warn"
+print_stderr = "warn"
+mem_forget = "warn"
+undocumented_unsafe_blocks = "warn"

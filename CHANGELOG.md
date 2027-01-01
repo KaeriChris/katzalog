@@ -2,6 +2,13 @@
 
 Eine Überschrift je Version. Der Abschnitt wird beim Release zur Beschreibung auf GitHub.
 
+## Noch nicht veröffentlicht
+
+- **Tiefensuche:** Neuer Reiter unter „Suche“. Sie liest jede Datei erst beim Suchen und findet auch Text in Bildern und eingescannten PDFs, auf Deutsch und Englisch. Treffer erscheinen nach und nach, ein Klick zeigt die Textstellen, ein anderer öffnet den Eintrag in einem neuen Tab. Gesucht wird in der Gemeinsamen Ablage, im privaten Bereich oder in allem.
+- **Gespeichert wird dabei nichts:** Jede Datei liest ein eigener, abgeschotteter Prozess, der danach endet. Wer die Seite verlässt, beendet die Suche. **Auch Dateien mit „Ohne Auslesen“ werden gelesen**, die Seite weist vor dem Start darauf hin.
+- **Noch nicht dabei:** Word, Excel, TIFF und weitere Formate. Solche Dateien nennt die Tiefensuche am Ende in einer Liste.
+- **Größeres Image:** Die Texterkennung Tesseract mit Deutsch und Englisch kommt aus Debian dazu.
+
 ## 1.0.0
 
 Die schlanke Fassung für kleine Teams: Ablage, Suche und Kanban, ohne Gruppen, Vorgesetzte und Bücher. Vor dem Update ein Backup erstellen und herunterladen.

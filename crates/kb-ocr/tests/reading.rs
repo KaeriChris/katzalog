@@ -1,0 +1,247 @@
+//! `kb-ocr` als Prozess: Texterkennung in der Sandbox, Grenzen und kaputte Dateien.
+
+#![allow(clippy::unwrap_used, clippy::indexing_slicing, clippy::panic)]
+
+use std::{
+    io::Write,
+    os::unix::process::ExitStatusExt,
+    process::{Command, ExitStatus, Stdio},
+};
+
+use image::GrayImage;
+use kb_text::{
+    deep::{FRAME, Message, Report, Request},
+    fold::fold,
+};
+
+/// Vier Zeilen Deutsch und Englisch, nur als Bild.
+const SCAN: &[u8] = include_bytes!("scan.png");
+
+fn run(mode: &str, words: &[&str], file: &[u8]) -> (ExitStatus, Vec<Message>) {
+    let request = Request {
+        words: words.iter().map(|w| fold(w)).collect(),
+        needed: vec![true; words.len()],
+    };
+    let mut child = Command::new(env!("CARGO_BIN_EXE_kb-ocr"))
+        .arg(mode)
+        .env_clear()
+        .env("OMP_THREAD_LIMIT", "1")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    let mut stdin = child.stdin.take().unwrap();
+    let input = [&request.encode().unwrap(), file].concat();
+    // Endet der Prozess vorher, ist ein Schreibfehler erwartbar.
+    let writer = std::thread::spawn(move || stdin.write_all(&input));
+    let out = child.wait_with_output().unwrap();
+    let _ = writer.join().unwrap();
+    let (mut rest, mut messages) = (&out.stdout[..], Vec::new());
+    while !rest.is_empty() {
+        let (frame, tail) = rest.split_at(FRAME);
+        let len = Message::body_len(frame.try_into().unwrap()).unwrap();
+        messages.push(Message::decode(frame[0], &tail[..len]).unwrap());
+        rest = &tail[len..];
+    }
+    (out.status, messages)
+}
+
+fn report(mode: &str, words: &[&str], file: &[u8]) -> Report {
+    let (status, messages) = run(mode, words, file);
+    assert!(status.success(), "{status:?}");
+    match messages.into_iter().last() {
+        Some(Message::Done(r)) => r,
+        m => panic!("{m:?}"),
+    }
+}
+
+/// PDF mit einer Seite: die Bilder untereinander, dazu `text` als Textebene.
+/// `inline` setzt sie mitten in die Zeichenbefehle.
+fn pdf_of(images: &[GrayImage], text: &str, inline: bool) -> Vec<u8> {
+    let object = |head: &str, data: &[u8]| {
+        let head = format!("<< {head} /Length {} >>\nstream\n", data.len());
+        [head.as_bytes(), data, b"\nendstream"].concat()
+    };
+    let total: u32 = images.iter().map(GrayImage::height).sum();
+    let (mut content, mut names, mut top) = (Vec::new(), String::new(), 0);
+    let mut pictures = Vec::new();
+    for (i, img) in images.iter().enumerate() {
+        let (w, h) = img.dimensions();
+        let scale = |n: u32| f64::from(n) * 150.0 / f64::from(total);
+        let (height, y) = (scale(h), 150.0 - scale(top + h));
+        top += h;
+        content.extend_from_slice(format!("q 600 0 0 {height} 0 {y} cm ").as_bytes());
+        if inline {
+            content.extend_from_slice(format!("BI /W {w} /H {h} /CS /G /BPC 8 ID ").as_bytes());
+            content.extend_from_slice(img.as_raw());
+            content.extend_from_slice(b"\nEI Q\n");
+        } else {
+            content.extend_from_slice(format!("/I{i} Do Q\n").as_bytes());
+            names += &format!("/I{i} {} 0 R ", i + 6);
+            let head = format!(
+                "/Type /XObject /Subtype /Image /Width {w} /Height {h} \
+                 /ColorSpace /DeviceGray /BitsPerComponent 8"
+            );
+            pictures.push(object(&head, img.as_raw()));
+        }
+    }
+    content.extend_from_slice(format!("BT /F 12 Tf 20 200 Td ({text}) Tj ET").as_bytes());
+    let mut objects = vec![
+        b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(),
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_vec(),
+        format!(
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 600 300] /Contents 4 0 R \
+             /Resources << /XObject << {names}>> /Font << /F 5 0 R >> >> >>"
+        )
+        .into_bytes(),
+        object("", &content),
+        b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>".to_vec(),
+    ];
+    objects.append(&mut pictures);
+    let mut out = b"%PDF-1.4\n".to_vec();
+    let mut offsets = Vec::new();
+    for (i, o) in objects.iter().enumerate() {
+        offsets.push(out.len());
+        out.extend_from_slice(format!("{} 0 obj\n", i + 1).as_bytes());
+        out.extend_from_slice(o);
+        out.extend_from_slice(b"\nendobj\n");
+    }
+    let xref = out.len();
+    out.extend_from_slice(
+        format!("xref\n0 {}\n0000000000 65535 f \n", offsets.len() + 1).as_bytes(),
+    );
+    for o in &offsets {
+        out.extend_from_slice(format!("{o:010} 00000 n \n").as_bytes());
+    }
+    out.extend_from_slice(
+        format!(
+            "trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n",
+            offsets.len() + 1
+        )
+        .as_bytes(),
+    );
+    out
+}
+
+fn pdf(img: &GrayImage, text: &str) -> Vec<u8> {
+    pdf_of(std::slice::from_ref(img), text, false)
+}
+
+fn scan() -> GrayImage {
+    image::load_from_memory(SCAN).unwrap().into_luma8()
+}
+
+#[test]
+fn pictures_are_read_in_german_and_english() {
+    let found = report("image", &["Zählerstand", "warranty"], SCAN);
+    assert!(found.hit && found.complete);
+    let text: String = found.places.iter().map(|p| &*p.text).collect();
+    for want in ["Zählerstand", "überweisen", "warranty"] {
+        assert!(text.contains(want), "{text}");
+    }
+    assert_eq!(
+        report("image", &["Giraffe"], SCAN),
+        Report {
+            complete: true,
+            ..Report::default()
+        }
+    );
+}
+
+#[test]
+fn turned_pictures_are_read_too() {
+    let turned = image::imageops::rotate180(&scan());
+    let mut png = std::io::Cursor::new(Vec::new());
+    turned.write_to(&mut png, image::ImageFormat::Png).unwrap();
+    assert!(report("image", &["Zählerstand"], png.get_ref()).hit);
+}
+
+#[test]
+fn scanned_pages_combine_picture_and_text_layer() {
+    let file = pdf(
+        &scan(),
+        "Anschreiben zum Vertrag mit vielen Worten auf der ersten Seite",
+    );
+    let found = report("pdf", &["Zählerstand", "Anschreiben"], &file);
+    assert!(found.hit, "{found:?}");
+    assert!(found.places.iter().all(|p| p.page == 1));
+    assert!(report("scan", &["Zählerstand"], &file).hit);
+    let (_, messages) = run("pdf", &["Zählerstand"], &file);
+    assert_eq!(messages[0], Message::Page(1, 1));
+}
+
+#[test]
+fn split_and_inline_pictures_count_too() {
+    let (img, stamp) = (
+        scan(),
+        "Eingegangen und geprueft, Ablage im Ordner fuer das Quartal",
+    );
+    let (w, h) = img.dimensions();
+    let strips: Vec<_> = (0..h)
+        .step_by(64)
+        .map(|y| image::imageops::crop_imm(&img, 0, y, w, 64.min(h - y)).to_image())
+        .collect();
+    assert!(report("pdf", &["Zählerstand"], &pdf_of(&strips, stamp, false)).hit);
+    assert!(report("pdf", &["Zählerstand"], &pdf_of(&[img], stamp, true)).hit);
+}
+
+#[test]
+fn a_picture_that_cannot_be_shown_makes_the_result_partial() {
+    let file = pdf(
+        &scan(),
+        "Anschreiben zum Vertrag mit vielen Worten auf der ersten Seite",
+    );
+    let text = String::from_utf8_lossy(&file).into_owned();
+    let at = text.find("/ColorSpace").unwrap();
+    let mut bad = file;
+    bad[at..at + 23].copy_from_slice(b"/Filter   /DCTDecode   ");
+    let found = report("pdf", &["Anschreiben"], &bad);
+    assert!(found.hit && !found.complete, "{found:?}");
+}
+
+#[test]
+fn huge_pictures_fit_into_the_memory() {
+    let mut img = GrayImage::from_pixel(12_000, 12_000, image::Luma([255]));
+    let big = image::imageops::resize(&scan(), 10_200, 2520, image::imageops::FilterType::Triangle);
+    image::imageops::replace(&mut img, &big, 800, 3000);
+    let mut png = std::io::Cursor::new(Vec::new());
+    img.write_to(&mut png, image::ImageFormat::Png).unwrap();
+    assert!(report("image", &["Zählerstand"], png.get_ref()).hit);
+}
+
+#[test]
+fn opening_files_is_impossible() {
+    // SIGSYS: vom Seccomp-Filter beendet.
+    assert_eq!(run("selftest-open", &["x"], b"").0.signal(), Some(31));
+}
+
+#[test]
+fn broken_files_end_cleanly() {
+    let small = image::imageops::thumbnail(&scan(), 500, 124);
+    let files = [
+        ("image", SCAN.to_vec()),
+        ("pdf", pdf(&small, "Text")),
+        ("scan", pdf(&small, "")),
+    ];
+    for (mode, file) in files {
+        for n in 1..=6 {
+            let mut bad = file.clone();
+            let step = bad.len() / (3 * n) + 1;
+            for b in bad.iter_mut().skip(30 * n).step_by(step) {
+                *b = b.wrapping_add(u8::try_from(37 * n % 256).unwrap());
+            }
+            if n > 4 {
+                bad.truncate(bad.len() / n);
+            }
+            let (status, _) = run(mode, &["Zählerstand"], &bad);
+            assert!(
+                matches!(status.code(), Some(0 | 5)),
+                "{mode} {n}: {status:?}"
+            );
+        }
+    }
+    for mode in ["text", "json", "msg", "pdf", "scan", "image"] {
+        assert_eq!(run(mode, &["x"], b"\0\x01\x02").0.code(), Some(5), "{mode}");
+    }
+}

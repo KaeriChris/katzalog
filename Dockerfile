@@ -5,6 +5,10 @@
 
 # ---------- Bauen ----------
 FROM rust:1.100.1-trixie@sha256:d8efef4176c256ac3b3a94cb964ce570e37906df5a818b4e8a0993a886b5932f AS build
+# Texterkennung für die Tiefensuche, zum Linken von kb-ocr. Dasselbe Debian wie unten.
+RUN apt-get update \
+ && DEBIAN_FRONTEND=noninteractive apt-get -y --no-install-recommends install libtesseract-dev \
+ && rm -rf /var/lib/apt/lists/*
 WORKDIR /src
 ENV CARGO_TERM_COLOR=never CARGO_INCREMENTAL=0
 # Leer für das normale Image; nur compose.demo.yaml setzt FEATURES=demo.
@@ -14,7 +18,8 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,target=/src/target \
     cargo build --release --locked ${FEATURES:+--features "$FEATURES"} \
  && install -D -m 0755 target/release/knowledgebase /out/knowledgebase \
- && install -D -m 0755 target/release/kb-extract /out/kb-extract
+ && install -D -m 0755 target/release/kb-extract /out/kb-extract \
+ && install -D -m 0755 target/release/kb-ocr /out/kb-ocr
 
 # ---------- Sprachmodell für „Ähnliche Inhalte“ ----------
 # multilingual-e5-small (MIT, Lizenztext in crates/kb-extract/model/LICENSE), auf
@@ -31,9 +36,11 @@ COPY --chmod=0644 crates/kb-extract/model/LICENSE /kb-model/LICENSE
 FROM debian:13.8-slim@sha256:faa19aad47c2bab02ff384beff2e98af8a452d6a089015a639b502e123d48979
 # Aktuelle Debian-Sicherheitsupdates beim Bau einspielen, danach Paketlisten entfernen.
 # libssl3t64: libcrypto für SQLCipher (Debian-gepflegt, Updates über den Image-Neubau).
+# libtesseract5 mit Deutsch und Englisch: Texterkennung, nur im eingesperrten kb-ocr.
 RUN apt-get update \
  && DEBIAN_FRONTEND=noninteractive apt-get -y --no-install-recommends upgrade \
  && DEBIAN_FRONTEND=noninteractive apt-get -y --no-install-recommends install libssl3t64 \
+        libtesseract5 tesseract-ocr-deu tesseract-ocr-eng \
  && rm -rf /var/lib/apt/lists/* /var/cache/apt/* /var/log/* \
  && groupadd --system --gid 10001 kb \
  && useradd --system --uid 10001 --gid 10001 --no-create-home --home-dir /nonexistent \

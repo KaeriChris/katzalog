@@ -302,6 +302,11 @@ pub struct Filter {
     pub linkable_to: Option<i64>,
     /// Ein Wort im Titel fängt so an (gefaltet, aus [`parse`]).
     pub title_word: Option<String>,
+    /// Nur private Bereiche oder nur gemeinsame.
+    pub private: Option<bool>,
+    /// Im Text von Notizen und Karten zählen auch Wortteile. Das liest jeden
+    /// davon und dauert länger als mit dem Index.
+    pub parts: bool,
 }
 
 impl Filter {
@@ -357,6 +362,12 @@ impl Filter {
             out.push(format!(
                 "e.id IN (SELECT rowid FROM search_entries \
                  WHERE instr(' ' || title, ' ' || {p}) > 0)"
+            ));
+        }
+        if let Some(private) = self.private {
+            let op = if private { "=" } else { "<>" };
+            out.push(format!(
+                "e.space_id IN (SELECT id FROM spaces WHERE kind {op} 'private')"
             ));
         }
         for (op, date) in [(">=", &self.from), ("<=", &self.to)] {
@@ -460,10 +471,15 @@ impl Matching {
                 // Unter drei Zeichen gibt es keine Trigramme.
                 None => anywhere,
             };
+            let notes = if filter.parts {
+                has("body")
+            } else {
+                format!("search_notes MATCH {start}")
+            };
             with.push(format!(
                 "e{i}(id) AS MATERIALIZED (SELECT rowid FROM search_entries WHERE {entries}), \
                  b{i}(id) AS MATERIALIZED (SELECT rowid FROM search_texts WHERE search_texts MATCH {start}), \
-                 n{i}(id) AS MATERIALIZED (SELECT rowid FROM search_notes WHERE search_notes MATCH {start}), \
+                 n{i}(id) AS MATERIALIZED (SELECT rowid FROM search_notes WHERE {notes}), \
                  d{i}(id) AS MATERIALIZED (SELECT id FROM doc_types WHERE kb_contains(name, {word})), \
                  f{i}(id) AS (SELECT id FROM folders WHERE kb_contains(name, {word}) \
                      OR (fixed = 'year' AND CAST(fixed_ref AS TEXT) = {word}) \
@@ -674,6 +690,11 @@ pub struct Shown {
 /// Bereitet einen Treffer auf (rechnet, ohne Datenbank). Der Wert von `field`
 /// steht immer dabei: danach wurde gefiltert.
 pub fn show(h: &Hit, words: &[String], field: Option<i64>) -> Shown {
+    show_in(h, words, field, Place::WordStart)
+}
+
+/// Wie [`show`]; `place` sagt, wo ein Wort im Inhalt stehen darf.
+pub fn show_in(h: &Hit, words: &[String], field: Option<i64>, place: Place) -> Shown {
     let mut found = Vec::new();
     for (label, text) in [("Dateiname", &h.file_name), ("Absender", &h.sender)] {
         // Der Titel ist oft der Dateiname; doppelt zeigen hilft nicht.
@@ -703,7 +724,7 @@ pub fn show(h: &Hit, words: &[String], field: Option<i64>) -> Shown {
     let content = h
         .body
         .as_deref()
-        .and_then(|t| fold::excerpt(t, words, Place::WordStart));
+        .and_then(|t| fold::excerpt(t, words, place));
     let content_only = h.in_content && content.is_none();
     found.extend(content.map(|p| ("Inhalt".to_owned(), p)));
     Shown {

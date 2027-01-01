@@ -34,7 +34,7 @@ fn walk(text: &str, mut emit: impl FnMut(usize, char) -> bool) {
     let mut gap = false;
     for (at, c) in text.char_indices() {
         // Unsichtbares (weiche Trennung, Nullbreite) trennt keine Wörter.
-        if !c.is_control() && crate::text::is_hidden(c) {
+        if !c.is_control() && crate::is_hidden(c) {
             continue;
         }
         let mut go = true;
@@ -137,6 +137,16 @@ pub fn contains(text: &str, word: &str, place: Place) -> bool {
     find(&fold(text), word, place, 0).is_some()
 }
 
+/// Wie oft das gefaltete Wort im schon gefalteten Text `folded` vorkommt.
+pub fn count(folded: &str, word: &str, place: Place) -> usize {
+    let mut from = 0;
+    std::iter::from_fn(|| {
+        from = find(folded, word, place, from)? + word.len();
+        Some(())
+    })
+    .count()
+}
+
 /// Ein Stück Text, hervorgehoben oder nicht. Die Vorlage maskiert beides.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Piece {
@@ -208,8 +218,15 @@ const AFTER: usize = 170;
 
 /// Auszug um die erste Fundstelle, mit Hervorhebung; `None` ohne Treffer.
 pub fn excerpt(text: &str, words: &[String], place: Place) -> Option<Vec<Piece>> {
+    passage(text, words, place, 0).map(|(line, _)| highlight(&line, words, place))
+}
+
+/// Auszug um die erste Fundstelle ab `from` als eine Zeile, dazu die Stelle, an
+/// der er endet: Von dort geht es zum nächsten.
+pub fn passage(text: &str, words: &[String], place: Place, from: usize) -> Option<(String, usize)> {
+    let rest = text.get(from..)?;
     let at = {
-        let folded = fold(text);
+        let folded = fold(rest);
         words
             .iter()
             .filter_map(|w| find(&folded, w, place, 0))
@@ -217,11 +234,12 @@ pub fn excerpt(text: &str, words: &[String], place: Place) -> Option<Vec<Piece>>
     };
     // Zweiter Lauf: Stelle im Original, ohne für lange Texte eine Tabelle zu halten.
     let (mut seen, mut source) = (0, 0);
-    walk(text, |src, c| {
+    walk(rest, |src, c| {
         source = src;
         seen += c.len_utf8();
         seen <= at
     });
+    let source = from + source;
     let (head, tail) = text.split_at_checked(source)?;
     let start = match head.char_indices().rev().nth(BEFORE - 1) {
         None => 0,
@@ -247,7 +265,7 @@ pub fn excerpt(text: &str, words: &[String], place: Place) -> Option<Vec<Piece>>
     if end < text.len() {
         line.push_str(" …");
     }
-    Some(highlight(&line, words, place))
+    Some((line, end))
 }
 
 #[cfg(test)]

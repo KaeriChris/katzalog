@@ -84,7 +84,7 @@
 {%- when texts::State::Secret %}
 <section class="card">
   <h2>Inhaltssuche</h2>
-  <p class="hint">Ohne Auslesen: Der Inhalt wird nicht maschinell gelesen und nicht gespeichert.{% if e.mail %} Die Mail-Ansicht liest sie nur nach Warnung und Bestätigung einmal, ohne zu speichern.{% endif %}</p>
+  <p class="hint">Ohne Auslesen: Der Inhalt wird nicht automatisch gelesen und nicht gespeichert. Nur die Tiefensuche liest ihn, wenn jemand sie startet, ohne etwas zu speichern.{% if e.mail %} Die Mail-Ansicht liest sie nur nach Warnung und Bestätigung einmal, ohne zu speichern.{% endif %}</p>
 </section>
 {%- when texts::State::Off %}
 <section class="card">

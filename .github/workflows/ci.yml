@@ -76,9 +76,13 @@ jobs:
             ~/.cargo/registry/cache
             target
           key: rust-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}
+      - name: Texterkennung (wie im Dockerfile)
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends libtesseract-dev tesseract-ocr-deu tesseract-ocr-eng
       - run: cargo fmt --all --check
       - run: cargo clippy --locked --all-targets --all-features
-      # Tests rufen das Binary kb-extract auf, daher zuerst bauen.
+      # Tests rufen die Binaries kb-extract und kb-ocr auf, daher zuerst bauen.
       - run: cargo build --locked --all-features
       - run: cargo test --locked --all-features
       - run: cargo build --locked --release
@@ -180,6 +184,11 @@ jobs:
           printf '\x01\x05\x00\x00\x00Katze' \
             | docker exec -i kb /usr/local/bin/kb-extract embed /usr/local/bin/kb-model > /tmp/vektor
           test "$(stat -c %s /tmp/vektor)" = 1536
+          # Texterkennung mit den Sprachdaten im Image, auch in der Sandbox.
+          # Anfrage: Länge des Kopfs, „nötig“, Länge und Text des Suchworts, Datei.
+          { printf '\x0f\x00\x00\x00\x01\x0c\x00zaehlerstand'; cat crates/kb-ocr/tests/scan.png; } \
+            | docker exec -i -e OMP_THREAD_LIMIT=1 kb /usr/local/bin/kb-ocr image > /tmp/fund
+          grep -a 'Zählerstand' /tmp/fund
       - name: Image für das Release aufheben
         if: inputs.version != ''
         env:

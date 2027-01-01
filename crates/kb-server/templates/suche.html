@@ -5,6 +5,7 @@
 <p class="crumbs"><a href="{{ url }}">← Zurück zur vorigen Suche</a></p>
 {%- endif %}
 <h1>Suche</h1>
+{% include "suche_tabs.html" %}
 <search>
   <form method="post" action="/suche" class="search-form">
     <input type="hidden" name="csrf" value="{{ csrf }}">

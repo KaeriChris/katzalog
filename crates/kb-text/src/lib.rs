@@ -1,0 +1,20 @@
+//! Was Server und Hilfsprozesse gemeinsam brauchen: die Vergleichsform für die
+//! Suche und die Nachrichten der Tiefensuche.
+
+pub mod deep;
+pub mod fold;
+
+/// Unsichtbare Zeichen, die die Anzeige verfälschen können (Richtungs- und
+/// Formatzeichen).
+pub fn is_hidden(c: char) -> bool {
+    c.is_control()
+        || matches!(c,
+            '\u{00AD}'                  // weiches Trennzeichen
+            | '\u{061C}'                // arabisches Richtungszeichen
+            | '\u{180E}'
+            | '\u{200B}'..='\u{200F}'   // Nullbreite, LRM, RLM
+            | '\u{202A}'..='\u{202E}'   // Einbettungen, Überschreibungen
+            | '\u{2060}'..='\u{2069}'   // Wortverbinder, Isolates
+            | '\u{FEFF}'                // BOM
+            | '\u{FFF9}'..='\u{FFFB}')
+}

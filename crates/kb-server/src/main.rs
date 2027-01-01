@@ -23,6 +23,7 @@ mod comments;
 mod config;
 mod conflicts;
 mod db;
+mod deep;
 #[cfg(feature = "demo")]
 mod demo;
 mod devices;
@@ -37,7 +38,6 @@ mod export;
 mod extract;
 mod felder;
 mod fields;
-mod fold;
 mod folders;
 #[cfg(test)]
 mod fuzz;
@@ -86,6 +86,7 @@ mod tasks;
 mod text;
 mod texts;
 mod throttle;
+mod tiefensuche;
 mod tls;
 mod token;
 mod upload;
@@ -96,6 +97,7 @@ mod verleih;
 mod views;
 mod zip;
 
+use kb_text::fold;
 use std::{
     path::{Path, PathBuf},
     process::ExitCode,
@@ -256,6 +258,7 @@ async fn serve(config: Config, demo: bool) -> std::io::Result<()> {
         "{APP_NAME} startet"
     );
     let extractor = check_sandbox().await?;
+    let deep = deep::Reader::locate().await?;
     let tls = setup_tls(&config, &extras.hosts).await?;
     let store = open_store(&config, demo).await?;
     password::warm_up();
@@ -273,6 +276,7 @@ async fn serve(config: Config, demo: bool) -> std::io::Result<()> {
         store,
         throttle: throttle::Throttle::default(),
         extractor,
+        deep,
         embedder: embedder::Embedder::locate()?,
         backups: admin_backup::Jobs::default(),
         wizard: if needs_wizard {

@@ -3,7 +3,7 @@
 {% block content %}
 <p class="crumbs"><a href="/bereiche/{{ space_id }}">{{ space_name }}</a></p>
 <h1>Regeln</h1>
-<p class="lead">Regeln sortieren und taggen neue Dateien in diesem Bereich. Sie laufen beim einmaligen Lesen nach dem Hochladen; der Text wird danach verworfen. Dateien mit „Ohne Auslesen“ werden nie gelesen und nie von Regeln berührt. Wollen mehrere Regeln verschiedene Dokumentarten setzen, fragt die App nach.</p>
+<p class="lead">Regeln sortieren und taggen neue Dateien in diesem Bereich. Sie laufen beim einmaligen Lesen nach dem Hochladen; der Text wird danach verworfen. Dateien mit „Ohne Auslesen“ werden dabei nie gelesen und nie von Regeln berührt. Wollen mehrere Regeln verschiedene Dokumentarten setzen, fragt die App nach.</p>
 {%- if let Some(n) = notice %}
 <p class="ok" role="status">{{ n }}</p>
 {%- endif %}

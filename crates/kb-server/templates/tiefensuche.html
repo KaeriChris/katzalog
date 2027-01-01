@@ -1,0 +1,52 @@
+{% extends "base.html" %}
+{% block title %}Tiefensuche{% endblock %}
+{% block content %}
+<h1>Suche</h1>
+{% include "suche_tabs.html" %}
+{%- if !ready %}
+<p class="alert" role="alert">Die Tiefensuche ist auf diesem Server gerade nicht verfügbar. Den Grund nennt das Protokoll des Servers.</p>
+{%- else %}
+<p>Die Tiefensuche öffnet jede Datei und liest sie, auch Text in Bildern und eingescannten PDFs, auf Deutsch und Englisch. Das dauert: Eine gescannte Seite braucht einige Sekunden. Treffer erscheinen nach und nach.</p>
+<p class="deep-note"><strong>Auch Dateien mit „Ohne Auslesen“ werden dabei gelesen.</strong> Gespeichert wird davon nichts.</p>
+<details class="more">
+  <summary>Was passiert dabei mit meinen Dateien?</summary>
+  <ul>
+    <li>Jede Datei bekommt ein eigenes, abgeschottetes Programm. Es hat kein Netz, kann nichts speichern und beendet sich nach dieser einen Datei.</li>
+    <li>Der gelesene Text bleibt in diesem Programm und verschwindet mit ihm. Heraus kommen nur die kurzen Textstellen, die du unten siehst.</li>
+    <li>Suchwörter und Treffer speichert der Server nicht. Verlässt oder schließt du diese Seite, endet die Suche und alles ist weg. Ein „Zurück“ gibt es nicht.</li>
+    <li>Du findest nur, was du auch sonst öffnen darfst.</li>
+    <li>Wortteile zählen mit: „rechnung“ findet auch „Stromrechnung“. Alle Wörter müssen vorkommen, im Text oder in den Angaben wie Titel und Tags. Notizen und Karten sind dabei.</li>
+    <li>Gelesen werden PNG, JPG, WebP, PDF, Outlook-Nachrichten und Textdateien. Was nicht durchsucht werden konnte, steht am Ende in einer Liste.</li>
+  </ul>
+</details>
+<noscript><p class="alert">Die Tiefensuche braucht JavaScript.</p></noscript>
+<search>
+  <form method="post" action="/suche/tief" class="search-form" id="tief" autocomplete="off">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <label class="sr-only" for="q">Suchbegriffe</label>
+    <input type="search" id="q" name="q" maxlength="200" required autocomplete="off" placeholder="z. B. Zählerstand" autofocus>
+    <label class="sr-only" for="wo">Wo suchen</label>
+    <select id="wo" name="wo">
+      <option value="gemeinsam" selected>Gemeinsame Ablage</option>
+      <option value="privat">Mein privater Bereich</option>
+      <option value="alles">Alles</option>
+    </select>
+    <button type="submit" class="btn" disabled>Tiefensuche starten</button>
+    <button type="button" class="btn-quiet" data-stop hidden>Anhalten</button>
+  </form>
+</search>
+<section class="card deep" data-deep hidden>
+  <h2>Treffer <span class="count" data-count>0</span></h2>
+  <progress data-bar max="1" value="0" aria-label="Fortschritt"></progress>
+  <p class="hint" data-progress></p>
+  <p role="status" data-status></p>
+  <ol class="hits" data-hits></ol>
+  <details class="more" data-unread hidden>
+    <summary>Nicht oder nicht ganz durchsucht: <span data-unread-count>0</span></summary>
+    <ul data-unread-list></ul>
+  </details>
+  <button type="button" class="btn-quiet" data-clear hidden>Alles verwerfen</button>
+</section>
+<script src="{{ layout.static_base }}/tiefensuche.js" defer></script>
+{%- endif %}
+{% endblock %}

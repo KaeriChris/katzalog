@@ -7,25 +7,11 @@
 use std::borrow::Cow;
 
 use encoding_rs::{Encoding, WINDOWS_1252};
+use kb_text::is_hidden;
 use serde_json::Value;
 
 /// Höchstlänge des Ergebnisses (danach wird abgeschnitten).
 pub const MAX_TEXT: usize = 4 * 1024 * 1024;
-
-/// Unsichtbare Zeichen, die die Anzeige verfälschen können (Richtungs- und
-/// Formatzeichen). Dieselbe Liste wie `text::is_hidden` im Server.
-pub(crate) fn is_hidden(c: char) -> bool {
-    c.is_control()
-        || matches!(c,
-            '\u{00AD}'
-            | '\u{061C}'
-            | '\u{180E}'
-            | '\u{200B}'..='\u{200F}'
-            | '\u{202A}'..='\u{202E}'
-            | '\u{2060}'..='\u{2069}'
-            | '\u{FEFF}'
-            | '\u{FFF9}'..='\u{FFFB}')
-}
 
 /// Zeichen ohne Breite, die mitten in einem Wort stehen können (weiches
 /// Trennzeichen, Nullbreite). Ein Leerzeichen an ihrer Stelle zerrisse das Wort.
@@ -134,6 +120,12 @@ pub fn pdf(input: &[u8]) -> Result<Vec<u8>, String> {
     }
     let text = pdf_extract::extract_text_from_mem(input).map_err(|e| format!("PDF: {e}"))?;
     finish(&text)
+}
+
+/// PDF: Text je Seite, ungekürzt und ungeprüft. Ab einer Seite, die sich nicht
+/// lesen lässt, fehlen alle weiteren.
+pub fn pdf_pages(input: &[u8]) -> Result<Vec<String>, String> {
+    pdf_extract::extract_text_from_mem_by_pages(input).map_err(|_| "PDF nicht lesbar".into())
 }
 
 #[cfg(test)]

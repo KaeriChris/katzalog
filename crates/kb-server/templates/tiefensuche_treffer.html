@@ -1,0 +1,15 @@
+{#- Ein Treffer der Tiefensuche. Ein neuer Tab, damit die Suche weiterläuft. -#}
+<li>
+<span class="icon icon-{{ h.icon }}" aria-hidden="true"></span><a class="hit-title" href="{{ h.href }}" target="_blank" rel="noopener">{% for p in h.shown.title %}{% if p.hit %}<mark>{{ p.text }}</mark>{% else %}{{ p.text }}{% endif %}{% endfor %}<span class="sr-only"> (neuer Tab)</span></a>
+<p class="hit-meta">{{ h.kind }} · {{ h.space }}{% if let Some(d) = h.doc_type %} · {{ d }}{% endif %}{% if let Some(d) = h.date %} · vom {{ d }}{% endif %}{% if secret %} · <span class="badge">Ohne Auslesen</span>{% endif %}{% if partial %} · <span class="badge">nur zum Teil gelesen</span>{% endif %}</p>
+{%- if places.is_empty() %}
+<p class="hit-text hint">{% if h.shown.content_only %}Im Inhalt gefunden.{% else %}Gefunden in Titel, Tags oder anderen Angaben.{% endif %}</p>
+{%- else %}
+<details class="more">
+<summary>{% if more %}Mehr als {{ places.len() }} Textstellen, die ersten anzeigen{% else if places.len() == 1 %}Textstelle anzeigen{% else %}{{ places.len() }} Textstellen anzeigen{% endif %}</summary>
+{%- for (label, text) in places %}
+<p class="hit-text"><span class="hint">{{ label }}:</span> {% for p in text %}{% if p.hit %}<mark>{{ p.text }}</mark>{% else %}{{ p.text }}{% endif %}{% endfor %}</p>
+{%- endfor %}
+</details>
+{%- endif %}
+</li>

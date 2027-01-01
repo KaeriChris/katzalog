@@ -20,7 +20,7 @@ use crate::{
     ablage, ablage_admin, access, account, admin, admin_backup, admission, aehnlich, assets,
     aufgaben, auth, bereiche, bestaetigen, boardseite,
     config::{Config, TlsMode},
-    eintrag,
+    deep, eintrag,
     embedder::Embedder,
     erinnerung, export,
     extract::Extractor,
@@ -35,7 +35,7 @@ use crate::{
     store::{Phase, Store},
     suche, tagseite,
     throttle::Throttle,
-    upload, verknuepfen, verleih,
+    tiefensuche, upload, verknuepfen, verleih,
 };
 
 /// Gemeinsamer Zustand aller Handler.
@@ -57,6 +57,8 @@ pub struct AppState {
     pub wizard: setup::Wizard,
     /// Isolierter Hilfsprozess für Dateien und Bilder.
     pub extractor: Extractor,
+    /// Hilfsprozess der Tiefensuche.
+    pub deep: deep::Reader,
     /// Sprachmodell für „Ähnliche Inhalte“.
     pub embedder: Embedder,
     /// Laufendes Backup und letztes Ergebnis.
@@ -240,6 +242,10 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/ordner/{id}/name", post(ordner::rename))
         .route("/ordner/{id}/loeschen", post(ordner::delete))
         .route("/suche", get(suche::page).post(suche::search))
+        .route(
+            "/suche/tief",
+            get(tiefensuche::page).post(tiefensuche::search),
+        )
         .route("/suche/treffer/{id}", get(suche::hits))
         .route("/suche/treffer/{id}/aehnlich", get(aehnlich::for_search))
         .route("/eintrag/{id}/aehnlich", get(aehnlich::for_entry))
