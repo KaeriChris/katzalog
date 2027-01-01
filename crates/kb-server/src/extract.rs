@@ -457,6 +457,7 @@ pub(crate) mod tests {
     async fn sandbox_self_check_passes() {
         let line = extractor().self_check().await.unwrap();
         assert!(line.contains("seccomp=on"), "{line}");
+        assert!(line.contains("dumpable=off"), "{line}");
     }
 
     #[tokio::test]

@@ -1,6 +1,6 @@
 //! Sandbox für den Hilfsprozess.
 //!
-//! Reihenfolge: Ressourcen-Limits → `no_new_privs` → Landlock (kein Dateisystem,
+//! Reihenfolge: Ressourcen-Limits → kein Speicherabbild → `no_new_privs` → Landlock (kein Dateisystem,
 //! kein Netz) → Seccomp (Erlaubnisliste weniger Systemaufrufe). Danach darf der
 //! Prozess nur noch von stdin lesen, nach stdout/stderr schreiben, Speicher
 //! verwalten und sich beenden. Alles andere beendet ihn sofort (SIGSYS).
@@ -10,7 +10,7 @@ use std::{collections::BTreeMap, fmt};
 use landlock::{
     ABI, Access, AccessFs, AccessNet, RestrictionStatus, Ruleset, RulesetAttr, RulesetStatus, Scope,
 };
-use rustix::process::{Resource, Rlimit, setrlimit};
+use rustix::process::{DumpableBehavior, Resource, Rlimit, set_dumpable_behavior, setrlimit};
 use seccompiler::{
     BpfProgram, SeccompAction, SeccompCmpArgLen, SeccompCmpOp, SeccompCondition, SeccompFilter,
     SeccompRule, TargetArch,
@@ -45,7 +45,7 @@ impl fmt::Display for Report {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(
             f,
-            "sandbox: rlimits=on no_new_privs=on landlock={} seccomp=on",
+            "sandbox: rlimits=on dumpable=off no_new_privs=on landlock={} seccomp=on",
             self.landlock
         )
     }
@@ -69,6 +69,10 @@ fn fail(what: &str, e: impl fmt::Display) -> SandboxError {
 pub fn apply(limits: Limits) -> Result<Report, SandboxError> {
     volunteer_for_oom();
     set_limits(limits)?;
+    // RLIMIT_CORE gilt nicht, wenn der Host Abbilder an ein Programm weiterreicht
+    // (systemd-coredump, apport). Ohne das hier könnte der Inhalt einer Datei nach
+    // einem Absturz auf dem Host landen.
+    set_dumpable_behavior(DumpableBehavior::NotDumpable).map_err(|e| fail("Speicherabbild", e))?;
     rustix::thread::set_no_new_privs(true).map_err(|e| fail("no_new_privs", e))?;
     let landlock = apply_landlock()?;
     apply_seccomp()?;

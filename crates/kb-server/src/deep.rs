@@ -60,6 +60,8 @@ pub enum Unread {
     Effort,
     /// Nur ein Teil ließ sich lesen, und darin steht nichts.
     Partly,
+    /// In der Mail steht nichts, aber sie hat Anhänge, die keine eigenen Einträge sind.
+    Attachments,
 }
 
 impl Unread {
@@ -71,6 +73,7 @@ impl Unread {
             Self::Content => "nicht lesbar, etwa beschädigt oder mit Passwort",
             Self::Effort => "zu aufwendig, Zeit oder Speicher reichten nicht",
             Self::Partly => "nur zum Teil gelesen, darin nichts gefunden",
+            Self::Attachments => "Anhänge der Mail nicht oder nicht alle durchsucht",
         }
     }
 }
@@ -424,10 +427,15 @@ impl Job {
             Ok(r) => (r, None),
             Err(why) => (Report::default(), Some(why)),
         };
-        let partial = unread.is_none() && !report.complete;
+        let loose = self.loose_attachments(id, report.attachments).await?;
+        let partial = unread.is_none() && (!report.complete || loose);
         let wanted = by_details || report.hit;
         if partial && !wanted {
-            unread = Some(Unread::Partly);
+            unread = Some(if report.complete {
+                Unread::Attachments
+            } else {
+                Unread::Partly
+            });
         }
         if !wanted && unread.is_none() {
             return Ok(());
@@ -469,6 +477,28 @@ impl Job {
         send(to.out, Event::Hit(Box::new(hit))).await
     }
 
+    /// Hat die Mail Anhänge, die nicht als eigene Einträge in der Ablage liegen? Dann
+    /// kommen sie in dieser Suche nicht vor, ebenso wenig außerhalb des gewählten Orts. So ist es immer bei „Ohne Auslesen“, sonst
+    /// etwa bei weitergeleiteten Mails im Anhang oder zu wenig Platz.
+    async fn loose_attachments(&self, mail: i64, attachments: u32) -> Result<bool, Stop> {
+        if attachments == 0 {
+            return Ok(false);
+        }
+        let (user, scope) = (self.ticket.user(), self.scope);
+        let searched = self.ask(move |c| {
+            let sql = format!(
+                "SELECT s.kind = 'private' FROM entries e JOIN spaces s ON s.id = e.space_id \
+                 WHERE e.parent_id = ?2 AND e.space_id IN ({})",
+                spaces::READABLE_IDS_SQL
+            );
+            let mut stmt = c.prepare(&sql)?;
+            let private = stmt.query_map(params![user, mail], |r| r.get(0))?;
+            let private: Vec<bool> = private.collect::<Result<_, _>>()?;
+            Ok(private.into_iter().filter(|p| scope.covers(*p)).count())
+        });
+        Ok(searched.await? < usize::try_from(attachments).unwrap_or(usize::MAX))
+    }
+
     async fn content(
         &self,
         entry: &Entry,
@@ -506,7 +536,7 @@ mod tests {
         entries::{Details, NewFile},
         extract::tests::{extractor, minimal_pdf},
         keys::MasterKey,
-        notes,
+        notes, parts,
         session::{self, Lifetime},
         spaces::Change,
         users,
@@ -682,6 +712,48 @@ mod tests {
                 .await
                 .unwrap();
         assert_eq!(stored, 0);
+    }
+
+    #[tokio::test]
+    async fn attachments_that_are_not_searched_are_named() {
+        let w = world().await;
+        let mail = parts::tests::mail(&[
+            ("a.txt", b"Zaehlerstand 4711".to_vec()),
+            ("b.txt", b"anderes".to_vec()),
+        ]);
+        let secret = store(&w, w.common, "geheim.msg", true, &mail).await;
+        // Derselbe Inhalt ohne Haken: Die Anhänge werden eigene Einträge.
+        let split = store(&w, w.common, "offen.msg", false, &mail).await;
+        assert_eq!(parts::fill(&w.db, &extractor()).await, 2);
+
+        let unread = |found: &[Event]| -> Vec<(i64, Unread)> {
+            let list = found.iter().filter_map(|e| match e {
+                Event::Unread(id, _, why) => Some((*id, *why)),
+                _ => None,
+            });
+            list.collect()
+        };
+        let found = search(&w, w.anna, "Zählerstand", Scope::Shared).await;
+        assert_eq!(hits(&found).len(), 1, "{found:?}");
+        assert_eq!(unread(&found), [(secret, Unread::Attachments)]);
+        // Steht das Wort in der Mail selbst, ist sie ein Treffer, aber kein vollständiger.
+        let found = search(&w, w.anna, "Anhang", Scope::Shared).await;
+        let partial: Vec<_> = hits(&found).iter().map(|h| (h.hit.id, h.partial)).collect();
+        assert!(partial.contains(&(secret, true)), "{partial:?}");
+        assert!(partial.contains(&(split, false)), "{partial:?}");
+        // Ein Anhang liegt jetzt im privaten Bereich, gesucht wird nur im gemeinsamen.
+        let own = w.own;
+        w.db.call(move |c| {
+            let sql = "UPDATE entries SET space_id = ?1, folder_id = NULL \
+                       WHERE id = (SELECT max(id) FROM entries WHERE parent_id = ?2)";
+            Ok(c.execute(sql, [own, split])?)
+        })
+        .await
+        .unwrap();
+        for (scope, missing) in [(Scope::Shared, true), (Scope::All, false)] {
+            let found = unread(&search(&w, w.anna, "Zählerstand", scope).await);
+            assert_eq!(found.contains(&(split, Unread::Attachments)), missing);
+        }
     }
 
     #[tokio::test]
