@@ -15,6 +15,8 @@ Eine Überschrift je Version. Der Abschnitt wird beim Release zur Beschreibung a
 - **Größeres Image:** Die Texterkennung Tesseract mit Deutsch und Englisch kommt aus Debian dazu.
 - **Abgelehnte Aufgaben:** Wer vor `1.0.0` eine Karte abgelehnt hatte, war nach dem Update auf `1.0.0` wieder zuständig. Das nimmt dieses Update zurück. Hatten alle abgelehnt, ist die Karte wieder frei, und fällige gemeinsame Erinnerungen bekommt, wer sie angelegt hat.
 - **Datenbank einer anderen Fassung:** Liegt eine Datenbank oder ein Backup von `katzalog-enterprise` vor, sagt die App das jetzt klar und ändert nichts. Bisher brach der Start mitten in der Umstellung ab.
+- **Tiefensuche und Umbenennen:** Benennt jemand eine Datei um, während die Tiefensuche läuft, erscheint sie nur noch, wenn sie danach noch zum Suchwort passt.
+- **Datenträger fast voll:** Ob noch Platz ist, prüft die App bei Notizen, Karten und Kommentaren jetzt direkt vor dem Speichern und hält ihn bis dahin frei. Bisher konnten mehrere wartende Änderungen die Reserve von 256 MB angreifen. Notizen und Karten nimmt sie deshalb schon unter 272 MB nicht mehr an.
 - **Update-Anleitung:** Sie sagt jetzt, was sich beim Update von `0.5.0-beta` oder älter bei den Zugriffen ändert und was vorher zu prüfen ist.
 
 ## 1.0.0

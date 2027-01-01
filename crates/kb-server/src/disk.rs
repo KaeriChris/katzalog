@@ -15,6 +15,10 @@ use std::{
 
 /// So viel bleibt für Datenbank und Betrieb frei.
 pub const RESERVE: u64 = 256 * 1024 * 1024;
+/// So viel Platz bekommt eine Änderung an einer Notiz oder Karte zugesagt, bis sie
+/// gespeichert ist. Die längste Notiz belegt mit Version, Suchindex und WAL beim
+/// Speichern gut 6 MB.
+pub const CHANGE: u64 = 16 * 1024 * 1024;
 /// So viel muss über [`RESERVE`] hinaus frei sein, damit die Hintergrundarbeit
 /// etwas anlegt. Reicht für je ein Ergebnis aller Durchgänge zugleich, samt
 /// Suchindex und der zweiten Schrift im WAL: Vorschau (bis 18 MB) und Text (bis
