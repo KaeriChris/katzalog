@@ -16,10 +16,9 @@ Läuft Docker auf einem anderen Rechner als der Browser: per SSH-Tunnel verbinde
 
 Was drin ist:
 
-- Die **Gemeinsame Ablage** (Anna verwaltet, Ben darf schreiben), noch leer.
-- Bereiche **Familie** (Ben darf nur lesen) und **Garten** (Ben darf mitschreiben), dazu je ein privater Bereich.
-- Familie: Stromrechnung (PDF) im freien Ordner *Rechnung › 2025 › Strom*, Mietvertrag mit Beschreibung, ein Kontoauszug mit Haken **Ohne Auslesen** (kein Textauszug).
-- Garten: Pflanzplan (JSON-Ansicht), ein Bild, das Board *Gartenjahr* mit zugewiesenen Karten und einer täglichen Erinnerung. Anna privat: eine Einkaufsliste unter „Später sortieren“. Ben privat: ein Bild.
+- **Gemeinsame Ablage:** Stromrechnung (PDF) im freien Ordner *Rechnung › 2025 › Strom* mit ausgefüllten eigenen Feldern, Mietvertrag mit Beschreibung, ein Kontoauszug mit Haken **Ohne Auslesen**, ein Pflanzplan (JSON-Ansicht), ein Bild und Notizen.
+- **Kanban:** einige Karten auf dem Team-Board, dazu das Board *Gartenjahr* mit zugewiesenen Karten und einer täglichen Erinnerung.
+- **Private Bereiche:** bei Anna eine Einkaufsliste unter „Später sortieren“, bei Ben ein Bild.
 
 Beenden mit Strg+C. Alles wieder löschen (Volume mit Schlüssel und Daten): `docker compose -f compose.demo.yaml down -v`. Erreichbar ist die Demo nur auf dem eigenen Rechner (127.0.0.1).
 
@@ -87,7 +86,7 @@ Unter **Verwaltung** (nur für Admins, auch serverseitig geprüft):
 
 Es gibt genau zwei Arten von Bereichen, weitere lassen sich nicht anlegen:
 
-- **Gemeinsame Ablage:** für alle Konten. Jedes neue Konto kommt von selbst dazu und darf alles ablegen, ändern, löschen und suchen. Sie ist beim Hochladen und für Notizen und Boards voreingestellt. Admins haben hier zusätzlich die Rolle **Verwalten** für die [Regeln](#regeln).
+- **Gemeinsame Ablage:** für alle Konten. Jedes neue Konto kommt von selbst dazu und darf alles ablegen, ändern, löschen und suchen. Sie ist beim Hochladen und für Notizen und Boards voreingestellt. Admins haben hier zusätzlich die Rolle **Verwalten** für die [Regeln](#regeln-sortieren-und-taggen).
 - **Privater Bereich:** Jedes Konto hat genau einen, angelegt zusammen mit dem Konto. Nur der Besitzer hat Zugriff, auch Admins nicht. Wird das Konto gelöscht, verschwindet der private Bereich mit.
 - **Rechteprüfung:** zentral auf dem Server, bei jedem Zugriff, im selben DB-Schritt wie die Änderung. Wer keinen Zugriff hat, bekommt „nicht gefunden“ (404), so lässt sich nicht erraten, was es gibt; wem nur die Rolle fehlt, bekommt 403.
 - **Bekannte Grenze:** Ein Admin kann Passwörter zurücksetzen und sich damit als jemand anderes anmelden. Die betroffene Person merkt das, weil ihr Passwort danach nicht mehr geht.
@@ -179,7 +178,7 @@ Tags machen Einträge ohne gespeicherten Text auffindbar. Beim Hochladen als Kom
 
 Die **Suche** findet Dateien, Notizen und Karten aus allen Bereichen, die man lesen darf.
 
-- **Wo gesucht wird:** Titel, Dateiname, Tags, Dokumentart, Ordner, Datum (ohne Datum des Dokuments der Tag der Ablage), Absender, Beschreibung und die Werte eigener Felder (Beträge als `1234,56` oder `1.234,56`); dazu der Text von Notizen, die Beschreibung und die Kommentare von Karten und der Text von Dateien mit Inhaltssuche. Namen von Boards, Listen und Büchern und Punkte in Checklisten gehören nicht dazu. Alle Wörter müssen vorkommen, jedes darf woanders stehen (`Strom Rechnung 2025`). Text in Anführungszeichen gilt als genauer Wortlaut.
+- **Wo gesucht wird:** Titel, Dateiname, Tags, Dokumentart, Ordner, Datum (ohne Datum des Dokuments der Tag der Ablage), Absender, Beschreibung und die Werte eigener Felder (Beträge als `1234,56` oder `1.234,56`); dazu der Text von Notizen, die Beschreibung und die Kommentare von Karten und der Text von Dateien mit Inhaltssuche. Namen von Boards und Listen und Punkte in Checklisten gehören nicht dazu. Alle Wörter müssen vorkommen, jedes darf woanders stehen (`Strom Rechnung 2025`). Text in Anführungszeichen gilt als genauer Wortlaut.
 - **Wortteile:** In den Angaben zählen auch Wortteile („rechnung“ findet „Stromrechnung“), in Texten der Wortanfang. Ein und zwei Zeichen zählen nur als ganzes Wort, Mehrteiliges wie `7.3.2025` oder `E-Mail` beginnt am Wortanfang. Groß/Klein, Akzente und Schreibweise der Umlaute sind egal (`Müller`, `mueller`; `Straße`, `strasse`). Ein Datum geht als `07.03.2025`, `7.3.2025`, `2025-03-07` oder `März 2025`.
 - **Reihenfolge:** Treffer im Titel zuerst, dann in Tags, dann der Rest, jeweils zuletzt geänderte zuerst. 25 je Seite, bis 40 Seiten; höchstens 8 Wörter und 200 Zeichen. Fundstellen sind hervorgehoben. Auszüge aus Inhalten gibt es je Seite für bis zu 8 MB Text, danach steht dort nur „Im Inhalt gefunden“. Gleichzeitig laufen höchstens 4 Suchen, je Konto 2; weitere warten bis zu 10 Sekunden.
 - **Rechte:** Jede Suche filtert nach den Bereichen des Kontos, auch bei Admins. Ohne Inhaltssuche oder mit „Ohne Auslesen“ findet der Inhalt nie, auch wenn dieselbe Datei an anderer Stelle mit Inhaltssuche liegt; Angaben und Tags zählen weiter. Die Reihenfolge nutzt keine Zahlen aus fremden Bereichen.
@@ -193,8 +192,8 @@ Der Reiter **Tiefensuche** öffnet jede Datei erst beim Suchen und liest sie, au
 
 - **Wo gesucht wird:** wahlweise Gemeinsame Ablage (voreingestellt), der eigene private Bereich oder alles, immer nur, was man auch öffnen darf. Die Gemeinsame Ablage schließt hier das Team-Board mit ein. Notizen und Karten erscheinen zuerst, dann die Dateien, zuletzt geänderte zuerst. Alle Wörter müssen vorkommen, in den Angaben oder im Text; anders als in der normalen Suche zählen auch im Text Wortteile.
 - **Ohne Auslesen:** Auch diese Dateien werden gelesen. Die Seite sagt das vor dem Start, und solche Treffer sind gekennzeichnet.
-- **Was gelesen wird:** PNG, JPG, WebP, PDF, Outlook-Nachrichten und die Textformate der [Lesemodi](#lesemodi-und-text-aus-dateien). PDF-Seiten mit Bildern oder ohne Textebene gehen durch die Texterkennung. Ausgefüllte Formularfelder und Kommentare in PDFs zählen mit, ebenso Wörter, die am Zeilenende getrennt sind. Meldet der Leser der Textebene 60 Sekunden lang nichts oder stürzt er ab, liest die App das PDF als Bild. Quer oder kopfüber gescannte Seiten richtet die App auf, das dauert länger. Andere Arten (Word, Excel, TIFF …), Dateien mit Passwort und über 99 MB stehen am Ende unter „Nicht oder nicht ganz durchsucht“.
-- **Anhänge von Outlook-Nachrichten:** Bei „Ohne Auslesen“ liest derselbe Prozess sie zusammen mit der Nachricht, nur für diese Suche; sie werden dabei nicht abgelegt. Sonst sind sie eigene Einträge und werden dort durchsucht. Bleibt ein Anhang ungelesen (weitergeleitete Nachricht, Word, Anhang eines Anhangs, gelöscht, außerhalb des gewählten Orts), gilt die Nachricht als „nur zum Teil gelesen“ oder steht unter „Nicht oder nicht ganz durchsucht“. Die 3 Minuten gelten für Nachricht und Anhänge zusammen.
+- **Was gelesen wird:** PNG, JPG, WebP, PDF, Outlook-Nachrichten und die Textformate der [Lesemodi](#lesemodi-und-text-aus-dateien). PDF-Seiten mit Bildern oder ohne Textebene gehen durch die Texterkennung. Ausgefüllte Formularfelder und Kommentare in PDFs zählen mit, ebenso Wörter, die am Zeilenende getrennt sind. Braucht der Leser für die Textebene einer Seite über 60 Sekunden oder stürzt er ab, liest die App das PDF als Bild. Quer oder kopfüber gescannte Seiten richtet die App auf, das dauert länger. Andere Arten (Word, Excel, TIFF …), Dateien mit Passwort und über 99 MB stehen am Ende unter „Nicht oder nicht ganz durchsucht“.
+- **Anhänge von Outlook-Nachrichten:** Bei „Ohne Auslesen“ liest derselbe Prozess sie zusammen mit der Nachricht, nur für diese Suche; sie werden dabei nicht abgelegt. Sonst sind sie eigene Einträge und werden dort durchsucht. Bleibt ein Anhang ungelesen (weitergeleitete Nachricht, Word, Anhang eines Anhangs, gelöscht, außerhalb des gewählten Orts), gilt die Nachricht als „nur zum Teil gelesen“ oder steht unter „Nicht oder nicht ganz durchsucht“. Scheitert das Lesen an einem Anhang, kommen die übrigen trotzdem dran. Die 3 Minuten gelten für Nachricht und Anhänge zusammen.
 - **Abgeschottet:** Jede Datei bekommt einen eigenen Prozess (`kb-ocr`) ohne Netz und ohne Dateizugriff, der nach ihr endet, siehe [Hilfsprozess](#hilfsprozess-für-dateien). Der gelesene Text bleibt in ihm. Der Server erhält nur bis zu 5 kurze Textstellen je Datei und reicht sie an den Browser weiter. Nichts davon kommt in Datenbank, Protokoll oder Backup.
 - **Ende:** Die Suche hängt an der offenen Seite. „Anhalten“, Verlassen, Schließen, Abmelden oder Sperren des Kontos beendet sie samt Prozess, meist sofort, spätestens nach wenigen Sekunden oder mit der laufenden Datei. Reißt die Verbindung ohne Abschied ab (WLAN weg, Laptop zugeklappt), endet sie nach etwa 90 Sekunden. Es gibt kein „Zurück“. Treffer öffnen sich deshalb in einem neuen Tab.
 - **Dauer:** rund 2 Sekunden je gescannter Seite, auf kleinen Servern mehr. Je Datei wird höchstens 3 Minuten gelesen, danach gilt sie als „nur zum Teil gelesen“. Was bis dahin gefunden ist, erscheint trotzdem.
@@ -400,9 +399,9 @@ Die Regel gilt bis zum Neustart des Servers. Dauerhaft z. B. mit einem systemd-D
 
 Die Version steht in `Cargo.toml` und unten auf jeder Seite. Gezählt wird so:
 
-- **Neue Funktionen:** die mittlere Zahl steigt, `0.2.0-beta`, `0.3.0-beta` und so weiter.
-- **Nur Fehlerbehebungen:** die letzte Zahl steigt, `0.2.1-beta`.
-- **Fertig:** `1.0.0`, dann ohne Zusatz.
+- **Neue Funktionen:** die mittlere Zahl steigt, `1.1.0`, `1.2.0` und so weiter.
+- **Nur Fehlerbehebungen:** die letzte Zahl steigt, `1.1.1`.
+- **Vorabversionen** tragen einen Zusatz, `1.2.0-beta`.
 
 **Release machen**
 
@@ -418,15 +417,13 @@ Der Ablauf prüft alles wie die CI, lädt genau das geprüfte Image hoch, signie
 
 | Tag | Bedeutung |
 | --- | --- |
-| Versionsnummer, z. B. `0.3.0-beta` | genau diese Version; empfohlen |
+| Versionsnummer, z. B. `1.0.0` | genau diese Version; empfohlen |
 | `alpha`, `beta` | neueste Vorabversion dieser Art |
-| `latest` | neueste fertige Version, ab `1.0.0` |
-
-Die Versionen bis `0.1.0-beta.3` liegen weiter unter dem früheren Namen `ghcr.io/kaerichris/pupiknows`, neue kommen dort nicht mehr dazu ([Umstieg](installation.md#von-knowledgebase-zu-katzalog)).
+| `latest` | neueste fertige Version |
 
 Installieren, aktualisieren und zurückgehen: [`installation.md`](installation.md). Debian-Updates kommen erst mit dem nächsten Release ins Image. Die Prüfsumme aus dem Release sichert den Inhalt.
 
-**Signatur:** Ab `0.1.0-beta.2` signiert der Release-Ablauf jedes Image. Sie belegt, dass genau dieses Image im Ablauf `release.yml` dieses Repositorys auf `main` entstanden ist. Einen eigenen Schlüssel dafür gibt es nicht: GitHub weist sich bei [Sigstore](https://www.sigstore.dev/) aus, und dort steht die Signatur in einem öffentlichen Verzeichnis. Prüfen geht auf jedem Rechner mit der [GitHub CLI](https://cli.github.com/), angemeldet mit einem beliebigen Konto und mit der Prüfsumme aus dem Release:
+**Signatur:** Der Release-Ablauf signiert jedes Image. Sie belegt, dass genau dieses Image im Ablauf `release.yml` dieses Repositorys auf `main` entstanden ist. Einen eigenen Schlüssel dafür gibt es nicht: GitHub weist sich bei [Sigstore](https://www.sigstore.dev/) aus, und dort steht die Signatur in einem öffentlichen Verzeichnis. Prüfen geht auf jedem Rechner mit der [GitHub CLI](https://cli.github.com/), angemeldet mit einem beliebigen Konto und mit der Prüfsumme aus dem Release:
 
 ```sh
 gh attestation verify "oci://ghcr.io/kaerichris/katzalog@sha256:…" \
@@ -435,7 +432,7 @@ gh attestation verify "oci://ghcr.io/kaerichris/katzalog@sha256:…" \
   --source-ref refs/heads/main
 ```
 
-Die App selbst prüft die Signatur nicht. `0.1.0-beta.2` und `0.1.0-beta.3` sind noch unter dem früheren Namen `pupiknows` signiert.
+Die App selbst prüft die Signatur nicht.
 
 ## Schlüssel und Datenbank
 

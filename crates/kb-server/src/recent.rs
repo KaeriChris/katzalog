@@ -344,7 +344,14 @@ mod tests {
         ] {
             assert!(on_the_way(p), "{p}");
         }
-        for p in ["/", "/ablage", "/board/1", "/notizen", "/buecher", "/admin"] {
+        for p in [
+            "/",
+            "/ablage",
+            "/board/1",
+            "/notizen",
+            "/aufgaben",
+            "/admin",
+        ] {
             assert!(!on_the_way(p), "{p}");
         }
     }

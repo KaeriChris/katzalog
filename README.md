@@ -6,7 +6,7 @@ Selbst gehosteter Wissensspeicher in einem Container: Notizen, Boards, Aufgaben 
 
 Das Projekt hat keine Lizenz. Es gibt keinen Support; Issues und Pull Requests von außen sind nicht vorgesehen. Das Repository nutzt Git-Objekte mit SHA-256 (Git ab 2.30).
 
-Bis `0.1.0-beta.3` hieß die App Knowledgebase und das Repository `pupiknows`. Was beim Umstieg zu tun ist: [Update](docs/installation.md#von-knowledgebase-zu-katzalog).
+Programm, Dienst und Datenbank heißen `knowledgebase`, nach dem ersten Namen der App ([warum](docs/installation.md#der-name-knowledgebase)).
 
 ## Installieren
 

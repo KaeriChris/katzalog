@@ -15,7 +15,7 @@ unsound = "all"
 ignore = [
     # ttf-parser ist ungepflegt (keine Lücke). lopdf braucht es fest, nutzt es aber
     # nur zum Einbetten von Schriften beim Schreiben von PDFs (font.rs); wir lesen
-    # nur. Läuft ausschließlich im isolierten kb-extract. Eingetragen 21.12.2026.
+    # nur. Läuft ausschließlich in den isolierten Hilfsprozessen. Eingetragen 21.12.2026.
     # Neu geprüft 22.12.2026: lopdf ab 0.47 kommt ohne ttf-parser aus, aber
     # pdf-extract 0.12.1 (neueste) verlangt lopdf ^0.42. Ausnahme bleibt, bis
     # pdf-extract nachzieht oder die PDF-Bibliothek ersetzt ist.

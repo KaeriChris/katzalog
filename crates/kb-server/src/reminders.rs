@@ -674,7 +674,7 @@ pub(crate) mod tests {
                 change(c, w.bob, id, Change::Delete, now)?,
                 Err(Refused::Denied(Denied::Forbidden))
             );
-            // Wer ablehnt, wird nicht mehr erinnert.
+            // Wer nicht mehr zuständig ist, wird nicht mehr erinnert.
             cards::assign(c, w.anna, k, w.bob, false)?.unwrap();
             assert_eq!(waiting(c, w.bob, now), 0);
             // Den schon fälligen Termin bekommt, wer die Erinnerung angelegt hat.
