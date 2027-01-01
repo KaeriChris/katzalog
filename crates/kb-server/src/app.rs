@@ -371,6 +371,7 @@ pub fn router(state: Arc<AppState>) -> Router {
         )
         .route("/konto/sitzung-beenden", post(account::end_session))
         .route("/konto/name", post(account::change_name))
+        .route("/konto/kitty", post(kitty::wear))
         .route("/kitty/gesehen", post(kitty::seen))
         .route("/kitty/schalter", post(kitty::switch))
         .route(

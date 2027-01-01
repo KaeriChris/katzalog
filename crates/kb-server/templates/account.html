@@ -59,6 +59,19 @@
 </section>
 
 <section class="card">
+  <h2 id="fell">Kittys Fell</h2>
+  <form method="post" action="/konto/kitty" class="stack">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <div class="furs" role="radiogroup" aria-labelledby="fell">
+      {%- for (key, name) in crate::kitty::FURS %}
+      <label><input type="radio" name="fur" value="{{ key }}"{% if key == layout.kitty.fur %} checked{% endif %}><span class="kitty-cat" data-fur="{{ key }}" aria-hidden="true"></span>{{ name }}</label>
+      {%- endfor %}
+    </div>
+    <button type="submit" class="btn-quiet">Fell speichern</button>
+  </form>
+</section>
+
+<section class="card">
   <h2>Passwort ändern</h2>
   <form method="post" action="/konto/passwort" class="stack narrow-form">
     <input type="hidden" name="csrf" value="{{ csrf }}">

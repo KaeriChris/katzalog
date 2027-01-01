@@ -42,7 +42,7 @@
     <div class="topbar-end">
       {%- if let Some(u) = layout.user %}
       <div class="kitty" data-kitty data-user="{{ u.id }}" data-csrf="{{ u.csrf }}" data-seen="{{ layout.kitty.seen }}"{% if layout.kitty.full %} data-full{% endif %}{% if layout.kitty.off %} data-off{% endif %} hidden>
-        <button type="button" class="kitty-button" aria-expanded="false" aria-controls="kitty-blase" aria-label="Kitty, die Helferin"><span class="kitty-cat" aria-hidden="true"></span></button>
+        <button type="button" class="kitty-button" aria-expanded="false" aria-controls="kitty-blase" aria-label="Kitty, die Helferin"><span class="kitty-cat" data-fur="{{ layout.kitty.fur }}" aria-hidden="true"></span></button>
         <div role="status"><div class="kitty-bubble" id="kitty-blase" hidden></div></div>
       </div>
       <a class="bell" href="/erinnerungen" data-bell><span class="icon icon-glocke" aria-hidden="true"></span><span class="bell-label">Erinnerungen</span><span class="count" title="Fällige Erinnerungen"{% if layout.reminders.is_none() %} hidden{% endif %}><span data-bell-count>{{ layout.reminders.as_deref().unwrap_or("0") }}</span><span class="sr-only"> fällig</span></span></a>

@@ -287,7 +287,7 @@ Erinnerungen legt man auf einer Karte an: einmal, täglich, wöchentlich an best
 
   Die Sprechblase schließt sich nach 20 Sekunden oder bei einem Klick daneben. Ein Klick auf Kitty zeigt sie wieder, bis man sie mit × oder „Etwas anderes fragen“ wegklickt.
 
-  „Kitty: an/aus“ im Kontomenü und die einmaligen Hinweise merkt sich das Konto, welcher Tipp als Nächstes kommt der Browser. Alle Texte sind fest eingebaut, nichts davon verlässt den Server. Ohne JavaScript ist sie nicht da.
+  Ihr Fell wählt jeder unter „Konto“ selbst. Das Fell, „Kitty: an/aus“ im Kontomenü und die einmaligen Hinweise merkt sich das Konto, welcher Tipp als Nächstes kommt der Browser. Alle Texte sind fest eingebaut, nichts davon verlässt den Server. Ohne JavaScript ist sie nicht da.
 - **Browser:** gebraucht wird eine Version ab Mitte 2024 (Chrome/Edge 123, Firefox 121, Safari 17.5); ältere zeigen die Farben nicht richtig.
 - **Für Änderungen am Aussehen:** Farben, Abstände, Rundungen und Schriftgrößen stehen als Werte am Anfang von `crates/kb-server/assets/app.css`, jede Farbe einmal mit hellem und dunklem Wert. Text hat mindestens 4,5:1 Kontrast, der Rand von Feldern und Knöpfen mindestens 3:1.
 

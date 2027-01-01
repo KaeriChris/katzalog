@@ -138,6 +138,7 @@ pub async fn page(
         "name" => Some("Anzeigename geändert."),
         "bild" => Some("Profilbild gespeichert."),
         "bild-weg" => Some("Profilbild entfernt."),
+        "fell" => Some("Kittys Fell gespeichert."),
         _ => None,
     };
     show(&state, &current, notice, None, StatusCode::OK).await

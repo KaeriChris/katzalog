@@ -179,7 +179,8 @@ main { width: min(1120px, 100%); margin: 0 auto; padding: var(--s6) var(--s5); }
 }
 .theme-toggle:hover { background: var(--bg-soft); }
 
-/* Kitty: 4 Bilder zu 18 × 18 Punkten nebeneinander (sitzen, blinzeln, Schwanz, reden) */
+/* Kitty: 4 Bilder zu 18 × 18 Punkten nebeneinander (sitzen, blinzeln, Schwanz, reden),
+   je Fell eine Zeile, darunter die zwei dunklen Felle mit hellem Umriss */
 .kitty { position: relative; }
 .kitty-button {
   display: grid; place-items: center; width: 2.9rem; height: 2.6rem; padding: 0;
@@ -187,18 +188,33 @@ main { width: min(1120px, 100%); margin: 0 auto; padding: var(--s6) var(--s5); }
 }
 .kitty-button:hover, .kitty-button[aria-expanded="true"] { background: var(--bg-soft); }
 .kitty-cat {
-  width: 36px; height: 36px; image-rendering: pixelated;
-  background: url("kitty.svg") 0 0 / 144px 36px no-repeat;
+  --cat: 36px;
+  width: var(--cat); height: var(--cat); image-rendering: pixelated;
+  background: url("kitty.svg") 0 calc(var(--fur) * var(--cat) * -1) / calc(4 * var(--cat)) calc(10 * var(--cat)) no-repeat;
   animation: kitty-rest 7s step-end infinite;
+}
+.kitty-cat[data-fur="orange"] { --fur: 0; }
+.kitty-cat[data-fur="grau"] { --fur: 1; }
+.kitty-cat[data-fur="schwarz-weiss"] { --fur: 2; }
+.kitty-cat[data-fur="schwarz"] { --fur: 3; }
+.kitty-cat[data-fur="weiss"] { --fur: 4; }
+.kitty-cat[data-fur="dreifarbig"] { --fur: 5; }
+.kitty-cat[data-fur="siam"] { --fur: 6; }
+.kitty-cat[data-fur="braun"] { --fur: 7; }
+:root[data-theme="dark"] .kitty-cat[data-fur="schwarz-weiss"] { --fur: 8; }
+:root[data-theme="dark"] .kitty-cat[data-fur="schwarz"] { --fur: 9; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme]) .kitty-cat[data-fur="schwarz-weiss"] { --fur: 8; }
+  :root:not([data-theme]) .kitty-cat[data-fur="schwarz"] { --fur: 9; }
 }
 .is-talking .kitty-cat { animation: kitty-talk .5s step-end 4, kitty-rest 7s step-end 2s infinite; }
 @keyframes kitty-rest {
-  45% { background-position-x: -36px; }
+  45% { background-position-x: calc(-1 * var(--cat)); }
   47% { background-position-x: 0; }
-  70% { background-position-x: -72px; }
+  70% { background-position-x: calc(-2 * var(--cat)); }
   78% { background-position-x: 0; }
 }
-@keyframes kitty-talk { 50% { background-position-x: -108px; } }
+@keyframes kitty-talk { 50% { background-position-x: calc(-3 * var(--cat)); } }
 .kitty-bubble {
   position: absolute; right: -.5rem; top: calc(100% + .7rem); z-index: 7; width: min(20rem, 100vw - 2rem);
   display: grid; gap: var(--s2); padding: var(--s4);
@@ -312,6 +328,18 @@ input[aria-invalid="true"]:not([type="checkbox"]) { border-color: var(--danger);
 fieldset.mask > legend { font-size: 1rem; }
 .stack label[hidden], .field-row label[hidden], fieldset.mask[hidden] { display: none; }
 
+/* Auswahl des Fells im Konto */
+.furs { display: grid; grid-template-columns: repeat(4, 1fr); gap: var(--s3); max-width: 38rem; }
+.furs label {
+  position: relative; display: grid; justify-items: center; align-content: start; gap: var(--s1); padding: var(--s3) var(--s2);
+  border: 2px solid var(--line); border-radius: var(--radius-s); font-size: var(--t-small); text-align: center; cursor: pointer;
+}
+.furs label:hover { border-color: var(--line-strong); }
+.furs label:has(:checked) { border-color: var(--accent); background: var(--accent-soft); font-weight: 700; }
+.furs label:has(:focus-visible) { outline: 3px solid var(--focus); outline-offset: 1px; }
+.furs input { position: absolute; opacity: 0; }
+.furs .kitty-cat { --cat: 54px; animation: none; }
+
 .btn, .btn-quiet, .btn-danger {
   display: inline-flex; align-items: center; justify-content: center; gap: .4em;
   min-height: 2.6rem; padding: .45rem 1.1rem;
@@ -381,6 +409,7 @@ fieldset.mask > legend { font-size: 1rem; }
   .kitty-button { width: 2.6rem; }
   .kitty-bubble { right: 0; top: calc(100% + var(--s1)); }
   .kitty-bubble::before { display: none; }
+  .furs { grid-template-columns: 1fr 1fr; }
   /* Gleich hohe Felder, Zeichen über dem Namen */
   .nav { order: 3; width: 100%; justify-content: space-between; gap: 0; }
   .nav a { position: relative; flex: 1 1 auto; flex-direction: column; justify-content: center; gap: .1rem; padding: .35rem .2rem; border-radius: var(--radius-s); font-size: .8rem; }
