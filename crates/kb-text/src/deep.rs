@@ -63,6 +63,8 @@ impl Request {
 /// Eine Fundstelle.
 #[derive(Clone, PartialEq, Eq)]
 pub struct Found {
+    /// Name des Anhangs, in dem sie steht, sonst leer.
+    pub part: String,
     /// Seite ab 1, oder 0 ohne Seiten.
     pub page: u32,
     /// Auszug, eine Zeile.
@@ -87,7 +89,7 @@ pub struct Report {
     pub places: Vec<Found>,
     /// Es gibt weitere Fundstellen.
     pub more: bool,
-    /// Verschiedene Anhänge einer Nachricht. Gelesen werden sie hier nicht.
+    /// Verschiedene Anhänge einer Nachricht, die nicht gelesen sind.
     pub attachments: u32,
 }
 
@@ -96,16 +98,25 @@ pub struct Report {
 pub enum Message {
     /// Liest jetzt Seite `.0` von `.1`.
     Page(u32, u32),
+    /// Liest jetzt die Textebene einer PDF-Seite. Kommt danach lange nichts, hängt
+    /// der Leser.
+    Layer,
+    /// Liest jetzt Anhang `.0` einer Nachricht, gezählt ab 1.
+    Part(u32),
     /// Ergebnis bis hierher. Kommt mehrmals, die letzte Meldung zählt.
     Found(Report),
 }
 
 const PAGE: u8 = b'S';
+const LAYER: u8 = b'T';
+const PART: u8 = b'A';
 const DONE: u8 = b'E';
+/// Längster Name eines Anhangs in Byte: 200 Zeichen.
+const MAX_NAME: usize = 800;
 /// Art und Länge vor jeder Meldung.
 pub const FRAME: usize = 5;
 /// Längste Meldung nach dem Rahmen.
-pub const MAX_BODY: usize = MAX_PLACES * (MAX_EXCERPT + 6) + 7;
+pub const MAX_BODY: usize = MAX_PLACES * (MAX_EXCERPT + MAX_NAME + 8) + 7;
 
 impl Message {
     /// Art, Länge, Inhalt.
@@ -117,18 +128,21 @@ impl Message {
                 body.extend_from_slice(&of.to_le_bytes());
                 PAGE
             }
+            Self::Layer => LAYER,
+            Self::Part(part) => {
+                body.extend_from_slice(&part.to_le_bytes());
+                PART
+            }
             Self::Found(r) => {
                 body.extend([r.hit, r.complete, r.more].map(u8::from));
                 body.extend_from_slice(&r.attachments.to_le_bytes());
                 for p in r.places.iter().take(MAX_PLACES) {
-                    let mut end = p.text.len().min(MAX_EXCERPT);
-                    while !p.text.is_char_boundary(end) {
-                        end -= 1;
-                    }
-                    let text = p.text.get(..end)?;
                     body.extend_from_slice(&p.page.to_le_bytes());
-                    body.extend_from_slice(&u16::try_from(text.len()).ok()?.to_le_bytes());
-                    body.extend_from_slice(text.as_bytes());
+                    for (text, max) in [(&p.part, MAX_NAME), (&p.text, MAX_EXCERPT)] {
+                        let text = text.get(..text.floor_char_boundary(max))?;
+                        body.extend_from_slice(&u16::try_from(text.len()).ok()?.to_le_bytes());
+                        body.extend_from_slice(text.as_bytes());
+                    }
                 }
                 DONE
             }
@@ -155,19 +169,20 @@ impl Message {
                 u32::from_le_bytes(array(rest)?),
                 u32::from_le_bytes(array(rest)?),
             ),
+            LAYER => Self::Layer,
+            PART => Self::Part(u32::from_le_bytes(array(rest)?)),
             DONE => {
                 let (hit, complete, more) = (flag(rest)?, flag(rest)?, flag(rest)?);
                 let attachments = u32::from_le_bytes(array(rest)?);
                 let mut places = Vec::new();
                 while !rest.is_empty() {
                     let page = u32::from_le_bytes(array(rest)?);
-                    let n = usize::from(u16::from_le_bytes(array(rest)?));
-                    if n > MAX_EXCERPT || places.len() >= MAX_PLACES {
+                    if places.len() >= MAX_PLACES {
                         return None;
                     }
-                    let text = std::str::from_utf8(take(rest, n)?).ok()?;
-                    let text = text.chars().filter(|c| !crate::is_hidden(*c)).collect();
-                    places.push(Found { page, text });
+                    let part = visible(rest, MAX_NAME)?;
+                    let text = visible(rest, MAX_EXCERPT)?;
+                    places.push(Found { part, page, text });
                 }
                 Self::Found(Report {
                     hit,
@@ -187,6 +202,13 @@ fn take<'a>(rest: &mut &'a [u8], n: usize) -> Option<&'a [u8]> {
     let (head, tail) = rest.split_at_checked(n)?;
     *rest = tail;
     Some(head)
+}
+
+/// Länge und Text, ohne unsichtbare Zeichen.
+fn visible(rest: &mut &[u8], max: usize) -> Option<String> {
+    let n = usize::from(u16::from_le_bytes(array(rest)?));
+    let text = std::str::from_utf8(take(rest, n).filter(|_| n <= max)?).ok()?;
+    Some(text.chars().filter(|c| !crate::is_hidden(*c)).collect())
 }
 
 fn array<const N: usize>(rest: &mut &[u8]) -> Option<[u8; N]> {
@@ -234,11 +256,12 @@ mod tests {
             more: true,
             attachments: 2,
             places: vec![Found {
+                part: "Größe.pdf".into(),
                 page: 3,
                 text: "… Größe …".into(),
             }],
         });
-        for m in [Message::Page(2, 9), done.clone()] {
+        for m in [Message::Page(2, 9), Message::Part(4), done.clone()] {
             let bytes = m.encode().unwrap();
             let (frame, body) = bytes.split_at(FRAME);
             let len = Message::body_len(frame.try_into().unwrap()).unwrap();
@@ -247,11 +270,14 @@ mod tests {
             assert!(Message::decode(frame[0], &body[..len - 1]).is_none());
             assert!(Message::decode(frame[0], &[body, b"x"].concat()).is_none());
         }
+        let layer = Message::Layer.encode().unwrap();
+        assert_eq!(layer, [LAYER, 0, 0, 0, 0]);
+        assert_eq!(Message::decode(LAYER, &[]), Some(Message::Layer));
         assert!(Message::decode(b'?', &[]).is_none());
         assert!(Message::body_len([b'E', 255, 255, 255, 255]).is_none());
         assert!(!format!("{done:?}").contains("Größe"));
         // Zu viele Auszüge.
-        let place = [1, 0, 0, 0, 1, 0, b'a'];
+        let place = [1, 0, 0, 0, 0, 0, 1, 0, b'a'];
         let many = [&[1, 1, 1, 0, 0, 0, 0][..], &place.repeat(MAX_PLACES + 1)].concat();
         assert!(Message::decode(DONE, &many).is_none());
     }

@@ -1,6 +1,6 @@
 //! Schlüssel-Handling.
 //!
-//! Ein Hauptschlüssel (aus Datei oder später aus Passphrase) wird nie direkt
+//! Ein Hauptschlüssel (aus Datei oder Passphrase) wird nie direkt
 //! verwendet. Per HKDF-SHA256 werden daraus getrennte Schlüssel für jeden Zweck
 //! abgeleitet, damit ein Zweck nie den Schlüssel eines anderen kennt.
 

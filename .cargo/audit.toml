@@ -2,6 +2,6 @@
 [advisories]
 ignore = [
     # ttf-parser ungepflegt (keine Lücke); von lopdf nur zum Schreiben von PDFs
-    # genutzt, wir lesen nur, und nur im isolierten kb-extract. 21.12.2026.
+    # genutzt, wir lesen nur, und nur in den isolierten Hilfsprozessen. 21.12.2026.
     "RUSTSEC-2026-0192",
 ]

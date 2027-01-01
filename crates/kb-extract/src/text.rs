@@ -8,17 +8,20 @@ use std::borrow::Cow;
 
 use encoding_rs::{Encoding, WINDOWS_1252};
 use kb_text::is_hidden;
+use pdf_extract::{Document, PlainTextOutput, output_doc_page};
 use serde_json::Value;
 
 /// Höchstlänge des Ergebnisses (danach wird abgeschnitten).
 pub const MAX_TEXT: usize = 4 * 1024 * 1024;
+
+const SOFT_HYPHEN: char = '\u{AD}';
 
 /// Zeichen ohne Breite, die mitten in einem Wort stehen können (weiches
 /// Trennzeichen, Nullbreite). Ein Leerzeichen an ihrer Stelle zerrisse das Wort.
 fn is_joint(c: char) -> bool {
     matches!(
         c,
-        '\u{00AD}' | '\u{200B}'..='\u{200D}' | '\u{2060}' | '\u{FEFF}'
+        SOFT_HYPHEN | '\u{200B}'..='\u{200D}' | '\u{2060}' | '\u{FEFF}'
     )
 }
 
@@ -26,7 +29,13 @@ fn is_joint(c: char) -> bool {
 /// Zeichengrenze). Leerer Text gilt als „kein Text“ (z. B. eingescanntes PDF).
 pub(crate) fn finish(text: &str) -> Result<Vec<u8>, String> {
     let mut out = String::with_capacity(text.len().min(MAX_TEXT));
-    for c in text.chars().filter(|c| !is_joint(*c)) {
+    let mut chars = text.chars().peekable();
+    while let Some(c) = chars.next() {
+        if is_joint(c) {
+            // Ein weicher Trennstrich am Zeilenende steht mitten im Wort.
+            while c == SOFT_HYPHEN && chars.next_if(|c| matches!(c, '\r' | '\n')).is_some() {}
+            continue;
+        }
         let c = if is_hidden(c) && c != '\n' && c != '\t' {
             ' '
         } else {
@@ -57,7 +66,7 @@ pub fn plain(input: &[u8]) -> Result<Vec<u8>, String> {
 /// ungültig, war es meist Windows-1252 (so speichert Excel CSV-Dateien). Eine
 /// UTF-8-Datei mit einzelnen kaputten Stellen bleibt UTF-8, sonst würden alle
 /// ihre Umlaute falsch.
-fn decode(input: &[u8]) -> Cow<'_, str> {
+pub fn decode(input: &[u8]) -> Cow<'_, str> {
     if let Some((encoding, bom)) = Encoding::for_bom(input) {
         let rest = input.get(bom..).unwrap_or_default();
         return encoding.decode_without_bom_handling(rest).0;
@@ -122,10 +131,25 @@ pub fn pdf(input: &[u8]) -> Result<Vec<u8>, String> {
     finish(&text)
 }
 
-/// PDF: Text je Seite, ungekürzt und ungeprüft. Ab einer Seite, die sich nicht
-/// lesen lässt, fehlen alle weiteren.
-pub fn pdf_pages(input: &[u8]) -> Result<Vec<String>, String> {
-    pdf_extract::extract_text_from_mem_by_pages(input).map_err(|_| "PDF nicht lesbar".into())
+/// PDF: Text je Seite, ungekürzt und ungeprüft. Eine Seite, die sich nicht lesen
+/// lässt, ist leer. Vor jeder wird `next` gefragt; bei `false` fehlen sie und alle
+/// weiteren.
+pub fn pdf_pages(input: &[u8], mut next: impl FnMut() -> bool) -> Result<Vec<String>, String> {
+    let broken = |_| "PDF nicht lesbar".to_owned();
+    let mut doc = Document::load_mem(input).map_err(broken)?;
+    if doc.is_encrypted() {
+        doc.decrypt("").map_err(broken)?;
+    }
+    let mut pages = Vec::new();
+    for number in doc.get_pages().into_keys() {
+        if !next() {
+            break;
+        }
+        let mut text = String::new();
+        let read = output_doc_page(&doc, &mut PlainTextOutput::new(&mut text), number);
+        pages.push(if read.is_ok() { text } else { String::new() });
+    }
+    Ok(pages)
 }
 
 #[cfg(test)]
@@ -137,6 +161,10 @@ mod tests {
         assert_eq!(
             finish("Strom\u{AD}rech\u{200B}nung\u{202E}x").unwrap(),
             "Stromrechnung x".as_bytes()
+        );
+        assert_eq!(
+            finish("Strom\u{AD}\r\nrechnung\nx").unwrap(),
+            b"Stromrechnung\nx"
         );
     }
 

@@ -109,7 +109,7 @@ pub struct TeamQuery {
 }
 
 #[derive(Template)]
-#[template(path = "aufgaben_team.html")]
+#[template(path = "aufgaben_uebersicht.html")]
 struct TeamPage {
     layout: Layout,
     csrf: String,

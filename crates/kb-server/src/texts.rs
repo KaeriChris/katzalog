@@ -10,6 +10,7 @@
 //! Hilfsprozess lehnt ab, was dann doch kein Text bzw. kein JSON ist. .msg nur
 //! bei Compound-File-Inhalt und Endung `.msg`.
 
+use kb_text::TEXT_EXTENSIONS;
 use rusqlite::{Connection, OptionalExtension, params};
 use tokio::sync::Semaphore;
 
@@ -22,10 +23,6 @@ use crate::{
     token,
 };
 
-/// Endungen, die als Klartext gelesen werden.
-const TEXT_EXTENSIONS: [&str; 12] = [
-    "txt", "md", "markdown", "csv", "tsv", "log", "ini", "conf", "toml", "yaml", "yml", "xml",
-];
 /// So viele Zeichen zeigt die Eintragsseite.
 pub const EXCERPT_CHARS: i64 = 3000;
 

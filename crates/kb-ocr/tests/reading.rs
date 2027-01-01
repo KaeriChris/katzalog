@@ -18,12 +18,16 @@ use kb_text::{
 const SCAN: &[u8] = include_bytes!("scan.png");
 
 fn run(mode: &str, words: &[&str], file: &[u8]) -> (ExitStatus, Vec<Message>) {
+    run_with(&[mode], words, file)
+}
+
+fn run_with(args: &[&str], words: &[&str], file: &[u8]) -> (ExitStatus, Vec<Message>) {
     let request = Request {
         words: words.iter().map(|w| fold(w)).collect(),
         needed: vec![true; words.len()],
     };
     let mut child = Command::new(env!("CARGO_BIN_EXE_kb-ocr"))
-        .arg(mode)
+        .args(args)
         .env_clear()
         .env("OMP_THREAD_LIMIT", "1")
         .stdin(Stdio::piped())
@@ -59,6 +63,11 @@ fn report(mode: &str, words: &[&str], file: &[u8]) -> Report {
 /// PDF mit einer Seite: die Bilder untereinander, dazu `text` als Textebene.
 /// `inline` setzt sie mitten in die Zeichenbefehle.
 fn pdf_of(images: &[GrayImage], text: &str, inline: bool) -> Vec<u8> {
+    pdf_with(images, text, inline, "")
+}
+
+/// Wie [`pdf_of`], dazu Angaben der Seite.
+fn pdf_with(images: &[GrayImage], text: &str, inline: bool, page: &str) -> Vec<u8> {
     let object = |head: &str, data: &[u8]| {
         let head = format!("<< {head} /Length {} >>\nstream\n", data.len());
         [head.as_bytes(), data, b"\nendstream"].concat()
@@ -91,7 +100,7 @@ fn pdf_of(images: &[GrayImage], text: &str, inline: bool) -> Vec<u8> {
         b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(),
         b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_vec(),
         format!(
-            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 600 300] /Contents 4 0 R \
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 600 300] {page} /Contents 4 0 R \
              /Resources << /XObject << {names}>> /Font << /F 5 0 R >> >> >>"
         )
         .into_bytes(),
@@ -168,7 +177,54 @@ fn scanned_pages_combine_picture_and_text_layer() {
     assert!(found.places.iter().all(|p| p.page == 1));
     assert!(report("scan", &["Zählerstand"], &file).hit);
     let (_, messages) = run("pdf", &["Zählerstand"], &file);
-    assert_eq!(messages[0], Message::Page(1, 1));
+    let first = [Message::Layer, Message::Layer, Message::Page(1, 1)];
+    assert_eq!(messages[..3], first);
+    // Ohne Zeit für die Texterkennung bleibt es bei dem, was bis dahin da ist.
+    let (status, messages) = run_with(&["scan", "0"], &["Zählerstand"], &file);
+    assert!(status.success());
+    let Some(Message::Found(r)) = messages.last() else {
+        panic!("{messages:?}");
+    };
+    assert!(!r.complete && !r.hit);
+}
+
+#[test]
+fn too_many_form_fields_are_reported() {
+    let field = "<< /Subtype /Widget /FT /Tx /V (Katze) >> ";
+    let text = "Genug Buchstaben, damit die Textebene der Seite genuegt: Strom";
+    for (n, whole) in [(2000, true), (2001, false)] {
+        let fields = format!("/Annots [{}]", field.repeat(n));
+        let found = report("pdf", &["Katze"], &pdf_with(&[], text, false, &fields));
+        assert!(found.hit, "{n}");
+        assert_eq!(found.complete, whole, "{n}");
+    }
+}
+
+#[test]
+fn split_words_form_fields_and_comments_are_found() {
+    let text = "Genug Buchstaben, damit die Textebene der Seite genuegt: Strom-) Tj \
+                0 -14 Td (rechnung";
+    let fields = "/Annots [<< /Subtype /Widget /FT /Tx /V (M\\374ller) /Rect [0 0 9 9] >> \
+                  << /Subtype /Widget /Parent << /FT /Ch /V [(Katze) <FEFF004B00F6006C006E>] >> >> \
+                  << /Subtype /FreeText /Contents (Anmerkung) >> \
+                  << /FT /Ch /V (DE) /Opt [[(AT) (Austria)] [(DE) (Deutschland)]] >> \
+                  << /V (\\227koda) /Parent << /Parent << /Parent << /Parent << /T (x) >> >> >> >> >>]";
+    let file = pdf_with(&[], text, false, fields);
+    for word in [
+        "Stromrechnung",
+        "Müller",
+        "Katze",
+        "Köln",
+        "Anmerkung",
+        "Deutschland",
+        "Škoda",
+    ] {
+        let found = report("pdf", &[word], &file);
+        assert!(found.hit && found.complete, "{word}: {found:?}");
+        assert_eq!(found.places.len(), 1, "{word}: {found:?}");
+    }
+    assert!(!report("pdf", &["Austria"], &file).hit, "nicht gewählt");
+    assert!(report("text", &["Stromrechnung"], b"Strom-\nrechnung").hit);
 }
 
 #[test]
@@ -197,6 +253,12 @@ fn a_picture_that_cannot_be_shown_makes_the_result_partial() {
     let mut bad = file;
     bad[at..at + 23].copy_from_slice(b"/Filter   /DCTDecode   ");
     let found = report("pdf", &["Anschreiben"], &bad);
+    assert!(found.hit && !found.complete, "{found:?}");
+    // Was auf der Seite sonst zu sehen ist, wird trotzdem erkannt.
+    let mut bad = pdf_of(&[scan(), scan()], "", false);
+    let broken = bad.windows(11).rposition(|w| w == b"/ColorSpace").unwrap();
+    bad[broken..broken + 23].copy_from_slice(b"/Filter   /DCTDecode   ");
+    let found = report("pdf", &["Zählerstand"], &bad);
     assert!(found.hit && !found.complete, "{found:?}");
 }
 

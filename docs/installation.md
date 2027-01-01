@@ -167,14 +167,9 @@ Seit `1.0.0` gibt es nur noch eine gemeinsame Ablage für alle. Das Update ände
 
 Datenbanken und Backups der Fassung `katzalog-enterprise` lassen sich hier nicht verwenden. Die App erkennt sie, startet nicht und ändert nichts.
 
-### Von Knowledgebase zu Katzalog
+### Der Name `knowledgebase`
 
-Bis `0.1.0-beta.3` hieß die App Knowledgebase. Das Update läuft wie oben, Daten, Konten, Schlüssel und Backups bleiben. Dabei beachten:
-
-- **`KB_IMAGE` ganz ersetzen**, nicht nur die Versionsnummer: Neue Versionen liegen unter `ghcr.io/kaerichris/katzalog`. Unter `ghcr.io/kaerichris/pupiknows` bleiben nur die alten bis `0.1.0-beta.3`. Auch der Tag `beta` bleibt dort stehen; wer ihn eingetragen hat, bekäme ohne die Änderung keine Updates mehr, und auch keine Fehlermeldung.
-- **Technische Namen bleiben:** Compose-Projekt, Dienst und Programm heißen weiter `knowledgebase`, ebenso die Datenbank, die Backup-Dateien (`knowledgebase-….kbb`) und der Ordner `/opt/knowledgebase`. An ihnen hängen das Volume mit den Daten, eigene Ergänzungen und der Rückweg auf eine ältere Version. Also nichts davon umbenennen: Mit einem anderen Projektnamen legt Compose ein neues, leeres Volume an. Die Daten sind dann nicht weg, liegen aber noch im alten.
-- **Wer selbst baut:** `git remote set-url origin https://github.com/KaeriChris/katzalog.git`. Das selbst gebaute Image heißt jetzt `katzalog:local`; das alte lässt sich nach dem Update mit `docker image rm knowledgebase:local` entfernen.
-- Das selbst signierte Zertifikat bleibt bis zu seiner Erneuerung und nennt so lange den alten Namen.
+So hieß die App am Anfang. Compose-Projekt, Dienst und Programm heißen weiter so, ebenso die Datenbank, die Backup-Dateien (`knowledgebase-….kbb`) und der Ordner `/opt/knowledgebase`. An ihnen hängen das Volume mit den Daten und eigene Ergänzungen, also nichts davon umbenennen: Mit einem anderen Projektnamen legt Compose ein neues, leeres Volume an. Die Daten sind dann nicht weg, liegen aber noch im alten.
 
 ## Zurück auf die alte Version
 
@@ -183,10 +178,10 @@ Eine ältere Version öffnet eine umgestellte Datenbank nicht („kein Downgrade
 **Mit dem Backup von vor dem Update** (empfohlen, enthält auch die Dateien):
 
 1. `docker compose stop`
-2. In `.env` bei `KB_IMAGE` wieder die alte Version eintragen und deren `compose.yaml` holen. Bis `0.1.0-beta.3` heißt das Image `ghcr.io/kaerichris/pupiknows`; am sichersten ist die ganze Zeile aus dem alten Release.
+2. In `.env` bei `KB_IMAGE` wieder die alte Version eintragen und deren `compose.yaml` holen. Am sichersten ist die ganze Zeile aus dem alten Release.
 3. Das Backup [einspielen](#backup-einspielen) und starten.
 
-**Ohne dieses Backup** bleibt die Kopie der Datenbank, die beim Update entstanden ist. Dateien, die seit dem Update endgültig gelöscht wurden, fehlen dann. Umgekehrt kennt die Kopie Dateien nicht, die seit dem Update dazukamen: Versionen bis `0.1.0-beta.2` löschen sie beim Start, neuere nach 30 Tagen. Die Befehle unten legen deshalb neben der jetzigen Datenbank auch alle Dateien beiseite (als zweiter Verweis auf dieselben Daten, das braucht kaum Platz). Schritt 1 und 2 wie oben, danach:
+**Ohne dieses Backup** bleibt die Kopie der Datenbank, die beim Update entstanden ist. Dateien, die seit dem Update endgültig gelöscht wurden, fehlen dann. Umgekehrt kennt die Kopie Dateien nicht, die seit dem Update dazukamen: Die App löscht sie nach 30 Tagen. Die Befehle unten legen deshalb neben der jetzigen Datenbank auch alle Dateien beiseite (als zweiter Verweis auf dieselben Daten, das braucht kaum Platz). Schritt 1 und 2 wie oben, danach:
 
 ```sh
 docker compose run --rm --entrypoint ls knowledgebase /data/db/backups
