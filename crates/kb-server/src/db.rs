@@ -134,6 +134,7 @@ const MIGRATIONS: &[(&str, &str)] = &[
         include_str!("../migrations/0040_loan_numbers.sql"),
     ),
     ("kitty", include_str!("../migrations/0041_kitty.sql")),
+    ("declined", include_str!("../migrations/0042_declined.sql")),
 ];
 
 /// Anzahl aufbewahrter Backups vor Migrationen.
@@ -155,6 +156,8 @@ pub enum DbError {
     Io(std::io::Error),
     /// Schlüssel passt nicht oder Datei ist keine Datenbank.
     WrongKey,
+    /// DB gehört zu einer anderen Fassung mit eigenen Migrationen.
+    OtherEdition { db: u32 },
     /// DB ist neuer als dieses Programm.
     TooNew { db: u32, known: u32 },
     /// Leere oder neue DB, obwohl schon Dateien abgelegt sind.
@@ -168,6 +171,12 @@ impl fmt::Display for DbError {
             Self::Io(e) => write!(f, "Dateifehler: {e}"),
             Self::WrongKey => f.write_str(
                 "Datenbank lässt sich nicht öffnen: falscher Schlüssel oder beschädigte Datei",
+            ),
+            Self::OtherEdition { db } => write!(
+                f,
+                "Die Datenbank (Version {db}) stammt aus einer anderen Fassung von Katzalog \
+                 („katzalog-enterprise“) und lässt sich hier nicht verwenden. Es wurde nichts \
+                 verändert; bitte wieder das bisherige Image eintragen"
             ),
             Self::TooNew { db, known } => write!(
                 f,
@@ -464,6 +473,23 @@ fn schema_version(conn: &Connection) -> Result<u32, DbError> {
     Ok(conn.pragma_query_value(None, "user_version", |r| r.get::<_, u32>(0))?)
 }
 
+/// Ab dieser Version haben beide Fassungen eigene Migrationen unter gleicher Nummer.
+const EDITIONS_SPLIT: u32 = 38;
+
+/// Lehnt eine DB ab, die zu neu ist oder zur anderen Fassung gehört. Ändert nichts.
+/// Liefert die Version der DB.
+fn check_version(conn: &Connection) -> Result<u32, DbError> {
+    let (db, known) = (schema_version(conn)?, known_version());
+    // Diese Tabelle legt hier Migration 38 an, in der anderen Fassung gibt es sie nicht.
+    if db >= EDITIONS_SPLIT && !conn.table_exists(None, "loan_devices")? {
+        return Err(DbError::OtherEdition { db });
+    }
+    if db > known {
+        return Err(DbError::TooNew { db, known });
+    }
+    Ok(db)
+}
+
 fn known_version() -> u32 {
     u32::try_from(MIGRATIONS.len()).unwrap_or(u32::MAX)
 }
@@ -488,12 +514,8 @@ pub fn flush_deleted(c: &Connection) {
 }
 
 fn migrate(conn: &mut Connection, key: &[u8; 32], backup_dir: &Path) -> Result<(), DbError> {
-    let current = schema_version(conn)?;
-    let known = known_version();
-    if current > known {
-        return Err(DbError::TooNew { db: current, known });
-    }
-    if current == known {
+    let current = check_version(conn)?;
+    if current == known_version() {
         return Ok(());
     }
     if current > 0 {
@@ -545,10 +567,7 @@ pub(crate) fn copy_to(conn: &Connection, key: &[u8; 32], file: &Path) -> Result<
 
 /// Prüft eine Kopie: bekannte Version, jede Seite echt und lesbar.
 pub(crate) fn check_copy(conn: &Connection) -> Result<(), DbError> {
-    let (db, known) = (schema_version(conn)?, known_version());
-    if db > known {
-        return Err(DbError::TooNew { db, known });
-    }
+    check_version(conn)?;
     // Liefert je Fehler eine Zeile, sonst keine.
     let bad_page = conn
         .query_row("PRAGMA cipher_integrity_check", [], |r| {
@@ -814,6 +833,106 @@ mod tests {
             )
             .unwrap();
         assert_eq!(row, ("accepted".into(), None, false));
+    }
+
+    /// Abgelehnte Zuweisungen leben nach dem Update nicht wieder auf, egal von welcher
+    /// Version es kommt. Alle anderen bleiben.
+    #[test]
+    fn whoever_declined_stays_out() {
+        for from in [37, 41] {
+            let dir = tempfile::tempdir().unwrap();
+            let k = key(1).derive(Purpose::Database);
+            let mut c = open_keyed(&dir.path().join("alt.db"), &k).unwrap();
+            for (_, sql) in &MIGRATIONS[..from] {
+                c.execute_batch(sql).unwrap();
+            }
+            c.pragma_update(None, "user_version", u32::try_from(from).unwrap())
+                .unwrap();
+            c.execute_batch(
+                "INSERT INTO users (id, username, display_name, password_hash, created_at, \
+                 password_changed_at) VALUES (1, 'anna', 'A', '$argon2id$dummy-hash-xx', 0, 0), \
+                 (2, 'ben', 'B', '$argon2id$dummy-hash-xx', 0, 0), \
+                 (3, 'cem', 'C', '$argon2id$dummy-hash-xx', 0, 0); \
+                 INSERT INTO spaces (id, kind, name, created_at) VALUES (99, 'shared', 'T', 0); \
+                 INSERT INTO entries (id, space_id, kind, title, created_at, updated_at) VALUES \
+                 (1, 99, 'card', 'Gemischt', 0, 0), (2, 99, 'card', 'Alle abgelehnt', 0, 0), \
+                 (3, 99, 'card', 'Nur Ben, abgelehnt', 0, 0); \
+                 INSERT INTO space_members VALUES (99, 1, 'write', 0), (99, 2, 'write', 0); \
+                 INSERT INTO boards (id, space_id, title, created_at, updated_at) \
+                 VALUES (9, 99, 'Board', 0, 0); \
+                 INSERT INTO board_lists (id, board_id, title, position) VALUES (9, 9, 'Offen', 0); \
+                 INSERT INTO cards (entry_id, list_id, position) VALUES (1, 9, 0), (2, 9, 1), \
+                 (3, 9, 2); \
+                 INSERT INTO card_members (card_id, user_id, state) VALUES (1, 1, 'accepted'), \
+                 (1, 2, 'declined'), (1, 3, 'open'), (2, 1, 'declined'), (2, 2, 'declined'), \
+                 (3, 2, 'declined'); \
+                 INSERT INTO reminders (id, card_id, created_by, for_all, start_on, at_time, repeat) \
+                 VALUES (1, 1, 1, 1, '2026-01-01', '08:00', 'once'), \
+                 (2, 2, 1, 1, '2026-01-01', '08:00', 'once'), \
+                 (3, 2, 2, 0, '2026-01-01', '08:00', 'once'), \
+                 (4, 3, 1, 1, '2026-01-01', '08:00', 'once'), \
+                 (5, 1, 2, 1, '2026-01-01', '08:00', 'once'); \
+                 INSERT INTO reminder_hits (reminder_id, user_id, due_at, show_at) VALUES \
+                 (1, 1, 0, 0), (1, 2, 0, 0), (1, 3, 0, 0), (2, 1, 0, 0), (2, 2, 0, 0), (3, 2, 0, 0), \
+                 (4, 2, 7, 9), (5, 2, 0, 0), (5, 3, 0, 0);",
+            )
+            .unwrap();
+            migrate(&mut c, &k, &dir.path().join("b")).unwrap();
+            let rows = |sql: &str| -> String { c.query_row(sql, [], |r| r.get(0)).unwrap() };
+            assert_eq!(
+                rows(
+                    "SELECT group_concat(card_id || ':' || user_id || state, ' ' \
+                     ORDER BY card_id, user_id) FROM card_members"
+                ),
+                "1:1accepted 1:3open",
+                "von {from}"
+            );
+            assert_eq!(
+                rows(
+                    "SELECT group_concat(reminder_id || ':' || user_id, ' ' \
+                     ORDER BY reminder_id, user_id) FROM reminder_hits"
+                ),
+                // 4: geht an Anna, die sie angelegt hat. 5: Ben hat sie angelegt, aber
+                // Cem ist noch zuständig.
+                "1:1 1:3 2:1 3:2 4:1 5:3",
+                "von {from}"
+            );
+        }
+    }
+
+    /// Eine Datenbank der anderen Fassung bleibt, wie sie ist: keine Migration,
+    /// kein Backup, und die Kopie in einem Backup gilt als unbrauchbar.
+    #[test]
+    fn refuses_the_other_edition_untouched() {
+        for version in [38, 99] {
+            let dir = tempfile::tempdir().unwrap();
+            fs::create_dir(dir.path().join("db")).unwrap();
+            let path = dir.path().join("db").join(DB_FILE);
+            let k = key(1).derive(Purpose::Database);
+            let c = open_keyed(&path, &k).unwrap();
+            for (_, sql) in &MIGRATIONS[..37] {
+                c.execute_batch(sql).unwrap();
+            }
+            c.execute_batch(
+                "CREATE TABLE card_loans (card_id INTEGER PRIMARY KEY); \
+                 ALTER TABLE cards ADD COLUMN archived_at INTEGER;",
+            )
+            .unwrap();
+            c.pragma_update(None, "user_version", version).unwrap();
+            assert!(matches!(
+                check_copy(&c),
+                Err(DbError::OtherEdition { db }) if db == version
+            ));
+            drop(c);
+            let before = fs::read(&path).unwrap();
+            let Err(e) = Db::open(dir.path(), &key(1)) else {
+                panic!("geöffnet");
+            };
+            assert!(matches!(e, DbError::OtherEdition { .. }));
+            assert!(e.to_string().contains("nichts verändert"));
+            assert_eq!(fs::read(&path).unwrap(), before);
+            assert!(!dir.path().join("db/backups").exists());
+        }
     }
 
     /// Wer aus der gemeinsamen Ablage entfernt war oder dort nur las, schreibt nach dem

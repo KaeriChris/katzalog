@@ -156,6 +156,17 @@ Wer selbst baut: `git fetch --tags && git checkout v<Version>`, dann `docker com
 
 Passt die Datenbank nicht mehr zur neuen Version, stellt die App sie beim Start um und legt vorher eine Kopie der Datenbank unter `/data/db/backups/` an (die letzten 5 bleiben). Debian-Updates für das Image kommen mit dem nächsten Release.
 
+### Von 0.5.0-beta oder älter
+
+Seit `1.0.0` gibt es nur noch eine gemeinsame Ablage für alle. Das Update ändert deshalb, wer was sieht. **Vorher prüfen:**
+
+- **Alle Konten sehen die gemeinsame Ablage** und dürfen dort ablegen, ändern und löschen. Das gilt auch für Konten, die dort entfernt oder auf „Lesen“ gesetzt waren. Was nicht alle sehen sollen, vor dem Update in einen privaten Bereich verschieben oder herausnehmen.
+- **Weitere geteilte Bereiche** bleiben für ihre bisherigen Mitglieder offen, lassen sich danach aber nicht mehr verwalten oder löschen. Am besten vorher auflösen.
+- **Abgelehnte Aufgaben** bleiben abgelehnt: Wer abgelehnt hat, ist nicht zuständig. Haben alle abgelehnt, ist die Karte frei. Nur mit `1.0.0` selbst erscheinen sie wieder bei der Person; das nächste Update räumt das auf.
+- **Gruppen, die Rolle „Vorgesetzt“ und Bücher** entfallen. Zuweisungen an einzelne Personen und die Notizen bleiben.
+
+Datenbanken und Backups der Fassung `katzalog-enterprise` lassen sich hier nicht verwenden. Die App erkennt sie, startet nicht und ändert nichts.
+
 ### Von Knowledgebase zu Katzalog
 
 Bis `0.1.0-beta.3` hieß die App Knowledgebase. Das Update läuft wie oben, Daten, Konten, Schlüssel und Backups bleiben. Dabei beachten:
@@ -272,6 +283,7 @@ Zuerst ins Log sehen: `docker compose logs --tail 50 knowledgebase`.
 | Startet nicht: „Schlüsseldatei nicht lesbar“ oder „hat Rechte …“ | Besitzer und Rechte wie in Schritt 2 der Installation setzen. |
 | Startet nicht: „falscher Schlüssel oder beschädigte Datei“ | In `secrets/` liegt nicht der Schlüssel, mit dem die Daten angelegt wurden. |
 | Startet nicht: „kein Downgrade“ | Siehe [Zurück auf die alte Version](#zurück-auf-die-alte-version). |
+| Startet nicht: „stammt aus einer anderen Fassung“ | Die Daten gehören zu `katzalog-enterprise`. Sie sind unverändert; bei `KB_IMAGE` wieder das bisherige Image eintragen. |
 | Startet nicht: „Die Datenbank fehlt oder ist leer“ | Unter `/data/db/` liegt keine Datenbank, die Dateien sind aber noch da. Datenbank zurücklegen oder ein Backup einspielen; nichts löschen. |
 | Einrichtungs-Code wird abgelehnt | Er gilt nur bis zum Neustart; im Log gilt der letzte. |
 | Alle Admin-Passwörter vergessen | Es gibt keinen Notzugang. Ein Backup einspielen, dessen Passwörter bekannt sind. |

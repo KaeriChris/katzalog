@@ -9,6 +9,9 @@ Eine Überschrift je Version. Der Abschnitt wird beim Release zur Beschreibung a
 - **Gespeichert wird dabei nichts:** Jede Datei liest ein eigener, abgeschotteter Prozess, der danach endet. Wer die Seite verlässt, beendet die Suche. **Auch Dateien mit „Ohne Auslesen“ werden gelesen**, die Seite weist vor dem Start darauf hin. Je Datei dauert das Lesen höchstens 3 Minuten.
 - **Noch nicht dabei:** Word, Excel, TIFF und weitere Formate. Solche Dateien nennt die Tiefensuche am Ende in einer Liste.
 - **Größeres Image:** Die Texterkennung Tesseract mit Deutsch und Englisch kommt aus Debian dazu.
+- **Abgelehnte Aufgaben:** Wer vor `1.0.0` eine Karte abgelehnt hatte, war nach dem Update auf `1.0.0` wieder zuständig. Das nimmt dieses Update zurück. Hatten alle abgelehnt, ist die Karte wieder frei, und fällige gemeinsame Erinnerungen bekommt, wer sie angelegt hat.
+- **Datenbank einer anderen Fassung:** Liegt eine Datenbank oder ein Backup von `katzalog-enterprise` vor, sagt die App das jetzt klar und ändert nichts. Bisher brach der Start mitten in der Umstellung ab.
+- **Update-Anleitung:** Sie sagt jetzt, was sich beim Update von `0.5.0-beta` oder älter bei den Zugriffen ändert und was vorher zu prüfen ist.
 
 ## 1.0.0
 
