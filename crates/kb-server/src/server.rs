@@ -27,7 +27,7 @@ use hyper_util::{
 use ipnet::IpNet;
 use tokio::{
     io::{AsyncRead, AsyncWrite, ReadBuf},
-    net::TcpListener,
+    net::{TcpListener, TcpStream},
     sync::{Semaphore, watch},
     time::{Instant, Sleep},
 };
@@ -131,6 +131,7 @@ pub async fn serve(
             Some(p)
         };
         let _ = stream.set_nodelay(true);
+        give_up_on_silence(&stream);
         let stream = WriteTimeout::new(stream, WRITE_TIMEOUT);
 
         let activity = Activity::default();
@@ -194,6 +195,16 @@ pub async fn serve(
         tracing::warn!("Nicht alle Verbindungen rechtzeitig beendet");
     }
     Ok(())
+}
+
+/// Antwortet die Gegenstelle gar nicht mehr (Netz weg, Gerät zugeklappt), trennt der
+/// Kernel nach [`WRITE_TIMEOUT`]. Kleine Stücke passen sonst lange in seinen Puffer,
+/// und eine Tiefensuche liefe rund eine Viertelstunde für niemanden weiter.
+fn give_up_on_silence(stream: &TcpStream) {
+    let ms = u32::try_from(WRITE_TIMEOUT.as_millis()).unwrap_or(u32::MAX);
+    if let Err(e) = rustix::net::sockopt::set_tcp_user_timeout(stream, ms) {
+        tracing::debug!(error = %e, "Zeitlimit der Verbindung nicht gesetzt");
+    }
 }
 
 /// Bedient eine Verbindung bis zum Ende. Ist sie untätig oder fährt der Server
@@ -620,6 +631,17 @@ mod tests {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
     use super::*;
+
+    #[tokio::test]
+    async fn silent_clients_are_given_up() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let (client, accepted) = tokio::join!(TcpStream::connect(addr), listener.accept());
+        let (_client, (stream, _)) = (client.unwrap(), accepted.unwrap());
+        give_up_on_silence(&stream);
+        let ms = rustix::net::sockopt::tcp_user_timeout(&stream).unwrap();
+        assert_eq!(u128::from(ms), WRITE_TIMEOUT.as_millis());
+    }
 
     #[tokio::test]
     async fn writes_end_when_nobody_reads() {

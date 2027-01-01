@@ -87,6 +87,8 @@ pub struct Report {
     pub places: Vec<Found>,
     /// Es gibt weitere Fundstellen.
     pub more: bool,
+    /// Verschiedene Anhänge einer Nachricht. Gelesen werden sie hier nicht.
+    pub attachments: u32,
 }
 
 /// Eine Meldung von `kb-ocr`.
@@ -103,7 +105,7 @@ const DONE: u8 = b'E';
 /// Art und Länge vor jeder Meldung.
 pub const FRAME: usize = 5;
 /// Längste Meldung nach dem Rahmen.
-pub const MAX_BODY: usize = MAX_PLACES * (MAX_EXCERPT + 6) + 4;
+pub const MAX_BODY: usize = MAX_PLACES * (MAX_EXCERPT + 6) + 7;
 
 impl Message {
     /// Art, Länge, Inhalt.
@@ -117,6 +119,7 @@ impl Message {
             }
             Self::Found(r) => {
                 body.extend([r.hit, r.complete, r.more].map(u8::from));
+                body.extend_from_slice(&r.attachments.to_le_bytes());
                 for p in r.places.iter().take(MAX_PLACES) {
                     let mut end = p.text.len().min(MAX_EXCERPT);
                     while !p.text.is_char_boundary(end) {
@@ -154,6 +157,7 @@ impl Message {
             ),
             DONE => {
                 let (hit, complete, more) = (flag(rest)?, flag(rest)?, flag(rest)?);
+                let attachments = u32::from_le_bytes(array(rest)?);
                 let mut places = Vec::new();
                 while !rest.is_empty() {
                     let page = u32::from_le_bytes(array(rest)?);
@@ -170,6 +174,7 @@ impl Message {
                     complete,
                     places,
                     more,
+                    attachments,
                 })
             }
             _ => return None,
@@ -227,6 +232,7 @@ mod tests {
             hit: true,
             complete: false,
             more: true,
+            attachments: 2,
             places: vec![Found {
                 page: 3,
                 text: "… Größe …".into(),
@@ -246,7 +252,7 @@ mod tests {
         assert!(!format!("{done:?}").contains("Größe"));
         // Zu viele Auszüge.
         let place = [1, 0, 0, 0, 1, 0, b'a'];
-        let many = [&[1, 1, 1][..], &place.repeat(MAX_PLACES + 1)].concat();
+        let many = [&[1, 1, 1, 0, 0, 0, 0][..], &place.repeat(MAX_PLACES + 1)].concat();
         assert!(Message::decode(DONE, &many).is_none());
     }
 }

@@ -50,6 +50,9 @@ services:
     # Obergrenze, keine Reservierung: der Hilfsprozess darf bis 1 GB je Datei
     # belegen. Wird es knapp, beendet der Kernel ihn und nicht die App.
     mem_limit: 2g
+    # Gleich viel heißt: kein Auslagern (Swap). Sonst könnten gelesene Dokumente und
+    # Schlüssel auf der Festplatte des Hosts landen.
+    memswap_limit: 2g
     cpus: 2
     # Laufende Downloads dürfen zu Ende gehen; Docker wartet sonst nur 10 Sekunden.
     stop_grace_period: 30s

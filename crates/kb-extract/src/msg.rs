@@ -6,7 +6,11 @@
 //! Jede gelesene Eigenschaft ist in der Länge begrenzt; was fehlt, wird
 //! weggelassen statt geraten.
 
-use std::io::{Cursor, Read};
+use std::{
+    collections::HashSet,
+    hash::{DefaultHasher, Hash, Hasher},
+    io::{Cursor, Read},
+};
 
 use encoding_rs::Encoding;
 
@@ -196,14 +200,7 @@ pub fn parts(input: &[u8]) -> Result<Vec<u8>, String> {
     let props = stream(&mut file, "/__properties_version1.0", MAX_PROPS)
         .ok_or("keine Outlook-Nachricht")?;
     let ansi = ansi_encoding(&props);
-    let mut storages: Vec<String> = file
-        .read_storage("/")
-        .map_err(|_| "Compound File kaputt")?
-        .take(MAX_SCAN)
-        .filter(|e| e.is_storage() && e.name().starts_with(ATTACH_PREFIX))
-        .map(|e| format!("/{}", e.name()))
-        .collect();
-    storages.sort();
+    let storages = attachment_storages(&file)?;
     let mut out = PARTS_MAGIC.to_vec();
     let (mut taken, mut skipped, mut total) = (0usize, 0u32, 0u64);
     for (n, storage) in storages.iter().enumerate() {
@@ -240,6 +237,47 @@ pub fn parts(input: &[u8]) -> Result<Vec<u8>, String> {
     out.extend_from_slice(&u32::MAX.to_le_bytes());
     out.extend_from_slice(&skipped.to_le_bytes());
     Ok(out)
+}
+
+fn attachment_storages(
+    file: &cfb::CompoundFile<Cursor<&[u8]>>,
+) -> Result<Vec<String>, &'static str> {
+    let mut storages: Vec<String> = file
+        .read_storage("/")
+        .map_err(|_| "Compound File kaputt")?
+        .take(MAX_SCAN)
+        .filter(|e| e.is_storage() && e.name().starts_with(ATTACH_PREFIX))
+        .map(|e| format!("/{}", e.name()))
+        .collect();
+    storages.sort();
+    Ok(storages)
+}
+
+/// Zahl der Anhänge, auch der eingebetteten. Leere zählen nicht und gleiche nur
+/// einmal, denn so legt der Server sie auch ab.
+pub fn attachments(input: &[u8]) -> u32 {
+    let Ok(mut file) = cfb::CompoundFile::open(Cursor::new(input)) else {
+        return 0;
+    };
+    let (mut seen, mut count, mut total) = (HashSet::new(), 0, 0);
+    for storage in attachment_storages(&file).unwrap_or_default() {
+        let path = format!("{storage}/{ATTACH_DATA}");
+        let new = match file.entry(&path).ok().filter(cfb::Entry::is_stream) {
+            Some(e) if e.is_empty() => false,
+            // Mehr wird nicht verglichen: lieber einer zu viel als einer übersehen.
+            Some(e) if e.len() <= MAX_PARTS_BYTES - total => {
+                total += e.len();
+                stream(&mut file, &path, e.len()).is_none_or(|data| {
+                    let mut hash = DefaultHasher::new();
+                    data.hash(&mut hash);
+                    seen.insert((data.len(), hash.finish()))
+                })
+            }
+            _ => true,
+        };
+        count += u32::from(new);
+    }
+    count
 }
 
 /// Dateiname ohne Pfad, Steuer- und Formatzeichen, höchstens [`MAX_NAME`] Zeichen.
@@ -610,6 +648,10 @@ pub(crate) mod tests {
                 ("Anhang 4".to_owned(), b"x".to_vec()),
             ]
         );
+        assert_eq!(attachments(&input), 4);
+        let twice = with_parts(&[("a", Some(b"x")), ("b", Some(b"x")), ("leer", Some(b""))]);
+        assert_eq!(attachments(&twice), 1);
+        assert_eq!(attachments(&simple()), 0);
         // Ohne Anhänge: nur Kennung und Schluss.
         assert_eq!(decode(&parts(&simple()).unwrap()), (vec![], 0));
         assert!(parts(b"kein cfb").is_err());

@@ -128,6 +128,11 @@ const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 fn main() -> ExitCode {
     init_logging();
+    // Im Speicher liegen Schlüssel und entschlüsselte Dateien. Nach einem Absturz
+    // soll der Kernel davon kein Abbild an den Host geben.
+    if let Err(e) = forbid_core_dump() {
+        tracing::warn!(error = %e, "Speicherabbild bei Absturz nicht gesperrt");
+    }
     let config = match Config::load(&Env) {
         Ok(c) => c,
         Err(e) => {
@@ -150,6 +155,10 @@ fn main() -> ExitCode {
             ExitCode::FAILURE
         }
     }
+}
+
+fn forbid_core_dump() -> rustix::io::Result<()> {
+    rustix::process::set_dumpable_behavior(rustix::process::DumpableBehavior::NotDumpable)
 }
 
 fn init_logging() {

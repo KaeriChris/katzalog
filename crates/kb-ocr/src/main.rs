@@ -149,6 +149,9 @@ fn read(
     };
     // Gekürzt hat der Leser still; das soll die Trefferliste sagen können.
     let whole = whole?;
+    if mode == Mode::Msg {
+        search.attachments = msg::attachments(file);
+    }
     search.complete = whole.len() + 4 < text::MAX_TEXT;
     search.add(0, &String::from_utf8_lossy(&whole));
     Ok(())
@@ -210,6 +213,7 @@ struct Search<'a> {
     places: Vec<Found>,
     more: bool,
     complete: bool,
+    attachments: u32,
 }
 
 impl<'a> Search<'a> {
@@ -220,6 +224,7 @@ impl<'a> Search<'a> {
             places: Vec::new(),
             more: false,
             complete: true,
+            attachments: 0,
         }
     }
 
@@ -281,6 +286,7 @@ impl<'a> Search<'a> {
             hit,
             complete: all && self.complete,
             more: hit && self.more,
+            attachments: self.attachments,
             places,
         }
     }
