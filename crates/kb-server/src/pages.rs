@@ -16,6 +16,7 @@ use crate::{
     app::AppState,
     assets::STATIC_BASE,
     config::APP_NAME,
+    kitty::Kitty,
     password,
     session::Current,
     setup, sorting,
@@ -83,6 +84,7 @@ pub struct Layout {
     pub(crate) unsorted: Option<String>,
     /// Zahl an der Glocke: fällige Erinnerungen.
     pub(crate) reminders: Option<String>,
+    pub(crate) kitty: Kitty,
 }
 
 /// Punkte der Hauptnavigation. Alles Weitere steht als Reiter darunter.
@@ -105,6 +107,7 @@ impl Layout {
         let mut l = Self::bare(state);
         l.unsorted = open_count(current.unsorted);
         l.reminders = open_count(current.reminders);
+        l.kitty = current.kitty.clone();
         l.nav = SECTIONS
             .iter()
             .map(|(s, href, label, icon)| NavItem {
@@ -141,6 +144,7 @@ impl Layout {
             similar: false,
             unsorted: None,
             reminders: None,
+            kitty: Kitty::default(),
         }
     }
 

@@ -46,6 +46,7 @@ mod health;
 mod images;
 mod karte;
 mod keys;
+mod kitty;
 mod links;
 mod live;
 mod loans;

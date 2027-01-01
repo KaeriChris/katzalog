@@ -18,6 +18,7 @@ use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
     process::Command,
     sync::{Semaphore, mpsc},
+    time::Instant,
 };
 
 use crate::{
@@ -33,8 +34,9 @@ use crate::{
 
 /// Größte Datei. Mit Suchwörtern davor passt sie noch in die Grenze von `kb-ocr`.
 const MAX_FILE: u64 = 99 * 1024 * 1024;
-/// So lange darf der Hilfsprozess ohne Meldung rechnen, also an einer Seite.
-const SILENCE: Duration = Duration::from_secs(3 * 60);
+/// So lange wird an einer Datei höchstens gelesen. `kb-ocr` hört kurz vorher selbst
+/// auf und meldet, was es bis dahin gefunden hat.
+const TIME: Duration = Duration::from_secs(3 * 60);
 /// So viele Suchen lesen gleichzeitig; weitere warten.
 static READING: Semaphore = Semaphore::const_new(2);
 
@@ -107,12 +109,14 @@ impl Reader {
         self.ready
     }
 
-    /// Durchsucht eine Datei und meldet jede Seite an `to`.
+    /// Durchsucht eine Datei und meldet jede Seite an `to`. Bricht der Hilfsprozess
+    /// ab oder ist `until` erreicht, zählt, was er bis dahin gemeldet hat.
     async fn read(
         &self,
         mode: &str,
         request: &[u8],
         file: &[u8],
+        until: Instant,
         to: &Progress<'_>,
     ) -> Result<Report, Unread> {
         let failed = |e: std::io::Error| {
@@ -141,23 +145,27 @@ impl Reader {
             let _ = stdin.write_all(file).await;
             drop(stdin);
         };
+        let mut report = None;
         let listen = async {
-            loop {
-                match tokio::time::timeout(SILENCE, next(&mut stdout)).await {
-                    Err(_) => return Err(Unread::Effort),
-                    Ok(None) => return Ok(None),
-                    Ok(Some(Message::Page(at, of))) => to.page(at, of).await,
-                    Ok(Some(Message::Done(r))) => return Ok(Some(r)),
+            while let Some(m) = next(&mut stdout).await {
+                match m {
+                    Message::Page(at, of) => to.page(at, of).await,
+                    Message::Found(r) => report = Some(r),
                 }
             }
         };
-        let ((), report) = tokio::join!(write, listen);
-        if let Some(r) = report? {
-            return Ok(r);
-        }
-        // Ohne Ergebnis beendet: selbst (Datei nicht lesbar) oder vom System.
+        let both = async { tokio::join!(write, listen) };
+        let late = tokio::time::timeout_at(until, both).await.is_err();
+        // Meist ist er schon fertig. So bleibt auf keinen Fall etwas von ihm stehen.
         let _ = child.start_kill();
         let status = child.wait().await.map_err(failed)?;
+        if let Some(r) = report {
+            return Ok(r);
+        }
+        if late {
+            return Err(Unread::Effort);
+        }
+        // Ohne Ergebnis beendet: selbst (Datei nicht lesbar) oder vom System.
         Err(if status.code() == Some(5) {
             Unread::Content
         } else {
@@ -477,10 +485,11 @@ impl Job {
             tracing::warn!(error = %e, "Tiefensuche: Datei nicht lesbar");
             Unread::Content
         })?;
-        match self.reader.read(mode, &request, &file, to).await {
+        let until = Instant::now() + TIME;
+        match self.reader.read(mode, &request, &file, until, to).await {
             // Die Textebene eines PDFs kann kaputt sein, obwohl es sich anzeigen lässt.
             Err(Unread::Content) if mode == "pdf" => {
-                self.reader.read("scan", &request, &file, to).await
+                self.reader.read("scan", &request, &file, until, to).await
             }
             r => r,
         }
@@ -786,5 +795,42 @@ mod tests {
         assert!(proc.exists());
         task.abort();
         assert!(wait(&|| !proc.exists()).await, "Prozess läuft weiter");
+    }
+
+    #[tokio::test]
+    async fn what_was_found_survives_the_time_limit() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let found = Report {
+            hit: true,
+            ..Report::default()
+        };
+        let message = Message::Found(found.clone()).encode().unwrap();
+        std::fs::write(dir.path().join("m"), message).unwrap();
+        let (tx, _rx) = mpsc::channel(1);
+        let to = Progress {
+            out: &tx,
+            done: 0,
+            total: 1,
+        };
+        for (name, script, want) in [
+            (
+                "meldet",
+                "/bin/cat \"$0.m\"; exec /bin/sleep 60",
+                Some(found),
+            ),
+            ("schweigt", "exec /bin/sleep 60", None),
+        ] {
+            let bin = dir.path().join(name);
+            std::fs::copy(dir.path().join("m"), dir.path().join(format!("{name}.m"))).unwrap();
+            std::fs::write(&bin, format!("#!/bin/sh\n{script}\n")).unwrap();
+            std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o700)).unwrap();
+            let reader = Reader { bin, ready: true };
+            // Mehr, als in die Leitung passt: Auch ein hängendes Schreiben endet.
+            let file = vec![0; 1 << 20];
+            let until = Instant::now() + Duration::from_secs(1);
+            let got = reader.read("pdf", b"", &file, until, &to).await;
+            assert_eq!(got.ok(), want, "{name}");
+        }
     }
 }

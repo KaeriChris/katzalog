@@ -133,6 +133,7 @@ const MIGRATIONS: &[(&str, &str)] = &[
         "loan_numbers",
         include_str!("../migrations/0040_loan_numbers.sql"),
     ),
+    ("kitty", include_str!("../migrations/0041_kitty.sql")),
 ];
 
 /// Anzahl aufbewahrter Backups vor Migrationen.

@@ -18,7 +18,6 @@ use std::{
     ffi::CStr,
     io::Write,
     process::ExitCode,
-    sync::Mutex,
     time::{Duration, Instant},
 };
 
@@ -37,10 +36,11 @@ use tesseract::Tesseract;
 /// Sprachdaten aus den Debian-Paketen `tesseract-ocr-deu` und `tesseract-ocr-eng`.
 const DATA: &CStr = c"/usr/share/tesseract-ocr/5/tessdata";
 const LANGUAGES: &CStr = c"deu+eng";
-/// So lange wird an einer Datei höchstens gelesen; danach zählt, was da ist.
-const TIME: Duration = Duration::from_secs(10 * 60);
+/// So lange wird an einer Datei höchstens gelesen; danach zählt, was da ist. Der
+/// Server beendet den Prozess nach 3 Minuten, bis dahin muss das Ergebnis raus sein.
+const TIME: Duration = Duration::from_secs(170);
 /// Harte Grenze der Rechenzeit, falls eine einzelne Seite nicht endet.
-const CPU_SECONDS: u64 = 12 * 60;
+const CPU_SECONDS: u64 = 3 * 60;
 /// Exit-Code: Texterkennung nicht ladbar.
 const NO_OCR: u8 = 7;
 
@@ -75,10 +75,9 @@ fn main() -> ExitCode {
         _ => return report_error(2, "Aufruf: kb-ocr <text|json|msg|pdf|scan|image>"),
     };
     report_panics();
-    save_found();
     let mut ocr = match mode {
         Mode::Text | Mode::Json | Mode::Msg => None,
-        _ => match Tesseract::load(DATA, LANGUAGES) {
+        _ => match Tesseract::load(DATA, LANGUAGES, Instant::now() + TIME) {
             Ok(t) => Some(t),
             Err(e) => return report_error(NO_OCR, e),
         },
@@ -109,34 +108,11 @@ fn main() -> ExitCode {
     if let Err(e) = read(mode, file, ocr.as_mut(), &mut search) {
         return report_error(5, &e);
     }
-    if send(&Message::Done(search.report(true))) {
+    if send(&Message::Found(search.report(true))) {
         ExitCode::SUCCESS
     } else {
         report_error(5, "Ausgabe fehlgeschlagen")
     }
-}
-
-/// Fertige Meldung mit dem, was bisher gefunden ist, als „nur zum Teil gelesen“.
-static FOUND: Mutex<Option<Vec<u8>>> = Mutex::new(None);
-
-fn keep(report: Option<&Report>) {
-    if let Ok(mut f) = FOUND.lock() {
-        *f = report.and_then(|r| Message::Done(r.clone()).encode());
-    }
-}
-
-/// Eine kaputte Seite kann den PDF-Leser zum Absturz bringen. Funde auf den
-/// anderen Seiten sollen dann nicht verloren gehen.
-fn save_found() {
-    let report = std::panic::take_hook();
-    std::panic::set_hook(Box::new(move |info| {
-        if let Some(m) = FOUND.try_lock().ok().and_then(|mut f| f.take())
-            && write(&m)
-        {
-            std::process::exit(0);
-        }
-        report(info);
-    }));
 }
 
 fn send(m: &Message) -> bool {
@@ -162,6 +138,7 @@ fn read(
         Mode::Image => {
             let ocr = ocr.ok_or("ohne Texterkennung")?;
             search.add(0, &scan::read(ocr, &scan::fit(scan::decode(file)?)));
+            search.complete = !ocr.late();
             return Ok(());
         }
         Mode::Pdf | Mode::Scan => {
@@ -183,7 +160,6 @@ fn read_pdf(
     ocr: &mut Tesseract,
     search: &mut Search<'_>,
 ) -> Result<(), String> {
-    let start = Instant::now();
     let texts = if mode == Mode::Pdf {
         text::pdf_pages(file)?
     } else {
@@ -199,16 +175,18 @@ fn read_pdf(
         search.add(number(at + 1), layer);
     }
     for at in 0..count {
-        if start.elapsed() > TIME {
+        if ocr.late() {
             search.complete = false;
             break;
         }
-        // Der Server merkt daran, dass es weitergeht.
-        if !send(&Message::Page(number(at + 1), number(count))) {
+        // Endet der Prozess auf dieser Seite (kaputt oder Zeit um), zählt beim
+        // Server, was bis hierher gefunden ist.
+        if !send(&Message::Page(number(at + 1), number(count)))
+            || !send(&Message::Found(search.report(false)))
+        {
             return Err("Ausgabe fehlgeschlagen".into());
         }
         let layer = texts.get(at).map_or("", String::as_str);
-        keep(Some(&search.report(false)));
         match document.picture(at, layer) {
             Picture::NotNeeded => {}
             Picture::Broken => search.complete = false,
@@ -216,8 +194,11 @@ fn read_pdf(
                 search.add_recognized(number(at + 1), layer, &scan::read(ocr, &img));
             }
         }
+        // Vielleicht fehlt ein Teil dieser Seite.
+        if ocr.late() {
+            search.complete = false;
+        }
     }
-    keep(None);
     Ok(())
 }
 

@@ -196,7 +196,7 @@ Der Reiter **Tiefensuche** öffnet jede Datei erst beim Suchen und liest sie, au
 - **Was gelesen wird:** PNG, JPG, WebP, PDF, Outlook-Nachrichten und die Textformate der [Lesemodi](#lesemodi-und-text-aus-dateien). PDF-Seiten mit Bildern oder ohne Textebene gehen durch die Texterkennung. Quer oder kopfüber gescannte Seiten richtet die App auf, das dauert länger. Andere Arten (Word, Excel, TIFF …), Dateien mit Passwort und über 99 MB stehen am Ende unter „Nicht oder nicht ganz durchsucht“.
 - **Abgeschottet:** Jede Datei bekommt einen eigenen Prozess (`kb-ocr`) ohne Netz und ohne Dateizugriff, der nach ihr endet, siehe [Hilfsprozess](#hilfsprozess-für-dateien). Der gelesene Text bleibt in ihm. Der Server erhält nur bis zu 5 kurze Textstellen je Datei und reicht sie an den Browser weiter. Nichts davon kommt in Datenbank, Protokoll oder Backup.
 - **Ende:** Die Suche hängt an der offenen Seite. „Anhalten“, Verlassen, Schließen, Abmelden oder Sperren des Kontos beendet sie samt Prozess, meist sofort, spätestens nach wenigen Sekunden oder mit der laufenden Datei. Es gibt kein „Zurück“. Treffer öffnen sich deshalb in einem neuen Tab.
-- **Dauer:** rund 2 Sekunden je gescannter Seite, auf kleinen Servern mehr. Je Datei wird höchstens etwa 10 Minuten gelesen, danach gilt sie als „nur zum Teil gelesen“.
+- **Dauer:** rund 2 Sekunden je gescannter Seite, auf kleinen Servern mehr. Je Datei wird höchstens 3 Minuten gelesen, danach gilt sie als „nur zum Teil gelesen“. Was bis dahin gefunden ist, erscheint trotzdem.
 - **Gleichzeitig:** eine Suche je Konto, zwei insgesamt. Weitere warten und starten von selbst.
 
 ### Ähnliche Inhalte und Einträge (experimentell)
@@ -275,9 +275,17 @@ Erinnerungen legt man auf einer Karte an: einmal, täglich, wöchentlich an best
 
 ## Oberfläche
 
-- **Kontomenü** (oben rechts, unter dem eigenen Namen): Konto, Verwaltung (nur Admins), Darstellung, Pixel-Details, Abmelden.
+- **Kontomenü** (oben rechts, unter dem eigenen Namen): Konto, Verwaltung (nur Admins), Darstellung, Pixel-Details, Kitty, Abmelden.
 - **Darstellung:** „automatisch“ folgt dem System, sonst fest hell oder dunkel. Die Wahl merkt sich nur dieser Browser. Gedruckt wird immer hell.
-- **Pixel-Details:** Zeichen im Menü und an Dateien, Katzen auf leeren Seiten und die Suchkatze, die in den Akten wühlt, solange eine Suche läuft. „Pixel-Details: an/aus“ im Kontomenü merkt sich nur dieser Browser; aus bleibt nur das Logo. Wer im System weniger Bewegung eingestellt hat, sieht alles still.
+- **Pixel-Details:** Zeichen im Menü und an Dateien, Katzen auf leeren Seiten und die Suchkatze, die in den Akten wühlt, solange eine Suche läuft. „Pixel-Details: an/aus“ im Kontomenü merkt sich nur dieser Browser; aus bleiben nur das Logo und Kitty. Wer im System weniger Bewegung eingestellt hat, sieht alles still.
+- **Kitty:** die Pixelkatze neben der Glocke. Ein Klick fragt „Wie kann ich helfen?“ und bietet einen Tipp (reihum), eine Erklärung und einen Weg zu einer anderen Seite, passend zur offenen Seite. Von selbst meldet sie sich
+  - einmal je Konto: nach dem ersten Hochladen, bei der ersten Notiz, Karte und Tiefensuche und beim ersten Besuch im Verleih,
+  - bei Problemen jedes Mal: Suche ohne Treffer, fehlgeschlagenes Hochladen, abgebrochene oder unvollständige Tiefensuche, privater Bereich zu mindestens 90 % voll (auf der Seite „Hochladen“),
+  - mit einem Tipp höchstens alle 15 Minuten, auf den Seiten von Ablage, Suche, Boards und Verleih.
+
+  Die Sprechblase schließt sich nach 20 Sekunden oder bei einem Klick daneben. Ein Klick auf Kitty zeigt sie wieder, bis man sie mit × oder „Etwas anderes fragen“ wegklickt.
+
+  „Kitty: an/aus“ im Kontomenü und die einmaligen Hinweise merkt sich das Konto, welcher Tipp als Nächstes kommt der Browser. Alle Texte sind fest eingebaut, nichts davon verlässt den Server. Ohne JavaScript ist sie nicht da.
 - **Browser:** gebraucht wird eine Version ab Mitte 2024 (Chrome/Edge 123, Firefox 121, Safari 17.5); ältere zeigen die Farben nicht richtig.
 - **Für Änderungen am Aussehen:** Farben, Abstände, Rundungen und Schriftgrößen stehen als Werte am Anfang von `crates/kb-server/assets/app.css`, jede Farbe einmal mit hellem und dunklem Wert. Text hat mindestens 4,5:1 Kontrast, der Rand von Feldern und Knöpfen mindestens 3:1.
 

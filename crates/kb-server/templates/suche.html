@@ -94,7 +94,7 @@
 <section class="card">
   <h2>Treffer</h2>
   {%- if r.rows.is_empty() %}
-  <div class="empty is-lost" role="status">{% if r.newer.is_some() %}Keine weiteren Treffer.{% else %}Nichts gefunden. Versuche weniger oder kürzere Wörter{% if !active.is_empty() %} oder hebe einen Filter auf{% endif %}. Im Text einer Datei wird nur gesucht, wenn ihre Inhaltssuche an ist.{% endif %}</div>
+  <div class="empty is-lost" role="status"{% if r.newer.is_none() %} data-kitty-nothing{% endif %}>{% if r.newer.is_some() %}Keine weiteren Treffer.{% else %}Nichts gefunden. Versuche weniger oder kürzere Wörter{% if !active.is_empty() %} oder hebe einen Filter auf{% endif %}. Im Text einer Datei wird nur gesucht, wenn ihre Inhaltssuche an ist.{% endif %}</div>
   {%- else %}
   <ol class="hits" start="{{ r.first }}">
     {%- for h in r.rows %}

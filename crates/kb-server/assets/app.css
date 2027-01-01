@@ -179,6 +179,47 @@ main { width: min(1120px, 100%); margin: 0 auto; padding: var(--s6) var(--s5); }
 }
 .theme-toggle:hover { background: var(--bg-soft); }
 
+/* Kitty: 4 Bilder zu 18 × 18 Punkten nebeneinander (sitzen, blinzeln, Schwanz, reden) */
+.kitty { position: relative; }
+.kitty-button {
+  display: grid; place-items: center; width: 2.9rem; height: 2.6rem; padding: 0;
+  border: 0; border-radius: var(--pill); background: none; cursor: pointer;
+}
+.kitty-button:hover, .kitty-button[aria-expanded="true"] { background: var(--bg-soft); }
+.kitty-cat {
+  width: 36px; height: 36px; image-rendering: pixelated;
+  background: url("kitty.svg") 0 0 / 144px 36px no-repeat;
+  animation: kitty-rest 7s step-end infinite;
+}
+.is-talking .kitty-cat { animation: kitty-talk .5s step-end 4, kitty-rest 7s step-end 2s infinite; }
+@keyframes kitty-rest {
+  45% { background-position-x: -36px; }
+  47% { background-position-x: 0; }
+  70% { background-position-x: -72px; }
+  78% { background-position-x: 0; }
+}
+@keyframes kitty-talk { 50% { background-position-x: -108px; } }
+.kitty-bubble {
+  position: absolute; right: -.5rem; top: calc(100% + .7rem); z-index: 7; width: min(20rem, 100vw - 2rem);
+  display: grid; gap: var(--s2); padding: var(--s4);
+  background: var(--surface); border: 2px solid var(--line-strong); border-radius: var(--radius-s);
+  box-shadow: var(--shadow-menu);
+}
+/* Spitze der Sprechblase unter der Katze */
+.kitty-bubble::before {
+  content: ""; position: absolute; right: 1.35rem; top: -9px; width: 14px; height: 14px;
+  background: inherit; border: inherit; border-width: 2px 0 0 2px; transform: rotate(45deg);
+}
+.kitty-bubble p { margin: 0 var(--s5) var(--s1) 0; }
+.kitty-bubble p:focus { outline: none; }
+.kitty-bubble p.is-question { font-weight: 700; }
+.kitty-bubble .btn-quiet { text-align: center; white-space: normal; }
+.kitty-close {
+  position: absolute; right: var(--s2); top: var(--s2); width: 1.9rem; height: 1.9rem; padding: 0;
+  border: 0; border-radius: var(--pill); background: none; color: var(--fg-muted); font: inherit; font-size: 1.3rem; line-height: 1; cursor: pointer;
+}
+.kitty-close:hover { background: var(--bg-soft); color: var(--fg); }
+
 /* Kontomenü: Konto, Verwaltung, Darstellung, Abmelden */
 .account { position: relative; }
 .account > summary {
@@ -332,6 +373,14 @@ fieldset.mask > legend { font-size: 1rem; }
 
 @media (max-width: 640px) {
   .topbar { padding: var(--s2) var(--s4); }
+  /* Name und Knöpfe bleiben in einer Zeile, ein Untertitel rutscht unter den Namen. */
+  .brand { flex: 1 1 0; }
+  /* Die Blase beginnt am rechten Rand, damit sie ganz ins Bild passt. */
+  .topbar-end { position: relative; }
+  .kitty { position: static; }
+  .kitty-button { width: 2.6rem; }
+  .kitty-bubble { right: 0; top: calc(100% + var(--s1)); }
+  .kitty-bubble::before { display: none; }
   /* Gleich hohe Felder, Zeichen über dem Namen */
   .nav { order: 3; width: 100%; justify-content: space-between; gap: 0; }
   .nav a { position: relative; flex: 1 1 auto; flex-direction: column; justify-content: center; gap: .1rem; padding: .35rem .2rem; border-radius: var(--radius-s); font-size: .8rem; }

@@ -51,7 +51,7 @@ fn report(mode: &str, words: &[&str], file: &[u8]) -> Report {
     let (status, messages) = run(mode, words, file);
     assert!(status.success(), "{status:?}");
     match messages.into_iter().last() {
-        Some(Message::Done(r)) => r,
+        Some(Message::Found(r)) => r,
         m => panic!("{m:?}"),
     }
 }

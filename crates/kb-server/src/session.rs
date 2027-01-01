@@ -8,7 +8,7 @@
 use axum::http::{HeaderMap, HeaderValue, header};
 use rusqlite::{Connection, OptionalExtension, params};
 
-use crate::{db::DbError, token, users::User};
+use crate::{db::DbError, kitty::Kitty, token, users::User};
 
 /// Name des Sitzungs-Cookies. Das Präfix `__Host-` erzwingt Secure, Path=/ und
 /// verbietet Domain (ASVS 3.3.3).
@@ -46,6 +46,8 @@ pub struct Current {
     pub unsorted: u32,
     /// Fällige Erinnerungen, für die Glocke. Gezählt wie `unsorted`.
     pub reminders: u32,
+    /// Stand von Kitty. Geladen wie `unsorted`.
+    pub kitty: Kitty,
 }
 
 impl Current {
@@ -224,6 +226,7 @@ pub fn lookup(
         confirmed_at,
         unsorted: 0,
         reminders: 0,
+        kitty: Kitty::default(),
     }))
 }
 

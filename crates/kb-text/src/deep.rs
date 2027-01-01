@@ -94,8 +94,8 @@ pub struct Report {
 pub enum Message {
     /// Liest jetzt Seite `.0` von `.1`.
     Page(u32, u32),
-    /// Fertig; danach kommt nichts mehr.
-    Done(Report),
+    /// Ergebnis bis hierher. Kommt mehrmals, die letzte Meldung zählt.
+    Found(Report),
 }
 
 const PAGE: u8 = b'S';
@@ -115,7 +115,7 @@ impl Message {
                 body.extend_from_slice(&of.to_le_bytes());
                 PAGE
             }
-            Self::Done(r) => {
+            Self::Found(r) => {
                 body.extend([r.hit, r.complete, r.more].map(u8::from));
                 for p in r.places.iter().take(MAX_PLACES) {
                     let mut end = p.text.len().min(MAX_EXCERPT);
@@ -165,7 +165,7 @@ impl Message {
                     let text = text.chars().filter(|c| !crate::is_hidden(*c)).collect();
                     places.push(Found { page, text });
                 }
-                Self::Done(Report {
+                Self::Found(Report {
                     hit,
                     complete,
                     places,
@@ -223,7 +223,7 @@ mod tests {
 
     #[test]
     fn messages_are_read_strictly() {
-        let done = Message::Done(Report {
+        let done = Message::Found(Report {
             hit: true,
             complete: false,
             more: true,

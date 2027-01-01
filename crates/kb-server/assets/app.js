@@ -201,6 +201,9 @@
   // Auch für den Editor der Notizen (editor.mjs).
   window.Katzalog = { shotName: shotName, unnamed: unnamed };
 
+  // Sagt Kitty (kitty.js), was gerade passiert ist.
+  function tellKitty(what) { document.dispatchEvent(new CustomEvent("kitty", { detail: what })); }
+
   // Ablagefeld: Ziehen, Auswählen oder Einfügen (Strg+V). Jede Datei geht einzeln
   // an den Server, mit Fortschritt; ohne JavaScript schickt das Formular alle auf
   // einmal. Meldungen kommen als Text vom Server und landen nur in textContent.
@@ -218,7 +221,7 @@
       });
       return out;
     }
-    var queue = [], busy = false, done = 0;
+    var queue = [], busy = false, done = 0, failed = 0, stored = 0;
 
     // Mit JavaScript lädt jede Auswahl sofort hoch; der Knopf wird nicht gebraucht.
     submit.remove();
@@ -273,7 +276,7 @@
         a.textContent = item.name;
         item.ui.name.replaceWith(a);
       }
-      if (ok) done++;
+      if (ok) { done++; stored++; } else failed++;
     }
 
     function next() {
@@ -293,6 +296,9 @@
           }
           list.appendChild(link);
         }
+        if (failed) tellKitty("hochladen-fehler");
+        else if (stored) tellKitty("hochladen");
+        failed = stored = 0;
         return;
       }
       busy = true;

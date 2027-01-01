@@ -148,7 +148,7 @@ fn event_line(e: Event, words: &[String]) -> Option<String> {
         ),
         Event::End => Some(line("ende", "")),
         Event::Broken => Some(line(
-            "fehler",
+            "abbruch",
             "Die Suche wurde abgebrochen und ist nicht vollständig. Bist du noch angemeldet?",
         )),
     }
