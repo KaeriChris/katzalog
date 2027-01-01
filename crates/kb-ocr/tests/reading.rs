@@ -59,6 +59,11 @@ fn report(mode: &str, words: &[&str], file: &[u8]) -> Report {
 /// PDF mit einer Seite: die Bilder untereinander, dazu `text` als Textebene.
 /// `inline` setzt sie mitten in die Zeichenbefehle.
 fn pdf_of(images: &[GrayImage], text: &str, inline: bool) -> Vec<u8> {
+    pdf_with(images, text, inline, "")
+}
+
+/// Wie [`pdf_of`], dazu Angaben der Seite.
+fn pdf_with(images: &[GrayImage], text: &str, inline: bool, page: &str) -> Vec<u8> {
     let object = |head: &str, data: &[u8]| {
         let head = format!("<< {head} /Length {} >>\nstream\n", data.len());
         [head.as_bytes(), data, b"\nendstream"].concat()
@@ -91,7 +96,7 @@ fn pdf_of(images: &[GrayImage], text: &str, inline: bool) -> Vec<u8> {
         b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(),
         b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_vec(),
         format!(
-            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 600 300] /Contents 4 0 R \
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 600 300] {page} /Contents 4 0 R \
              /Resources << /XObject << {names}>> /Font << /F 5 0 R >> >> >>"
         )
         .into_bytes(),
@@ -172,6 +177,22 @@ fn scanned_pages_combine_picture_and_text_layer() {
 }
 
 #[test]
+fn split_words_form_fields_and_comments_are_found() {
+    let text = "Genug Buchstaben, damit die Textebene der Seite genuegt: Strom-) Tj \
+                0 -14 Td (rechnung";
+    let fields = "/Annots [<< /Subtype /Widget /FT /Tx /V (M\\374ller) /Rect [0 0 9 9] >> \
+                  << /Subtype /Widget /Parent << /FT /Ch /V [(Katze) <FEFF004B00F6006C006E>] >> >> \
+                  << /Subtype /FreeText /Contents (Anmerkung) >>]";
+    let file = pdf_with(&[], text, false, fields);
+    for word in ["Stromrechnung", "Müller", "Katze", "Köln", "Anmerkung"] {
+        let found = report("pdf", &[word], &file);
+        assert!(found.hit && found.complete, "{word}: {found:?}");
+        assert_eq!(found.places.len(), 1, "{word}: {found:?}");
+    }
+    assert!(report("text", &["Stromrechnung"], b"Strom-\nrechnung").hit);
+}
+
+#[test]
 fn split_and_inline_pictures_count_too() {
     let (img, stamp) = (
         scan(),
@@ -197,6 +218,12 @@ fn a_picture_that_cannot_be_shown_makes_the_result_partial() {
     let mut bad = file;
     bad[at..at + 23].copy_from_slice(b"/Filter   /DCTDecode   ");
     let found = report("pdf", &["Anschreiben"], &bad);
+    assert!(found.hit && !found.complete, "{found:?}");
+    // Was auf der Seite sonst zu sehen ist, wird trotzdem erkannt.
+    let mut bad = pdf_of(&[scan(), scan()], "", false);
+    let broken = bad.windows(11).rposition(|w| w == b"/ColorSpace").unwrap();
+    bad[broken..broken + 23].copy_from_slice(b"/Filter   /DCTDecode   ");
+    let found = report("pdf", &["Zählerstand"], &bad);
     assert!(found.hit && !found.complete, "{found:?}");
 }
 

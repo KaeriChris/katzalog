@@ -307,6 +307,8 @@ pub struct Filter {
     /// Im Text von Notizen und Karten zählen auch Wortteile. Das liest jeden
     /// davon und dauert länger als mit dem Index.
     pub parts: bool,
+    /// Nur diese Einträge.
+    pub only: Option<Vec<i64>>,
 }
 
 impl Filter {
@@ -320,6 +322,10 @@ impl Filter {
         // Dasselbe Datum wie im Index (Migration 0017).
         const DATE: &str = "coalesce(e.doc_date, date(e.created_at, 'unixepoch'))";
         let mut out = Vec::new();
+        if let Some(ids) = &self.only {
+            let ids: Vec<_> = ids.iter().map(i64::to_string).collect();
+            out.push(format!("e.id IN ({})", ids.join(", ")));
+        }
         if let Some(t) = &self.tag {
             let p = bind(Value::Text(tags::key(t)));
             out.push(format!(
@@ -523,6 +529,24 @@ pub fn ids(
 ) -> Result<HashSet<i64>, DbError> {
     let m = Matching::new(user, words, filter);
     let sql = format!("{}SELECT e.id FROM entries e WHERE {}", m.with, m.conds);
+    let mut stmt = c.prepare(&sql)?;
+    let rows = stmt.query_map(params_from_iter(m.args), |r| r.get(0))?;
+    Ok(rows.collect::<Result<_, _>>()?)
+}
+
+/// Wie [`ids`], in der Reihenfolge von [`run`].
+pub fn ranked_ids(
+    c: &Connection,
+    user: i64,
+    words: &[String],
+    filter: &Filter,
+) -> Result<Vec<i64>, DbError> {
+    let m = Matching::new(user, words, filter);
+    let sql = format!(
+        "{}SELECT e.id, (SELECT {} FROM search_entries m WHERE m.rowid = e.id) AS score \
+         FROM entries e WHERE {} ORDER BY score DESC, e.updated_at DESC, e.id DESC",
+        m.with, m.score, m.conds
+    );
     let mut stmt = c.prepare(&sql)?;
     let rows = stmt.query_map(params_from_iter(m.args), |r| r.get(0))?;
     Ok(rows.collect::<Result<_, _>>()?)

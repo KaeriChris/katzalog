@@ -7,7 +7,13 @@
 //!
 //! Gelesen werden auch Dateien mit „Ohne Auslesen“. Die Seite sagt das deutlich.
 
-use std::{collections::HashSet, path::PathBuf, process::Stdio, time::Duration};
+use std::{
+    collections::HashSet,
+    path::PathBuf,
+    process::Stdio,
+    sync::atomic::{AtomicBool, Ordering},
+    time::Duration,
+};
 
 use kb_text::{
     deep::{FRAME, Message, Report, Request},
@@ -37,6 +43,9 @@ const MAX_FILE: u64 = 99 * 1024 * 1024;
 /// So lange wird an einer Datei höchstens gelesen. `kb-ocr` hört kurz vorher selbst
 /// auf und meldet, was es bis dahin gefunden hat.
 const TIME: Duration = Duration::from_secs(3 * 60);
+/// Kommt von einem PDF so lange nichts, hängt der Leser an der Textebene. Dann wird
+/// es als Bild gelesen, solange dafür noch Zeit ist.
+const SILENCE: Duration = Duration::from_secs(60);
 /// So viele Suchen lesen gleichzeitig; weitere warten.
 static READING: Semaphore = Semaphore::const_new(2);
 
@@ -113,12 +122,14 @@ impl Reader {
     }
 
     /// Durchsucht eine Datei und meldet jede Seite an `to`. Bricht der Hilfsprozess
-    /// ab oder ist `until` erreicht, zählt, was er bis dahin gemeldet hat.
+    /// ab oder ist `until` erreicht, zählt, was er bis dahin gemeldet hat. Bis
+    /// `first` muss er sich das erste Mal melden.
     async fn read(
         &self,
         mode: &str,
         request: &[u8],
         file: &[u8],
+        first: Instant,
         until: Instant,
         to: &Progress<'_>,
     ) -> Result<Report, Unread> {
@@ -149,8 +160,10 @@ impl Reader {
             drop(stdin);
         };
         let mut report = None;
+        let heard = AtomicBool::new(false);
         let listen = async {
             while let Some(m) = next(&mut stdout).await {
+                heard.store(true, Ordering::Relaxed);
                 match m {
                     Message::Page(at, of) => to.page(at, of).await,
                     Message::Found(r) => report = Some(r),
@@ -158,7 +171,16 @@ impl Reader {
             }
         };
         let both = async { tokio::join!(write, listen) };
-        let late = tokio::time::timeout_at(until, both).await.is_err();
+        let silent = async {
+            tokio::time::sleep_until(first).await;
+            if heard.load(Ordering::Relaxed) {
+                std::future::pending::<()>().await;
+            }
+        };
+        let late = tokio::select! {
+            r = tokio::time::timeout_at(until, both) => r.is_err(),
+            () = silent => true,
+        };
         // Meist ist er schon fertig. So bleibt auf keinen Fall etwas von ihm stehen.
         let _ = child.start_kill();
         let status = child.wait().await.map_err(failed)?;
@@ -364,11 +386,18 @@ impl Job {
     async fn written(&self, out: &mpsc::Sender<Event>) -> Result<(), Stop> {
         let user = self.ticket.user();
         for form in [Form::Note, Form::Card] {
-            for page in 0.. {
-                let (words, filter) = (self.words.clone(), self.scope.filter(form));
-                let part = self.ask(move |c| search::run(c, user, &words, &filter, page));
-                let part = part.await?;
-                for hit in part.hits {
+            // Erst alle Nummern: Ändert jemand während der Suche etwas, verschiebt sich
+            // die Reihenfolge, und beim Blättern gingen Treffer verloren.
+            let (words, filter) = (self.words.clone(), self.scope.filter(form));
+            let all = self.ask(move |c| search::ranked_ids(c, user, &words, &filter));
+            for ids in all.await?.chunks(search::PAGE) {
+                let words = self.words.clone();
+                let filter = Filter {
+                    only: Some(ids.to_vec()),
+                    ..self.scope.filter(form)
+                };
+                let part = self.ask(move |c| search::run(c, user, &words, &filter, 0));
+                for hit in part.await?.hits {
                     let hit = DeepHit {
                         places: search::show_in(&hit, &self.words, None, Place::Anywhere).found,
                         hit,
@@ -377,9 +406,6 @@ impl Job {
                         partial: false,
                     };
                     send(out, Event::Hit(Box::new(hit))).await?;
-                }
-                if !part.more {
-                    break;
                 }
             }
         }
@@ -418,12 +444,21 @@ impl Job {
         let Ok(entry) = entry.await? else {
             return Ok(());
         };
+        // Bei „Ohne Auslesen“ werden Anhänge nie eigene Einträge. Sind doch welche da,
+        // kam der Haken später, und sie sind selbst an der Reihe.
+        let whole_mail = entry.secret
+            && self
+                .ask(move |c| {
+                    let sql = "SELECT NOT EXISTS (SELECT 1 FROM entries WHERE parent_id = ?1)";
+                    Ok(c.query_row(sql, [id], |r| r.get::<_, bool>(0))?)
+                })
+                .await?;
         let by_details = needed.iter().all(|n| !n);
         let request = Request {
             words: self.words.clone(),
             needed,
         };
-        let (report, mut unread) = match self.content(&entry, &request, to).await {
+        let (report, mut unread) = match self.content(&entry, whole_mail, &request, to).await {
             Ok(r) => (r, None),
             Err(why) => (Report::default(), Some(why)),
         };
@@ -460,9 +495,11 @@ impl Job {
         }
         let mut places = search::show(&hit, &self.words, None).found;
         places.extend(report.places.into_iter().map(|p| {
-            let label = match p.page {
-                0 => "Inhalt".to_owned(),
-                n => format!("Seite {n}"),
+            let label = match (p.part.as_str(), p.page) {
+                ("", 0) => "Inhalt".to_owned(),
+                ("", n) => format!("Seite {n}"),
+                (part, 0) => format!("Anhang „{part}“"),
+                (part, n) => format!("Anhang „{part}“, Seite {n}"),
             };
             let text = fold::highlight(&p.text, &self.words, Place::Anywhere);
             (label, text)
@@ -478,8 +515,9 @@ impl Job {
     }
 
     /// Hat die Mail Anhänge, die nicht als eigene Einträge in der Ablage liegen? Dann
-    /// kommen sie in dieser Suche nicht vor, ebenso wenig außerhalb des gewählten Orts. So ist es immer bei „Ohne Auslesen“, sonst
-    /// etwa bei weitergeleiteten Mails im Anhang oder zu wenig Platz.
+    /// kommen sie in dieser Suche nicht vor, ebenso wenig außerhalb des gewählten Orts.
+    /// So ist es etwa bei weitergeleiteten Mails im Anhang oder zu wenig Platz.
+    /// `attachments` zählt nur, was auch mit der Mail zusammen nicht gelesen ist.
     async fn loose_attachments(&self, mail: i64, attachments: u32) -> Result<bool, Stop> {
         if attachments == 0 {
             return Ok(false);
@@ -502,10 +540,14 @@ impl Job {
     async fn content(
         &self,
         entry: &Entry,
+        whole_mail: bool,
         request: &Request,
         to: &Progress<'_>,
     ) -> Result<Report, Unread> {
-        let mode = mode(entry).ok_or(Unread::Kind)?;
+        let mode = match mode(entry).ok_or(Unread::Kind)? {
+            "msg" if whole_mail => "mail",
+            m => m,
+        };
         let blob = entry.blob.ok_or(Unread::Content)?;
         if blob.size > MAX_FILE {
             return Err(Unread::Size);
@@ -516,11 +558,17 @@ impl Job {
             Unread::Content
         })?;
         let until = Instant::now() + TIME;
-        match self.reader.read(mode, &request, &file, until, to).await {
-            // Die Textebene eines PDFs kann kaputt sein, obwohl es sich anzeigen lässt.
-            Err(Unread::Content) if mode == "pdf" => {
-                self.reader.read("scan", &request, &file, until, to).await
-            }
+        let read = async |mode, first| {
+            let reader = &self.reader;
+            reader.read(mode, &request, &file, first, until, to).await
+        };
+        if mode != "pdf" {
+            return read(mode, until).await;
+        }
+        match read(mode, Instant::now() + SILENCE).await {
+            // Die Textebene eines PDFs kann kaputt sein oder ihren Leser überfordern,
+            // obwohl es sich anzeigen lässt.
+            Err(Unread::Content | Unread::Effort) => read("scan", until).await,
             r => r,
         }
     }
@@ -719,7 +767,7 @@ mod tests {
         let w = world().await;
         let mail = parts::tests::mail(&[
             ("a.txt", b"Zaehlerstand 4711".to_vec()),
-            ("b.txt", b"anderes".to_vec()),
+            ("b.docx", b"PK\x03\x04".to_vec()),
         ]);
         let secret = store(&w, w.common, "geheim.msg", true, &mail).await;
         // Derselbe Inhalt ohne Haken: Die Anhänge werden eigene Einträge.
@@ -734,8 +782,13 @@ mod tests {
             list.collect()
         };
         let found = search(&w, w.anna, "Zählerstand", Scope::Shared).await;
-        assert_eq!(hits(&found).len(), 1, "{found:?}");
-        assert_eq!(unread(&found), [(secret, Unread::Attachments)]);
+        let list = hits(&found);
+        assert_eq!(list.len(), 2, "{found:?}");
+        let inside = list.iter().find(|h| h.hit.id == secret).unwrap();
+        assert!(inside.secret && inside.partial, "{inside:?}");
+        assert_eq!(inside.places[0].0, "Anhang „a.txt“");
+        let found = search(&w, w.anna, "Giraffe", Scope::Shared).await;
+        assert!(unread(&found).contains(&(secret, Unread::Attachments)));
         // Steht das Wort in der Mail selbst, ist sie ein Treffer, aber kein vollständiger.
         let found = search(&w, w.anna, "Anhang", Scope::Shared).await;
         let partial: Vec<_> = hits(&found).iter().map(|h| (h.hit.id, h.partial)).collect();
@@ -754,6 +807,90 @@ mod tests {
             let found = unread(&search(&w, w.anna, "Zählerstand", scope).await);
             assert_eq!(found.contains(&(split, Unread::Attachments)), missing);
         }
+    }
+
+    #[tokio::test]
+    async fn a_secret_mail_is_read_with_its_attachments() {
+        let w = world().await;
+        let scan = include_bytes!("../../kb-ocr/tests/scan.png").to_vec();
+        let inner = parts::tests::mail(&[("tief.txt", b"Nashorn".to_vec())]);
+        let mail = parts::tests::mail(&[
+            ("a.pdf", minimal_pdf("Giraffe im Anhang")),
+            ("kaputt.pdf", b"%PDF-1.4 kaputt".to_vec()),
+            ("b.png", scan),
+            ("c.json", br#"{"Tier":"Giraffe"}"#.to_vec()),
+            ("d.msg", inner),
+        ]);
+        let id = store(&w, w.common, "geheim.msg", true, &mail).await;
+        // Die Wörter stehen in verschiedenen Anhängen.
+        let found = search(&w, w.anna, "Giraffe Zählerstand", Scope::Shared).await;
+        let list = hits(&found);
+        assert_eq!(list.len(), 1, "{found:?}");
+        assert!(list[0].partial, "der kaputte fehlt");
+        let labels: Vec<_> = list[0].places.iter().map(|(l, _)| &**l).collect();
+        for want in [
+            "Anhang „a.pdf“, Seite 1",
+            "Anhang „b.png“",
+            "Anhang „c.json“",
+        ] {
+            assert!(labels.contains(&want), "{labels:?}");
+        }
+        // Anhänge der angehängten Mail bleiben ungelesen, und das steht da.
+        let found = search(&w, w.anna, "Nashorn", Scope::Shared).await;
+        assert!(hits(&found).is_empty());
+        let named = |e: &Event| matches!(e, Event::Unread(n, _, Unread::Attachments) if *n == id);
+        assert!(found.iter().any(named), "{found:?}");
+        // Nichts davon ist jetzt ein Eintrag.
+        let count =
+            w.db.call(|c| Ok(c.query_row("SELECT count(*) FROM entries", [], |r| r.get(0))?));
+        let count: i64 = count.await.unwrap();
+        assert_eq!(count, 1);
+    }
+
+    #[tokio::test]
+    async fn a_pdf_whose_text_layer_hangs_is_read_as_a_picture() {
+        use std::os::unix::fs::PermissionsExt;
+        let w = world().await;
+        let id = store(&w, w.common, "a.pdf", false, &minimal_pdf("Katze")).await;
+        let bin = w.dir.path().join("fake");
+        let found = Message::Found(Report {
+            hit: true,
+            complete: true,
+            ..Report::default()
+        });
+        std::fs::write(w.dir.path().join("m"), found.encode().unwrap()).unwrap();
+        let script = format!(
+            "#!/bin/sh\n[ $1 = scan ] && exec /bin/cat {}/m\nkill -ABRT $$\n",
+            w.dir.path().display()
+        );
+        std::fs::write(&bin, script).unwrap();
+        std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o700)).unwrap();
+        let reader = Reader { bin, ready: true };
+        let job = Job {
+            db: w.db.clone(),
+            reader: reader.clone(),
+            ticket: ticket(&w, w.anna).await,
+            words: search::parse("Katze").unwrap(),
+            scope: Scope::All,
+        };
+        let (tx, mut rx) = mpsc::channel(10);
+        let to = Progress {
+            out: &tx,
+            done: 0,
+            total: 1,
+        };
+        assert!(job.file(id, vec![true], &to).await.is_ok());
+        assert!(matches!(rx.try_recv(), Ok(Event::Hit(_))));
+        // Wer sich nicht meldet, endet vor der ganzen Zeit.
+        let bin = w.dir.path().join("schweigt");
+        std::fs::write(&bin, "#!/bin/sh\nexec /bin/sleep 60\n").unwrap();
+        std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o700)).unwrap();
+        let reader = Reader { bin, ready: true };
+        let now = Instant::now();
+        let (first, until) = (now + Duration::from_millis(300), now + TIME);
+        let got = reader.read("pdf", b"", b"", first, until, &to).await;
+        assert_eq!(got.err(), Some(Unread::Effort));
+        assert!(now.elapsed() < Duration::from_secs(30));
     }
 
     #[tokio::test]
@@ -901,7 +1038,7 @@ mod tests {
             // Mehr, als in die Leitung passt: Auch ein hängendes Schreiben endet.
             let file = vec![0; 1 << 20];
             let until = Instant::now() + Duration::from_secs(1);
-            let got = reader.read("pdf", b"", &file, until, &to).await;
+            let got = reader.read("pdf", b"", &file, until, until, &to).await;
             assert_eq!(got.ok(), want, "{name}");
         }
     }

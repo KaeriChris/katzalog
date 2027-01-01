@@ -1,6 +1,11 @@
 //! Was Server und Hilfsprozesse gemeinsam brauchen: die Vergleichsform für die
 //! Suche und die Nachrichten der Tiefensuche.
 
+/// Endungen, deren Inhalt als Klartext gelesen wird (ohne JSON).
+pub const TEXT_EXTENSIONS: [&str; 12] = [
+    "txt", "md", "markdown", "csv", "tsv", "log", "ini", "conf", "toml", "yaml", "yml", "xml",
+];
+
 pub mod deep;
 pub mod fold;
 

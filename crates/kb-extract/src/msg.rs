@@ -51,6 +51,11 @@ const PT_BINARY: u16 = 0x0102;
 
 /// Kopf und Text einer .msg-Datei als Klartext.
 pub fn read(input: &[u8]) -> Result<Vec<u8>, String> {
+    read_checked(input).map(|(text, _)| text)
+}
+
+/// Wie [`read`], dazu ob etwas wegen seiner Länge abgeschnitten ist.
+pub fn read_checked(input: &[u8]) -> Result<(Vec<u8>, bool), String> {
     if !input.starts_with(MAGIC) {
         return Err("keine Outlook-Nachricht".into());
     }
@@ -71,6 +76,7 @@ pub fn read(input: &[u8]) -> Result<Vec<u8>, String> {
     let to = text(DISPLAY_TO, MAX_FIELD);
     let cc = text(DISPLAY_CC, MAX_FIELD);
     let body = text(BODY, MAX_BODY);
+    let cut = is_cut(&file, body.is_some());
     // Ohne Klartext: HTML, sonst RTF.
     let body = match body {
         Some(b) => Some(b),
@@ -114,7 +120,38 @@ pub fn read(input: &[u8]) -> Result<Vec<u8>, String> {
         Some(b) => out.push_str(&b.replace("\r\n", "\n")),
         None => out.push_str("(Kein Klartext in der Nachricht.)\n"),
     }
-    finish(&out)
+    let text = finish(&out)?;
+    // `finish` kürzt an einer Zeichengrenze, es fehlen also bis zu 3 Byte zur Grenze.
+    let cut = cut || text.len() + 4 >= MAX_TEXT;
+    Ok((text, cut))
+}
+
+/// Ist eine gelesene Eigenschaft länger als ihre Grenze? `plain`: Der Text kommt
+/// aus dem Klartext, HTML und RTF zählen dann nicht.
+fn is_cut(file: &cfb::CompoundFile<Cursor<&[u8]>>, plain: bool) -> bool {
+    let head = [
+        SUBJECT,
+        SENDER_NAME,
+        SENT_REPRESENTING_NAME,
+        SENDER_SMTP,
+        SENDER_EMAIL,
+        DISPLAY_TO,
+        DISPLAY_CC,
+    ];
+    let body: &[(u16, u64)] = if plain {
+        &[(BODY, MAX_BODY)]
+    } else {
+        &[(BODY_HTML, MAX_FORMATTED), (RTF_COMPRESSED, MAX_FORMATTED)]
+    };
+    let all = head
+        .iter()
+        .map(|id| (*id, MAX_FIELD))
+        .chain(body.iter().copied());
+    all.into_iter().any(|(id, max)| {
+        [PT_UNICODE, PT_STRING8, PT_BINARY]
+            .into_iter()
+            .any(|ty| file.entry(sub(id, ty)).is_ok_and(|e| e.len() > max))
+    })
 }
 
 /// Höchstgröße von HTML- und RTF-Text der Nachricht (Byte, gepackt).
@@ -221,12 +258,7 @@ pub fn parts(input: &[u8]) -> Result<Vec<u8>, String> {
             skipped += 1;
             continue;
         };
-        let name = [ATTACH_LONG_FILENAME, ATTACH_FILENAME, DISPLAY_NAME]
-            .into_iter()
-            .find_map(|id| string(&mut file, storage, id, MAX_FIELD, ansi))
-            .map(|n| clean_name(&n))
-            .filter(|n| !n.is_empty())
-            .unwrap_or_else(|| format!("Anhang {}", n + 1));
+        let name = attachment_name(&mut file, storage, n, ansi);
         total += data.len() as u64;
         taken += 1;
         out.extend_from_slice(&u32::try_from(name.len()).unwrap_or(0).to_le_bytes());
@@ -237,6 +269,21 @@ pub fn parts(input: &[u8]) -> Result<Vec<u8>, String> {
     out.extend_from_slice(&u32::MAX.to_le_bytes());
     out.extend_from_slice(&skipped.to_le_bytes());
     Ok(out)
+}
+
+/// Bereinigter Name des Anhangs Nummer `n` (ab 0).
+fn attachment_name(
+    file: &mut cfb::CompoundFile<Cursor<&[u8]>>,
+    storage: &str,
+    n: usize,
+    ansi: &'static Encoding,
+) -> String {
+    [ATTACH_LONG_FILENAME, ATTACH_FILENAME, DISPLAY_NAME]
+        .into_iter()
+        .find_map(|id| string(file, storage, id, MAX_FIELD, ansi))
+        .map(|n| clean_name(&n))
+        .filter(|n| !n.is_empty())
+        .unwrap_or_else(|| format!("Anhang {}", n + 1))
 }
 
 fn attachment_storages(
@@ -253,29 +300,33 @@ fn attachment_storages(
     Ok(storages)
 }
 
-/// Zahl der Anhänge, auch der eingebetteten. Leere zählen nicht und gleiche nur
-/// einmal, denn so legt der Server sie auch ab.
-pub fn attachments(input: &[u8]) -> u32 {
+/// Gibt jeden Anhang mit Name und Inhalt an `read` und zählt, was danach ungelesen
+/// ist: wo `read` `false` sagt, eingebettete Nachrichten und was zu groß ist. Leere
+/// zählen nicht und gleiche nur einmal, denn so legt der Server sie auch ab.
+pub fn attachments(input: &[u8], mut read: impl FnMut(&str, &[u8]) -> bool) -> u32 {
     let Ok(mut file) = cfb::CompoundFile::open(Cursor::new(input)) else {
         return 0;
     };
+    let props = stream(&mut file, "/__properties_version1.0", MAX_PROPS).unwrap_or_default();
+    let ansi = ansi_encoding(&props);
     let (mut seen, mut count, mut total) = (HashSet::new(), 0, 0);
-    for storage in attachment_storages(&file).unwrap_or_default() {
+    let storages = attachment_storages(&file).unwrap_or_default();
+    for (n, storage) in storages.iter().enumerate() {
         let path = format!("{storage}/{ATTACH_DATA}");
-        let new = match file.entry(&path).ok().filter(cfb::Entry::is_stream) {
+        let unread = match file.entry(&path).ok().filter(cfb::Entry::is_stream) {
             Some(e) if e.is_empty() => false,
-            // Mehr wird nicht verglichen: lieber einer zu viel als einer übersehen.
             Some(e) if e.len() <= MAX_PARTS_BYTES - total => {
                 total += e.len();
                 stream(&mut file, &path, e.len()).is_none_or(|data| {
                     let mut hash = DefaultHasher::new();
                     data.hash(&mut hash);
                     seen.insert((data.len(), hash.finish()))
+                        && !read(&attachment_name(&mut file, storage, n, ansi), &data)
                 })
             }
             _ => true,
         };
-        count += u32::from(new);
+        count += u32::from(unread);
     }
     count
 }
@@ -567,6 +618,23 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn cut_parts_are_reported() {
+        let cut = |fields: &[(u16, u16, Vec<u8>)]| read_checked(&sample(fields, None)).unwrap().1;
+        let long = vec![b'a'; usize::try_from(MAX_FIELD).unwrap() + 1];
+        assert!(!cut(&[(SUBJECT, PT_STRING8, b"kurz".to_vec())]));
+        assert!(cut(&[(SUBJECT, PT_STRING8, long)]));
+        let html = [
+            b"<p>Hallo</p><!--".as_slice(),
+            &vec![b'x'; usize::try_from(MAX_FORMATTED).unwrap()],
+        ]
+        .concat();
+        assert!(cut(&[(BODY_HTML, PT_BINARY, html.clone())]));
+        // Mit Klartext wird HTML nicht gelesen.
+        let plain = (BODY, PT_UNICODE, utf16("Hallo"));
+        assert!(!cut(&[plain, (BODY_HTML, PT_BINARY, html)]));
+    }
+
+    #[test]
     fn rejects_other_files() {
         assert!(read(b"hallo").is_err());
         assert!(read(MAGIC).is_err());
@@ -648,10 +716,18 @@ pub(crate) mod tests {
                 ("Anhang 4".to_owned(), b"x".to_vec()),
             ]
         );
-        assert_eq!(attachments(&input), 4);
+        assert_eq!(attachments(&input, |_, _| false), 4);
+        let mut names = Vec::new();
+        let unread = attachments(&input, |name, data| {
+            names.push((name.to_owned(), data.len()));
+            name != "evilfdp.exe"
+        });
+        assert_eq!(unread, 2, "eingebettet und nicht lesbar");
+        assert_eq!(names[0], ("rechnung.pdf".to_owned(), 10));
+        assert_eq!(names.len(), 3);
         let twice = with_parts(&[("a", Some(b"x")), ("b", Some(b"x")), ("leer", Some(b""))]);
-        assert_eq!(attachments(&twice), 1);
-        assert_eq!(attachments(&simple()), 0);
+        assert_eq!(attachments(&twice, |_, _| false), 1);
+        assert_eq!(attachments(&simple(), |_, _| false), 0);
         // Ohne Anhänge: nur Kennung und Schluss.
         assert_eq!(decode(&parts(&simple()).unwrap()), (vec![], 0));
         assert!(parts(b"kein cfb").is_err());

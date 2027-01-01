@@ -11,13 +11,14 @@ use hayro::{
     hayro_syntax::{
         Pdf,
         content::{TypedIter, ops::TypedInstruction},
-        object::{Dict, Name, Stream},
+        object::{Array, Dict, Name, Stream, String as PdfString},
         page::{Page, Resources},
     },
     render,
     vello_cpu::color::palette::css::WHITE,
 };
 use image::GrayImage;
+use kb_extract::text;
 
 /// Auflösung zum Erkennen.
 const SCALE: f32 = 300.0 / 72.0;
@@ -56,17 +57,70 @@ impl Document {
         if letters >= MIN_LETTERS && !Count::default().has_picture(page) {
             return Picture::NotNeeded;
         }
-        draw(page).map_or(Picture::Broken, Picture::Read)
+        draw(page).map_or(Picture::Broken, |(img, whole)| Picture::Read(img, whole))
     }
+
+    /// Ausgefüllte Formularfelder und Kommentare der Seite, je Zeile einer. Sie
+    /// stehen nicht in der Textebene.
+    pub fn notes(&self, at: usize) -> String {
+        let Some(page) = self.0.as_ref().and_then(|p| p.pages().get(at)) else {
+            return String::new();
+        };
+        let mut out = String::new();
+        let list = page.raw().get::<Array<'_>>("Annots");
+        let list = list.iter().flat_map(Array::filter_iter::<Dict<'_>>);
+        for note in list.take(MAX_OBJECTS) {
+            if let Some(s) = note.get::<PdfString<'_>>("Contents") {
+                push(&mut out, &s);
+            }
+            field(note, &mut out);
+            if out.len() > text::MAX_TEXT {
+                break;
+            }
+        }
+        out
+    }
+}
+
+/// Wert eines Formularfelds. Er darf auch am übergeordneten Feld stehen.
+fn field(mut at: Dict<'_>, out: &mut String) {
+    for _ in 0..DEPTH {
+        if let Some(s) = at.get::<PdfString<'_>>("V") {
+            return push(out, &s);
+        }
+        // Auswahl mit mehreren Werten.
+        if let Some(list) = at.get::<Array<'_>>("V") {
+            for s in list.filter_iter::<PdfString<'_>>().take(MAX_OBJECTS) {
+                push(out, &s);
+            }
+            return;
+        }
+        // Langer Text liegt manchmal als eigener Datenstrom vor.
+        if let Some(s) = at.get::<Stream<'_>>("V") {
+            if let Ok(s) = s.decoded() {
+                push(out, &s);
+            }
+            return;
+        }
+        let Some(parent) = at.get::<Dict<'_>>("Parent") else {
+            return;
+        };
+        at = parent;
+    }
+}
+
+fn push(out: &mut String, raw: &[u8]) {
+    out.push_str(&text::decode(raw));
+    out.push('\n');
 }
 
 /// Was von einer Seite als Bild zu lesen ist.
 pub enum Picture {
     /// Die Textebene genügt.
     NotNeeded,
-    /// Dieses Bild.
-    Read(GrayImage),
-    /// Die Seite oder ein Bild darin lässt sich nicht darstellen.
+    /// Dieses Bild, und ob alles darauf zu sehen ist. Sonst fehlt ein Bild der Seite.
+    Read(GrayImage, bool),
+    /// Die Seite lässt sich nicht darstellen.
     Broken,
 }
 
@@ -139,7 +193,7 @@ impl Count {
     }
 }
 
-fn draw(page: &Page<'_>) -> Option<GrayImage> {
+fn draw(page: &Page<'_>) -> Option<(GrayImage, bool)> {
     let (w, h) = page.render_dimensions();
     if !(w >= 1.0 && h >= 1.0) {
         return None;
@@ -171,9 +225,6 @@ fn draw(page: &Page<'_>) -> Option<GrayImage> {
         &RenderSettings::default(),
         &target,
     );
-    if broken.load(Ordering::Relaxed) {
-        return None;
-    }
     let (w, h) = (u32::from(pixels.width()), u32::from(pixels.height()));
     // Auf weißem Grund ist alles deckend, vormultiplizierte Werte sind also die echten.
     let gray = pixels
@@ -185,5 +236,6 @@ fn draw(page: &Page<'_>) -> Option<GrayImage> {
             let [r, g, b] = [r, g, b].map(u32::from);
             u8::try_from((r * 299 + g * 587 + b * 114) / 1000).unwrap_or(u8::MAX)
         });
-    GrayImage::from_raw(w, h, gray.collect())
+    let whole = !broken.load(Ordering::Relaxed);
+    GrayImage::from_raw(w, h, gray.collect()).map(|img| (img, whole))
 }

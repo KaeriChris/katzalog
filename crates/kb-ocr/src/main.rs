@@ -1,6 +1,6 @@
 //! kb-ocr – isolierter Hilfsprozess der Tiefensuche.
 //!
-//! Aufruf: `kb-ocr <text|json|msg|pdf|scan|image>`. Über stdin kommen die
+//! Aufruf: `kb-ocr <text|json|msg|mail|pdf|scan|image>`. Über stdin kommen die
 //! Suchwörter und eine Datei ([`kb_text::deep`]). Der Prozess liest sie, sucht
 //! und gibt nur kurze Auszüge zurück; der ganze Text verlässt ihn nie. Er sperrt
 //! sich vor dem Lesen der Eingabe selbst ein, kann nichts speichern und endet
@@ -21,12 +21,14 @@ use std::{
     time::{Duration, Instant},
 };
 
+use image::ImageFormat;
 use kb_extract::{
     msg,
     process::{read_input, report_error, report_panics},
     sandbox, text,
 };
 use kb_text::{
+    TEXT_EXTENSIONS,
     deep::{Found, MAX_PLACES, Message, Report, Request},
     fold::{self, Place},
 };
@@ -50,6 +52,8 @@ enum Mode {
     Text,
     Json,
     Msg,
+    /// Nachricht samt Anhängen.
+    Mail,
     Pdf,
     Scan,
     Image,
@@ -68,11 +72,12 @@ fn main() -> ExitCode {
         ["text"] => Mode::Text,
         ["json"] => Mode::Json,
         ["msg"] => Mode::Msg,
+        ["mail"] => Mode::Mail,
         ["pdf"] => Mode::Pdf,
         ["scan"] => Mode::Scan,
         ["image"] => Mode::Image,
         ["selftest-open"] => Mode::SelftestOpen,
-        _ => return report_error(2, "Aufruf: kb-ocr <text|json|msg|pdf|scan|image>"),
+        _ => return report_error(2, "Aufruf: kb-ocr <text|json|msg|mail|pdf|scan|image>"),
     };
     report_panics();
     let mut ocr = match mode {
@@ -131,14 +136,23 @@ fn read(
     ocr: Option<&mut Tesseract>,
     search: &mut Search<'_>,
 ) -> Result<(), String> {
-    let whole = match mode {
-        Mode::Text => text::plain(file),
-        Mode::Json => text::json(file),
-        Mode::Msg => msg::read(file),
+    // Gekürzt hat der Leser still; das soll die Trefferliste sagen können.
+    let (whole, cut) = match mode {
+        Mode::Text | Mode::Json => {
+            let read = if mode == Mode::Text {
+                text::plain
+            } else {
+                text::json
+            };
+            let whole = read(file)?;
+            let cut = whole.len() + 4 >= text::MAX_TEXT;
+            (whole, cut)
+        }
+        Mode::Msg | Mode::Mail => msg::read_checked(file)?,
         Mode::Image => {
             let ocr = ocr.ok_or("ohne Texterkennung")?;
             search.add(0, &scan::read(ocr, &scan::fit(scan::decode(file)?)));
-            search.complete = !ocr.late();
+            search.complete &= !ocr.late();
             return Ok(());
         }
         Mode::Pdf | Mode::Scan => {
@@ -147,14 +161,54 @@ fn read(
         }
         Mode::SelftestOpen => return Err("nur ein Test".into()),
     };
-    // Gekürzt hat der Leser still; das soll die Trefferliste sagen können.
-    let whole = whole?;
-    if mode == Mode::Msg {
-        search.attachments = msg::attachments(file);
-    }
-    search.complete = whole.len() + 4 < text::MAX_TEXT;
-    search.add(0, &String::from_utf8_lossy(&whole));
+    search.complete &= !cut;
+    search.add_text(0, &String::from_utf8_lossy(&whole));
+    search.unread += match (mode, ocr) {
+        (Mode::Mail, Some(ocr)) => read_attachments(file, ocr, search),
+        (Mode::Mail | Mode::Msg, _) => msg::attachments(file, |_, _| false),
+        _ => 0,
+    };
     Ok(())
+}
+
+/// Durchsucht die Anhänge einer Nachricht und zählt, welche nicht lesbar sind.
+/// Anhänge von Anhängen bleiben ungelesen.
+fn read_attachments(file: &[u8], ocr: &mut Tesseract, search: &mut Search<'_>) -> u32 {
+    msg::attachments(file, |name, data| {
+        // Endet der Prozess an diesem Anhang, zählt beim Server, was bis hierher
+        // gefunden ist.
+        if ocr.late() || !send(&Message::Found(search.report(false))) {
+            return false;
+        }
+        let Some(mode) = attachment_mode(name, data) else {
+            return false;
+        };
+        search.enter(name);
+        match read(mode, data, Some(&mut *ocr), search) {
+            // Nur die Textebene ist kaputt.
+            Err(_) if mode == Mode::Pdf => read(Mode::Scan, data, Some(&mut *ocr), search).is_ok(),
+            r => r.is_ok(),
+        }
+    })
+}
+
+/// Art eines Anhangs, am Inhalt erkannt, Text an der Endung.
+fn attachment_mode(name: &str, data: &[u8]) -> Option<Mode> {
+    if data.starts_with(b"%PDF-") {
+        return Some(Mode::Pdf);
+    }
+    match image::guess_format(data) {
+        Ok(ImageFormat::Png | ImageFormat::Jpeg | ImageFormat::WebP) => return Some(Mode::Image),
+        Ok(ImageFormat::Gif) => return None,
+        _ => {}
+    }
+    let (_, end) = name.rsplit_once('.')?;
+    match end.to_ascii_lowercase().as_str() {
+        "msg" => Some(Mode::Msg),
+        "json" => Some(Mode::Json),
+        e if TEXT_EXTENSIONS.contains(&e) => Some(Mode::Text),
+        _ => None,
+    }
 }
 
 fn read_pdf(
@@ -174,10 +228,14 @@ fn read_pdf(
         return Err("PDF nicht lesbar".into());
     }
     let number = |n: usize| u32::try_from(n).unwrap_or(u32::MAX);
-    for (at, layer) in texts.iter().enumerate() {
-        search.add(number(at + 1), layer);
-    }
-    for at in 0..count {
+    let text = |at: usize| texts.get(at).map_or("", String::as_str);
+    let layers: Vec<String> = (0..count)
+        .map(|at| {
+            let layer = format!("{}\n{}", text(at), document.notes(at));
+            search.add_text(number(at + 1), &layer)
+        })
+        .collect();
+    for (at, layer) in layers.iter().enumerate() {
         if ocr.late() {
             search.complete = false;
             break;
@@ -189,11 +247,11 @@ fn read_pdf(
         {
             return Err("Ausgabe fehlgeschlagen".into());
         }
-        let layer = texts.get(at).map_or("", String::as_str);
-        match document.picture(at, layer) {
+        match document.picture(at, text(at)) {
             Picture::NotNeeded => {}
             Picture::Broken => search.complete = false,
-            Picture::Read(img) => {
+            Picture::Read(img, whole) => {
+                search.complete &= whole;
                 search.add_recognized(number(at + 1), layer, &scan::read(ocr, &img));
             }
         }
@@ -210,10 +268,14 @@ struct Search<'a> {
     request: &'a Request,
     /// Je Wort: schon gefunden?
     seen: Vec<bool>,
-    places: Vec<Found>,
+    /// Nummer des Anhangs (0 = die Datei selbst) und Fundstelle.
+    places: Vec<(usize, Found)>,
     more: bool,
     complete: bool,
-    attachments: u32,
+    /// Nicht gelesene Anhänge.
+    unread: u32,
+    /// Anhang, der gerade gelesen wird: Nummer und Name.
+    part: (usize, String),
 }
 
 impl<'a> Search<'a> {
@@ -224,14 +286,29 @@ impl<'a> Search<'a> {
             places: Vec::new(),
             more: false,
             complete: true,
-            attachments: 0,
+            unread: 0,
+            part: (0, String::new()),
         }
+    }
+
+    /// Was jetzt kommt, steht im nächsten Anhang.
+    fn enter(&mut self, name: &str) {
+        self.part = (self.part.0 + 1, name.to_owned());
     }
 
     /// Sucht in einem Abschnitt. Auch Wortteile zählen: „rechnung“ findet
     /// „Stromrechnung“.
     fn add(&mut self, page: u32, text: &str) {
         self.add_words(page, text, &self.request.words);
+    }
+
+    /// Wie [`Self::add`], findet aber auch am Zeilenende getrennte Wörter. Gibt den
+    /// Text ohne diese Trennungen zurück.
+    fn add_text(&mut self, page: u32, text: &str) -> String {
+        self.add(page, text);
+        let joined = scan::join_lines(text);
+        self.add_recognized(page, text, &joined);
+        joined
     }
 
     fn add_words(&mut self, page: u32, text: &str, words: &[String]) {
@@ -247,13 +324,15 @@ impl<'a> Search<'a> {
                 self.more = true;
                 return;
             }
-            self.places.push(Found { page, text });
+            let (number, part) = self.part.clone();
+            self.places.push((number, Found { part, page, text }));
             from = end;
         }
     }
 
-    /// Erkannter Text einer Seite, deren Textebene schon durchsucht ist. Gescannte
-    /// PDFs tragen oft beides; dieselbe Stelle soll nicht doppelt erscheinen.
+    /// Andere Lesart einer Seite, die als `layer` schon durchsucht ist, etwa ihr
+    /// erkannter Text. Gescannte PDFs tragen oft beides; dieselbe Stelle soll nicht
+    /// doppelt erscheinen.
     fn add_recognized(&mut self, page: u32, layer: &str, text: &str) {
         let (layer, folded) = (fold::fold(layer), fold::fold(text));
         let (mut new, mut lost) = (Vec::new(), false);
@@ -268,10 +347,11 @@ impl<'a> Search<'a> {
             return;
         }
         if lost {
-            // Die Erkennung hat etwas überlesen: Beides behalten.
+            // Hier fehlt etwas, das dort steht: Beides behalten.
             self.add_words(page, text, &new);
         } else {
-            self.places.retain(|p| p.page != page);
+            let part = self.part.0;
+            self.places.retain(|(n, p)| *n != part || p.page != page);
             self.add(page, text);
         }
     }
@@ -281,13 +361,13 @@ impl<'a> Search<'a> {
         let needed = self.request.needed.iter().zip(&self.seen);
         let hit = needed.into_iter().all(|(needed, seen)| *seen || !needed);
         let mut places = if hit { self.places.clone() } else { Vec::new() };
-        places.sort_by_key(|p| p.page);
+        places.sort_by_key(|(part, p)| (*part, p.page));
         Report {
             hit,
             complete: all && self.complete,
             more: hit && self.more,
-            attachments: self.attachments,
-            places,
+            attachments: self.unread,
+            places: places.into_iter().map(|(_, p)| p).collect(),
         }
     }
 }
@@ -342,13 +422,13 @@ mod tests {
         // Mehr im Bild als in der Textebene: Das Bild gilt.
         s.add_recognized(1, "Eine Katze", "Die Katze und die Katze");
         assert_eq!(s.places.len(), 1);
-        assert!(s.places[0].text.starts_with("Die"));
+        assert!(s.places[0].1.text.starts_with("Die"));
         // Wörter, die nur in der Textebene stehen, behalten ihre Stelle.
         let r = request(&[("it", true), ("seite", true)]);
         let mut s = Search::new(&r);
         s.add(1, "Die IT");
         s.add_recognized(1, "Die IT", "Die 1T mit Seite");
-        let texts: Vec<_> = s.places.iter().map(|p| &*p.text).collect();
+        let texts: Vec<_> = s.places.iter().map(|(_, p)| &*p.text).collect();
         assert_eq!(texts, ["Die IT", "Die 1T mit Seite"]);
     }
 }

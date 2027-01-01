@@ -119,19 +119,25 @@ fn letters(text: &str) -> usize {
 }
 
 /// Setzt am Zeilenende getrennte Wörter wieder zusammen („Strom-“, „rechnung“).
-fn join_lines(text: &str) -> String {
+/// „Strom- und Gaszähler“ bleibt getrennt.
+pub fn join_lines(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     let mut rest = text;
-    while let Some(at) = rest.find("-\n") {
-        let (head, tail) = rest.split_at(at);
-        let tail = tail.get(2..).unwrap_or_default();
+    while let Some((head, tail)) = rest.split_once(['-', '\u{2010}']) {
+        let next = tail.trim_start();
+        let gap = tail.get(..tail.len() - next.len()).unwrap_or_default();
+        let word = next.split(|c: char| !c.is_alphanumeric()).next();
+        let split = gap.contains('\n')
+            && head.chars().next_back().is_some_and(char::is_alphabetic)
+            && next.chars().next().is_some_and(char::is_lowercase)
+            && !matches!(word, Some("und" | "oder" | "bzw" | "and" | "or"));
         out.push_str(head);
-        let split = head.chars().next_back().is_some_and(char::is_alphabetic)
-            && tail.chars().next().is_some_and(char::is_lowercase);
-        if !split {
-            out.push_str("-\n");
+        if split {
+            rest = next;
+        } else {
+            out.push('-');
+            rest = tail;
         }
-        rest = tail;
     }
     out.push_str(rest);
     out
@@ -146,6 +152,10 @@ mod tests {
         assert_eq!(
             join_lines("Strom-\nrechnung\nE-\nMail 3-\n4"),
             "Stromrechnung\nE-\nMail 3-\n4"
+        );
+        assert_eq!(
+            join_lines("Strom- \n\n rechnung Strom-\nund Gas E-Mail"),
+            "Stromrechnung Strom-\nund Gas E-Mail"
         );
     }
 

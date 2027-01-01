@@ -57,7 +57,7 @@ pub fn plain(input: &[u8]) -> Result<Vec<u8>, String> {
 /// ungültig, war es meist Windows-1252 (so speichert Excel CSV-Dateien). Eine
 /// UTF-8-Datei mit einzelnen kaputten Stellen bleibt UTF-8, sonst würden alle
 /// ihre Umlaute falsch.
-fn decode(input: &[u8]) -> Cow<'_, str> {
+pub fn decode(input: &[u8]) -> Cow<'_, str> {
     if let Some((encoding, bom)) = Encoding::for_bom(input) {
         let rest = input.get(bom..).unwrap_or_default();
         return encoding.decode_without_bom_handling(rest).0;
