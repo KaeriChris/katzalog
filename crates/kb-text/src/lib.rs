@@ -6,6 +6,11 @@ pub const TEXT_EXTENSIONS: [&str; 12] = [
     "txt", "md", "markdown", "csv", "tsv", "log", "ini", "conf", "toml", "yaml", "yml", "xml",
 ];
 
+/// Endungen von Word und Excel, die nur die Tiefensuche liest.
+pub const OFFICE_EXTENSIONS: [&str; 11] = [
+    "docx", "docm", "dotx", "dotm", "doc", "dot", "xlsx", "xlsm", "xltx", "xltm", "xls",
+];
+
 pub mod deep;
 pub mod fold;
 
