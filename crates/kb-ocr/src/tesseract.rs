@@ -1,0 +1,110 @@
+//! Schmale Anbindung an Tesseract (C-Schnittstelle, Debian-Paket `libtesseract5`).
+//!
+//! Die Bibliothek bekommt nur fertige Graustufen-Pixel, nie eine Datei: Bilder
+//! und PDFs lesen Rust-Bibliotheken. Die Sprachdaten lädt sie, bevor sich der
+//! Prozess einsperrt.
+#![expect(unsafe_code, reason = "C-Bibliothek")]
+
+use std::{
+    ffi::{CStr, c_char, c_int, c_uchar, c_void},
+    ptr::NonNull,
+};
+
+/// Nur das neuronale Netz; andere Daten liegen nicht bei.
+const LSTM_ONLY: c_int = 1;
+/// Seitenaufteilung automatisch, ohne Erkennung der Drehung.
+const AUTO: c_int = 3;
+
+unsafe extern "C" {
+    fn TessBaseAPICreate() -> *mut c_void;
+    fn TessBaseAPIDelete(api: *mut c_void);
+    fn TessBaseAPIInit2(
+        api: *mut c_void,
+        data_dir: *const c_char,
+        language: *const c_char,
+        mode: c_int,
+    ) -> c_int;
+    fn TessBaseAPISetPageSegMode(api: *mut c_void, mode: c_int);
+    fn TessBaseAPISetImage(
+        api: *mut c_void,
+        pixels: *const c_uchar,
+        width: c_int,
+        height: c_int,
+        bytes_per_pixel: c_int,
+        bytes_per_line: c_int,
+    );
+    fn TessBaseAPISetSourceResolution(api: *mut c_void, dpi: c_int);
+    fn TessBaseAPIGetUTF8Text(api: *mut c_void) -> *mut c_char;
+    fn TessBaseAPIMeanTextConf(api: *mut c_void) -> c_int;
+    fn TessBaseAPIClear(api: *mut c_void);
+    fn TessDeleteText(text: *const c_char);
+}
+
+/// Geladene Texterkennung.
+#[derive(Debug)]
+pub struct Tesseract(NonNull<c_void>);
+
+/// Erkannter Text mit mittlerer Sicherheit von 0 bis 100.
+pub struct Recognized {
+    pub text: String,
+    pub confidence: i32,
+}
+
+impl Tesseract {
+    /// Lädt die Sprachdaten aus `dir`. Muss vor der Sandbox laufen.
+    pub fn load(dir: &CStr, languages: &CStr) -> Result<Self, &'static str> {
+        // SAFETY: ohne Voraussetzungen; ein Nullzeiger wird gleich abgefangen.
+        let api = unsafe { TessBaseAPICreate() };
+        let this = Self(NonNull::new(api).ok_or("Texterkennung nicht ladbar")?);
+        // SAFETY: gültiges Objekt, beide Texte enden mit Null und leben lange genug.
+        let failed = unsafe { TessBaseAPIInit2(api, dir.as_ptr(), languages.as_ptr(), LSTM_ONLY) };
+        if failed != 0 {
+            return Err("Sprachdaten der Texterkennung nicht lesbar");
+        }
+        // SAFETY: gültiges, fertig geladenes Objekt.
+        unsafe { TessBaseAPISetPageSegMode(api, AUTO) };
+        Ok(this)
+    }
+
+    /// Liest Text aus einem Graustufenbild, eine Byte je Pixel ohne Lücken.
+    pub fn read(&mut self, pixels: &[u8], width: u32, height: u32, dpi: u16) -> Option<Recognized> {
+        let (w, h) = (c_int::try_from(width).ok()?, c_int::try_from(height).ok()?);
+        let size = usize::try_from(u64::from(width) * u64::from(height)).ok()?;
+        if w == 0 || h == 0 || pixels.len() != size {
+            return None;
+        }
+        let api = self.0.as_ptr();
+        // SAFETY: `pixels` umfasst genau `w * h` Byte (oben geprüft). Tesseract
+        // kopiert sie in `SetImage`.
+        unsafe {
+            TessBaseAPISetImage(api, pixels.as_ptr(), w, h, 1, w);
+            TessBaseAPISetSourceResolution(api, c_int::from(dpi));
+        }
+        // SAFETY: Bild ist gesetzt. Das Ergebnis ist null oder ein Text mit Null am Ende.
+        let raw = unsafe { TessBaseAPIGetUTF8Text(api) };
+        if raw.is_null() {
+            return None;
+        }
+        // SAFETY: nicht null, von Tesseract mit Null beendet; freigegeben wird es
+        // erst nach der Kopie und genau einmal.
+        let text = unsafe {
+            let text = CStr::from_ptr(raw).to_string_lossy().into_owned();
+            TessDeleteText(raw);
+            text
+        };
+        // SAFETY: gültiges Objekt nach der Erkennung; `Clear` verwirft Bild und Text.
+        let confidence = unsafe {
+            let c = TessBaseAPIMeanTextConf(api);
+            TessBaseAPIClear(api);
+            c
+        };
+        Some(Recognized { text, confidence })
+    }
+}
+
+impl Drop for Tesseract {
+    fn drop(&mut self) {
+        // SAFETY: Das Objekt gehört nur uns und wird danach nicht mehr benutzt.
+        unsafe { TessBaseAPIDelete(self.0.as_ptr()) };
+    }
+}

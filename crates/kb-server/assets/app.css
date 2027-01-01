@@ -480,13 +480,13 @@ details.menu[open] > .menu-body {
 .upload-list { list-style: none; margin: 0 0 1rem; padding: 0; display: grid; gap: .35rem; }
 .upload-list li { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem; padding: .45rem .7rem; border: 1px solid var(--line); border-radius: var(--radius-s); }
 /* Fortschritt in Kästchen, wie früher */
-.upload-list progress {
+:is(.upload-list, .deep) progress {
   appearance: none; width: 10rem; height: 16px; padding: 3px; border: 2px solid var(--line-strong); border-radius: 5px;
   background: var(--surface); --blocks: repeating-linear-gradient(90deg, var(--accent) 0 8px, transparent 8px 10px);
 }
-.upload-list progress::-webkit-progress-bar { background: none; }
-.upload-list progress::-webkit-progress-value { background: var(--blocks); }
-.upload-list progress::-moz-progress-bar { background: var(--blocks); }
+:is(.upload-list, .deep) progress::-webkit-progress-bar { background: none; }
+:is(.upload-list, .deep) progress::-webkit-progress-value { background: var(--blocks); }
+:is(.upload-list, .deep) progress::-moz-progress-bar { background: var(--blocks); }
 .upload-list .name { font-weight: 600; overflow-wrap: anywhere; }
 .upload-list .msg { color: var(--fg-muted); }
 .upload-list li.is-ok { background: var(--accent-soft); }
@@ -690,6 +690,10 @@ button.check-toggle { cursor: pointer; }
 .hits > li > * { grid-column: -2; }
 .hits > li > .icon { grid-column: 1; }
 :root[data-pixel-off] .hits > li { grid-template-columns: minmax(0, 1fr); }
+.deep-note { border-radius: var(--radius-s); padding: .7rem .9rem; margin: 0 0 var(--s4); background: var(--warm-soft); border: 1px solid var(--warm); }
+.deep-note + .more { margin-bottom: var(--s4); }
+.deep progress { display: block; width: min(24rem, 100%); }
+.hits .more > summary { font-size: .92rem; }
 .hit-title { font-weight: 600; }
 .hit-meta { margin: .1rem 0 0; color: var(--fg-muted); font-size: .85rem; }
 .hit-text { margin: .3rem 0 0; font-size: .92rem; }

@@ -9,24 +9,16 @@
 //! 4 = Eingabe zu groß, 5 = Format nicht lesbar.
 
 mod embed;
-#[cfg(test)]
-mod fuzz;
-mod html;
-mod msg;
 mod picture;
-mod rtf;
-mod sandbox;
 mod search;
-mod text;
 
-use std::{
-    io::{Read, Write},
-    path::Path,
-    process::ExitCode,
+use std::{io::Write, path::Path, process::ExitCode};
+
+use kb_extract::{
+    msg,
+    process::{read_input, report_error, report_panics},
+    sandbox, text,
 };
-
-/// Höchstgröße der Eingabe (der Hauptprozess begrenzt zusätzlich).
-const MAX_INPUT: u64 = 100 * 1024 * 1024;
 
 /// CPU-Zeit für alle Texte eines `embed`-Prozesses zusammen. Danach startet der
 /// Server einen neuen.
@@ -148,17 +140,10 @@ fn embed(dir: &Path) -> ExitCode {
 
 /// Liest stdin, wendet `f` an und schreibt das Ergebnis nach stdout.
 fn run(f: impl FnOnce(&[u8]) -> Result<Vec<u8>, String>) -> ExitCode {
-    let mut input = Vec::new();
-    if std::io::stdin()
-        .take(MAX_INPUT + 1)
-        .read_to_end(&mut input)
-        .is_err()
-    {
-        return report_error(5, "Eingabe nicht lesbar");
-    }
-    if input.len() as u64 > MAX_INPUT {
-        return report_error(4, "Eingabe zu groß");
-    }
+    let input = match read_input() {
+        Ok(i) => i,
+        Err(code) => return code,
+    };
     let result = match f(&input) {
         Ok(r) => r,
         // Eigener Code, damit der Server „Ausschnitt“ von „kein Bild“ unterscheiden kann.
@@ -174,22 +159,3 @@ fn run(f: impl FnOnce(&[u8]) -> Result<Vec<u8>, String>) -> ExitCode {
 
 /// Exit-Code: Ausschnitt passt nicht zum Bild.
 const EXIT_BAD_CROP: u8 = 6;
-
-/// Meldet Panics in Parsern (kaputte Dateien) sauber als „nicht lesbar“. Der
-/// Standard-Hook bräuchte Systemaufrufe (z. B. gettid), die Seccomp verbietet.
-/// Nur der Ort, nie die Meldung: sie kann Inhalte der Datei enthalten.
-fn report_panics() {
-    std::panic::set_hook(Box::new(|info| {
-        let place = info
-            .location()
-            .map(|l| format!(" ({}:{})", l.file(), l.line()))
-            .unwrap_or_default();
-        let _ = writeln!(std::io::stderr(), "error: Parser-Fehler{place}");
-        std::process::exit(5);
-    }));
-}
-
-fn report_error(code: u8, msg: &str) -> ExitCode {
-    let _ = writeln!(std::io::stderr(), "error: {msg}");
-    ExitCode::from(code)
-}

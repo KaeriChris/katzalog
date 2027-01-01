@@ -89,6 +89,7 @@ jobs:
           mkdir out
           mv crates/kb-server/sbom.json out/sbom-katzalog.cdx.json
           mv crates/kb-extract/sbom.json out/sbom-kb-extract.cdx.json
+          mv crates/kb-ocr/sbom.json out/sbom-kb-ocr.cdx.json
       - name: CycloneDX-Liste der Browser-Bibliotheken
         run: |
           out="$PWD/out/sbom-browser.cdx.json"

@@ -94,6 +94,11 @@ impl Live {
         self.stopping.send_replace(true);
     }
 
+    /// Endet, sobald der Server herunterfährt.
+    pub async fn stopped(&self) {
+        let _ = self.stopping.subscribe().wait_for(|s| *s).await;
+    }
+
     fn lock(&self) -> MutexGuard<'_, Inner> {
         self.inner.lock().unwrap_or_else(PoisonError::into_inner)
     }
@@ -371,7 +376,7 @@ async fn send(tx: &mpsc::Sender<Bytes>, text: String) -> bool {
 }
 
 /// Antwortkörper, der die Meldungen weiterreicht.
-struct Events(mpsc::Receiver<Bytes>);
+pub struct Events(pub mpsc::Receiver<Bytes>);
 
 impl http_body::Body for Events {
     type Data = Bytes;

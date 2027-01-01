@@ -160,6 +160,7 @@ struct ViewRow {
 #[template(path = "suche.html")]
 struct SearchPage {
     layout: Layout,
+    tab: &'static str,
     csrf: String,
     search: Search,
     selects: Vec<Select>,
@@ -348,8 +349,7 @@ impl Search {
             from,
             to,
             field,
-            linkable_to: None,
-            title_word: None,
+            ..Filter::default()
         };
         if tag.is_some() && filter.tag.is_none() {
             error = Some("Bitte nur einen Tag eingeben, höchstens 50 Zeichen und ohne Komma.");
@@ -704,6 +704,7 @@ async fn show(state: &AppState, current: &Current, open: Option<Open>) -> Respon
     pages::render_status(
         &SearchPage {
             layout: Layout::new(state, Some(Section::Suche), current),
+            tab: "suche",
             csrf: current.csrf.clone(),
             selects: search.selects(&spaces, &choices),
             active: search.active(&spaces, &choices),

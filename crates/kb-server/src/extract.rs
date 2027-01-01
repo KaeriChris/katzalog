@@ -203,7 +203,7 @@ impl std::error::Error for ExtractError {}
 /// Startet `kb-extract` aus demselben Verzeichnis wie der Server.
 #[derive(Debug, Clone)]
 pub struct Extractor {
-    bin: PathBuf,
+    pub(crate) bin: PathBuf,
 }
 
 /// Ergebnis eines Laufs.

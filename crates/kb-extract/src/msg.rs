@@ -247,7 +247,7 @@ fn clean_name(raw: &str) -> String {
     let base = raw.rsplit(['/', '\\']).next().unwrap_or_default();
     let name: String = base
         .chars()
-        .filter(|c| !crate::text::is_hidden(*c))
+        .filter(|c| !kb_text::is_hidden(*c))
         .take(MAX_NAME)
         .collect();
     let name = name.trim();

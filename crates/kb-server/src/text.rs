@@ -19,19 +19,7 @@ pub fn nfc(s: &str) -> Cow<'_, str> {
     }
 }
 
-/// Unsichtbare oder richtungsändernde Zeichen, die in Namen nichts verloren haben.
-pub fn is_hidden(c: char) -> bool {
-    c.is_control()
-        || matches!(c,
-            '\u{00AD}'                  // weiches Trennzeichen
-            | '\u{061C}'                // arabisches Richtungszeichen
-            | '\u{180E}'
-            | '\u{200B}'..='\u{200F}'   // Nullbreite, LRM, RLM
-            | '\u{202A}'..='\u{202E}'   // Einbettungen, Überschreibungen
-            | '\u{2060}'..='\u{2069}'   // Wortverbinder, Isolates
-            | '\u{FEFF}'                // BOM
-            | '\u{FFF9}'..='\u{FFFB}')
-}
+pub use kb_text::is_hidden;
 
 /// Ein Zeilen-Text mit `min..=max` Zeichen (nach Trimmen), ohne versteckte
 /// Zeichen, in NFC.
