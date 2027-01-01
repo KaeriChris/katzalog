@@ -10,6 +10,7 @@
 use std::{collections::HashSet, path::PathBuf, process::Stdio, time::Duration};
 
 use kb_text::{
+    OFFICE_EXTENSIONS,
     deep::{FRAME, Message, Report, Request},
     fold::{self, Piece, Place},
 };
@@ -92,6 +93,19 @@ fn mode(e: &Entry) -> Option<&'static str> {
     let (media, name) = (e.media_type.as_deref(), e.file_name.as_deref());
     if media.is_some_and(|m| entries::PREVIEW_TYPES.contains(&m)) {
         return Some("image");
+    }
+    let end = name.and_then(|n| n.rsplit_once('.'));
+    let end = end.map(|(_, e)| e.to_ascii_lowercase());
+    match end.as_deref() {
+        // Was am Inhalt als etwas anderes erkannt ist, etwa als PDF, bleibt das.
+        Some(e)
+            if matches!(media, None | Some("application/zip" | entries::CFB))
+                && OFFICE_EXTENSIONS.contains(&e) =>
+        {
+            return Some("office");
+        }
+        Some("tif" | "tiff") if media.is_none() => return Some("tiff"),
+        _ => {}
     }
     Some(match texts::kind_for(media, name)? {
         extract::Kind::Text => "text",
@@ -549,11 +563,14 @@ impl Job {
         }
         let mut places = search::show(&hit, &self.words, None).found;
         places.extend(report.places.into_iter().map(|p| {
-            let label = match (p.part.as_str(), p.page) {
-                ("", 0) => "Inhalt".to_owned(),
-                ("", n) => format!("Seite {n}"),
-                (part, 0) => format!("Anhang „{part}“"),
-                (part, n) => format!("Anhang „{part}“, Seite {n}"),
+            let part = (!p.part.is_empty()).then(|| format!("Anhang „{}“", p.part));
+            let page = (p.page > 0).then(|| format!("Seite {}", p.page));
+            let spot = (!p.spot.is_empty()).then_some(p.spot);
+            let label: Vec<_> = [part, page, spot].into_iter().flatten().collect();
+            let label = if label.is_empty() {
+                "Inhalt".to_owned()
+            } else {
+                label.join(", ")
             };
             let text = fold::highlight(&p.text, &self.words, Place::Anywhere);
             (label, text)
@@ -836,8 +853,8 @@ mod tests {
         assert_eq!(pdf.unwrap().places[0].0, "Seite 1");
         let unread = found
             .iter()
-            .filter(|e| matches!(e, Event::Unread(_, _, Unread::Kind)));
-        assert_eq!(unread.count(), 2, "Word kommt später");
+            .filter(|e| matches!(e, Event::Unread(_, _, Unread::Content)));
+        assert_eq!(unread.count(), 2, "kaputte Word-Dateien");
 
         let mine = search(&w, w.anna, "Zählerstand 4711", Scope::Private).await;
         assert_eq!(names(&mine), ["privat"]);
@@ -899,6 +916,34 @@ mod tests {
             let found = unread(&search(&w, w.anna, "Zählerstand", scope).await);
             assert_eq!(found.contains(&(split, Unread::Attachments)), missing);
         }
+    }
+
+    #[tokio::test]
+    async fn places_in_office_files_and_tiffs_are_named() {
+        let w = world().await;
+        let doc = include_bytes!("../../kb-ocr/tests/brief.doc").to_vec();
+        let mail = parts::tests::mail(&[("b.doc", doc.clone())]);
+        store(&w, w.common, "post.msg", true, &mail).await;
+        store(&w, w.common, "Brief.DOC", true, &doc).await;
+        let xls = include_bytes!("../../kb-ocr/tests/tabelle.xls");
+        store(&w, w.common, "tabelle.xls", false, xls).await;
+        let tiff = include_bytes!("../../kb-ocr/tests/seiten.tif");
+        store(&w, w.common, "seiten.tif", false, tiff).await;
+        store(&w, w.common, "folien.pptx", false, b"PK\x03\x04").await;
+
+        let found = search(&w, w.anna, "Zählerstand", Scope::Shared).await;
+        let mut labels: Vec<_> = hits(&found)
+            .iter()
+            .map(|h| (h.partial, &*h.places[0].0))
+            .collect();
+        labels.sort_unstable();
+        let want = ["Anhang „b.doc“, Bild", "Bild", "Bild", "Seite 1"];
+        assert_eq!(labels, want.map(|l| (false, l)));
+        let unread =
+            |e: &&Event| matches!(e, Event::Unread(_, t, Unread::Kind) if t == "folien.pptx");
+        assert_eq!(found.iter().filter(unread).count(), 1, "{found:?}");
+        let found = search(&w, w.anna, "Übergröße", Scope::Shared).await;
+        assert_eq!(hits(&found)[0].places[0].0, "Tabelle „Geheimblatt“");
     }
 
     #[tokio::test]

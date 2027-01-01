@@ -67,6 +67,8 @@ pub struct Found {
     pub part: String,
     /// Seite ab 1, oder 0 ohne Seiten.
     pub page: u32,
+    /// Genauer Ort in Word und Excel, etwa `Tabelle „Kosten“`, sonst leer.
+    pub spot: String,
     /// Auszug, eine Zeile.
     pub text: String,
 }
@@ -120,12 +122,12 @@ const PAGE: u8 = b'S';
 const LAYER: u8 = b'T';
 const PART: u8 = b'A';
 const DONE: u8 = b'E';
-/// Längster Name eines Anhangs in Byte: 200 Zeichen.
+/// Längster Name eines Anhangs oder Orts in Byte: 200 Zeichen.
 const MAX_NAME: usize = 800;
 /// Art und Länge vor jeder Meldung.
 pub const FRAME: usize = 5;
 /// Längste Meldung nach dem Rahmen.
-pub const MAX_BODY: usize = MAX_PLACES * (MAX_EXCERPT + MAX_NAME + 8) + 8;
+pub const MAX_BODY: usize = MAX_PLACES * (MAX_EXCERPT + 2 * MAX_NAME + 10) + 8;
 
 impl Message {
     /// Art, Länge, Inhalt.
@@ -148,7 +150,11 @@ impl Message {
                 body.extend_from_slice(&r.attachments.to_le_bytes());
                 for p in r.places.iter().take(MAX_PLACES) {
                     body.extend_from_slice(&p.page.to_le_bytes());
-                    for (text, max) in [(&p.part, MAX_NAME), (&p.text, MAX_EXCERPT)] {
+                    for (text, max) in [
+                        (&p.part, MAX_NAME),
+                        (&p.spot, MAX_NAME),
+                        (&p.text, MAX_EXCERPT),
+                    ] {
                         let text = text.get(..text.floor_char_boundary(max))?;
                         body.extend_from_slice(&u16::try_from(text.len()).ok()?.to_le_bytes());
                         body.extend_from_slice(text.as_bytes());
@@ -192,8 +198,14 @@ impl Message {
                         return None;
                     }
                     let part = visible(rest, MAX_NAME)?;
+                    let spot = visible(rest, MAX_NAME)?;
                     let text = visible(rest, MAX_EXCERPT)?;
-                    places.push(Found { part, page, text });
+                    places.push(Found {
+                        part,
+                        page,
+                        spot,
+                        text,
+                    });
                 }
                 Self::Found(Report {
                     hit,
@@ -271,6 +283,7 @@ mod tests {
             places: vec![Found {
                 part: "Größe.pdf".into(),
                 page: 3,
+                spot: "Tabelle „Kosten“".into(),
                 text: "… Größe …".into(),
             }],
         });
@@ -290,7 +303,7 @@ mod tests {
         assert!(Message::body_len([b'E', 255, 255, 255, 255]).is_none());
         assert!(!format!("{done:?}").contains("Größe"));
         // Zu viele Auszüge.
-        let place = [1, 0, 0, 0, 0, 0, 1, 0, b'a'];
+        let place = [1, 0, 0, 0, 0, 0, 0, 0, 1, 0, b'a'];
         let many = [&[1, 1, 1, 0, 0, 0, 0, 0][..], &place.repeat(MAX_PLACES + 1)].concat();
         assert!(Message::decode(DONE, &many).is_none());
     }

@@ -10,7 +10,7 @@ use image::{
 use crate::tesseract::{Recognized, Tesseract};
 
 /// Höchste Kantenlänge eines Bildes.
-const MAX_SIDE: u32 = 16_384;
+pub const MAX_SIDE: u32 = 16_384;
 /// Höchster Speicher für das Dekodieren.
 const MAX_ALLOC: u64 = 400 * 1024 * 1024;
 /// Längste Kante, mit der erkannt wird: A4 mit gut 300 dpi.

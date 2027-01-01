@@ -78,6 +78,11 @@ impl Tesseract {
         Ok(this)
     }
 
+    /// Bis wann gelesen wird.
+    pub fn until(&self) -> Instant {
+        self.until
+    }
+
     /// Ist die Zeit um?
     pub fn late(&self) -> bool {
         Instant::now() >= self.until

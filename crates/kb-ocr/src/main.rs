@@ -1,7 +1,7 @@
 //! kb-ocr – isolierter Hilfsprozess der Tiefensuche.
 //!
-//! Aufruf: `kb-ocr <text|json|msg|mail|pdf|scan|image> [Sekunden] [Anhänge]`. Über stdin kommen die
-//! Suchwörter und eine Datei ([`kb_text::deep`]). Der Prozess liest sie, sucht
+//! Aufruf: `kb-ocr <Art> [Sekunden] [Anhänge]`, Art ist `text`, `json`, `msg`, `mail`, `pdf`,
+//! `scan`, `image`, `tiff` oder `office` (Word und Excel). Über stdin kommen die Suchwörter und eine Datei ([`kb_text::deep`]). Der Prozess liest sie, sucht
 //! und gibt nur kurze Auszüge zurück; der ganze Text verlässt ihn nie. Er sperrt
 //! sich vor dem Lesen der Eingabe selbst ein, kann nichts speichern und endet
 //! nach genau einer Datei. `scan` ist ein PDF, dessen Textebene nicht lesbar war.
@@ -14,9 +14,15 @@
 //! fehlgeschlagen, 4 = Eingabe zu groß, 5 = nicht lesbar, 7 = Texterkennung
 //! nicht ladbar.
 
+mod cells;
+mod doc;
+mod office;
+mod ooxml;
 mod pdf;
 mod scan;
 mod tesseract;
+mod tiff;
+mod xls;
 
 use std::{
     ffi::CStr,
@@ -32,7 +38,7 @@ use kb_extract::{
     sandbox, text,
 };
 use kb_text::{
-    TEXT_EXTENSIONS,
+    OFFICE_EXTENSIONS, TEXT_EXTENSIONS,
     deep::{Found, MAX_PLACES, Message, Report, Request},
     fold::{self, Place},
 };
@@ -47,6 +53,10 @@ const LANGUAGES: &CStr = c"deu+eng";
 const TIME: Duration = Duration::from_secs(170);
 /// Harte Grenze der Rechenzeit, falls eine einzelne Seite nicht endet.
 const CPU_SECONDS: u64 = 3 * 60;
+/// Bilder in Word und Excel, deren längste Kante höchstens so lang ist, sind Symbole.
+const ICON: u32 = 64;
+/// Flacher ist keine lesbare Zeile.
+const MIN_HEIGHT: u32 = 10;
 /// Exit-Code: Texterkennung nicht ladbar.
 const NO_OCR: u8 = 7;
 
@@ -63,6 +73,10 @@ enum Mode {
     /// Nur die Textebene eines PDFs, ohne Texterkennung.
     Layers,
     Image,
+    /// Auch mehrere Seiten.
+    Tiff,
+    /// Word oder Excel.
+    Office,
     /// Versucht nach dem Einsperren eine Datei zu öffnen und muss dabei enden.
     SelftestOpen,
 }
@@ -79,8 +93,15 @@ fn main() -> ExitCode {
         ["pdf"] => Mode::Pdf,
         ["scan"] => Mode::Scan,
         ["image"] => Mode::Image,
+        ["tiff"] => Mode::Tiff,
+        ["office"] => Mode::Office,
         ["selftest-open"] => Mode::SelftestOpen,
-        _ => return report_error(2, "Aufruf: kb-ocr <text|json|msg|mail|pdf|scan|image>"),
+        _ => {
+            return report_error(
+                2,
+                "Aufruf: kb-ocr <text|json|msg|mail|pdf|scan|image|tiff|office>",
+            );
+        }
     };
     let time = match rest.first().map(|s| s.parse().map(Duration::from_secs)) {
         None => TIME,
@@ -171,6 +192,16 @@ fn read(
             let ocr = ocr.ok_or("ohne Texterkennung")?;
             return read_pdf(mode, file, ocr, search);
         }
+        Mode::Tiff => {
+            let ocr = ocr.ok_or("ohne Texterkennung")?;
+            return read_tiff(file, ocr, search);
+        }
+        Mode::Office => {
+            let ocr = ocr.ok_or("ohne Texterkennung")?;
+            let read = office::read(file, &mut Office { ocr, search });
+            search.at("");
+            return read;
+        }
         Mode::SelftestOpen => return Err("nur ein Test".into()),
     };
     search.complete &= !cut;
@@ -224,8 +255,12 @@ fn attachment_mode(name: &str, data: &[u8]) -> Option<Mode> {
         Ok(ImageFormat::Gif) => return None,
         _ => {}
     }
+    if tiff::is_tiff(data) {
+        return Some(Mode::Tiff);
+    }
     let (_, end) = name.rsplit_once('.')?;
     match end.to_ascii_lowercase().as_str() {
+        e if OFFICE_EXTENSIONS.contains(&e) && office::is_office(data) => Some(Mode::Office),
         "msg" => Some(Mode::Msg),
         "json" => Some(Mode::Json),
         e if TEXT_EXTENSIONS.contains(&e) => Some(Mode::Text),
@@ -282,7 +317,7 @@ fn read_pdf(
             Picture::Broken => search.complete = false,
             Picture::Read(img, whole) => {
                 search.complete &= whole;
-                search.add_recognized(number(at + 1), layer, &scan::read(ocr, &img));
+                search.add_recognized(number(at + 1), layer, &scan::read(ocr, &img), 0);
             }
         }
         // Vielleicht fehlt ein Teil dieser Seite.
@@ -291,6 +326,96 @@ fn read_pdf(
         }
     }
     Ok(())
+}
+
+fn read_tiff(file: &[u8], ocr: &mut Tesseract, search: &mut Search<'_>) -> Result<(), String> {
+    let mut pages = tiff::Pages::open(file)?;
+    search.complete &= pages.whole;
+    let (mut number, mut readable) = (0, false);
+    while number < pages.count {
+        number += 1;
+        if ocr.late() {
+            search.complete = false;
+            break;
+        }
+        // Wie bei PDFs: Scheitert diese Seite, zählen die davor. Ohne eine lesbare gilt
+        // die Datei als nicht lesbar.
+        if !send(&Message::Page(number, pages.count))
+            || readable && !send(&Message::Found(search.report(false)))
+        {
+            return Err("Ausgabe fehlgeschlagen".into());
+        }
+        match pages.next() {
+            Some(Ok(img)) => {
+                readable = true;
+                search.add(number, &scan::read(ocr, &scan::fit(img)));
+                search.complete &= !ocr.late();
+            }
+            _ => search.complete = false,
+        }
+    }
+    if readable || ocr.late() {
+        Ok(())
+    } else {
+        Err("keine Seite lesbar".into())
+    }
+}
+
+/// Nimmt Text und Bilder aus Word und Excel auf.
+struct Office<'a, 'r> {
+    ocr: &'a mut Tesseract,
+    search: &'a mut Search<'r>,
+}
+
+impl office::Sink for Office<'_, '_> {
+    fn place(&mut self, spot: &str) {
+        self.search.at(spot);
+    }
+
+    fn text(&mut self, text: &str) {
+        self.search.add_text(0, text);
+    }
+
+    fn again(&mut self, text: &str) {
+        self.search.add_variant(text);
+    }
+
+    fn picture(&mut self, data: &[u8]) {
+        if self.late() {
+            return self.missing();
+        }
+        // Scheitert das Bild, zählt, was bis hierher gefunden ist.
+        if !send(&Message::Found(self.search.report(false))) {
+            return self.missing();
+        }
+        let img = if tiff::is_tiff(data) {
+            let first = tiff::Pages::open(data).ok().and_then(|mut p| p.next());
+            first.unwrap_or_else(|| Err("TIFF nicht lesbar".into()))
+        } else {
+            scan::decode(data)
+        };
+        let Ok(img) = img else {
+            return self.missing();
+        };
+        // Symbole und Linien.
+        let (w, h) = img.dimensions();
+        if w.max(h) <= ICON || w.min(h) < MIN_HEIGHT {
+            return;
+        }
+        let text = scan::read(self.ocr, &scan::fit(img));
+        self.search.add(0, &text);
+        if self.late() {
+            self.missing();
+        }
+    }
+
+    fn missing(&mut self) {
+        self.search.complete = false;
+    }
+
+    fn until(&self) -> Instant {
+        self.ocr.until()
+    }
 }
 
 /// Sammelt Fundstellen, ohne den Text aufzuheben.
@@ -306,6 +431,8 @@ struct Search<'a> {
     unread: u32,
     /// Anhang, der gerade gelesen wird: Nummer und Name.
     part: (u32, String),
+    /// Ort darin, siehe [`Found::spot`].
+    spot: String,
     /// Anhänge, an denen frühere Versuche gescheitert sind.
     failed: Vec<u32>,
 }
@@ -320,6 +447,7 @@ impl<'a> Search<'a> {
             complete: true,
             unread: 0,
             part: (0, String::new()),
+            spot: String::new(),
             failed: Vec::new(),
         }
     }
@@ -327,6 +455,12 @@ impl<'a> Search<'a> {
     /// Was jetzt kommt, steht in diesem Anhang.
     fn enter(&mut self, number: u32, name: &str) {
         self.part = (number, name.to_owned());
+        self.at("");
+    }
+
+    /// Was jetzt kommt, steht an diesem Ort.
+    fn at(&mut self, spot: &str) {
+        spot.clone_into(&mut self.spot);
     }
 
     /// Sucht in einem Abschnitt. Auch Wortteile zählen: „rechnung“ findet
@@ -338,9 +472,10 @@ impl<'a> Search<'a> {
     /// Wie [`Self::add`], findet aber auch am Zeilenende getrennte Wörter. Gibt den
     /// Text ohne diese Trennungen zurück.
     fn add_text(&mut self, page: u32, text: &str) -> String {
+        let from = self.places.len();
         self.add(page, text);
         let joined = scan::join_lines(text);
-        self.add_recognized(page, text, &joined);
+        self.add_recognized(page, text, &joined, from);
         joined
     }
 
@@ -358,15 +493,37 @@ impl<'a> Search<'a> {
                 return;
             }
             let (number, part) = self.part.clone();
-            self.places.push((number, Found { part, page, text }));
+            let spot = self.spot.clone();
+            self.places.push((
+                number,
+                Found {
+                    part,
+                    page,
+                    spot,
+                    text,
+                },
+            ));
             from = end;
+        }
+    }
+
+    /// Dieselben Zellen in anderer Schreibweise. Es zählen nur Wörter, die noch
+    /// nirgends standen, sonst erschiene alles mehrfach.
+    fn add_variant(&mut self, text: &str) {
+        let words = self.request.words.iter().zip(&self.seen);
+        let new: Vec<_> = words
+            .filter(|(_, s)| !**s)
+            .map(|(w, _)| w.clone())
+            .collect();
+        if !new.is_empty() {
+            self.add_words(0, text, &new);
         }
     }
 
     /// Andere Lesart einer Seite, die als `layer` schon durchsucht ist, etwa ihr
     /// erkannter Text. Gescannte PDFs tragen oft beides; dieselbe Stelle soll nicht
-    /// doppelt erscheinen.
-    fn add_recognized(&mut self, page: u32, layer: &str, text: &str) {
+    /// doppelt erscheinen. Die Stellen aus `layer` beginnen frühestens bei `from`.
+    fn add_recognized(&mut self, page: u32, layer: &str, text: &str, from: usize) {
         let (layer, folded) = (fold::fold(layer), fold::fold(text));
         let (mut new, mut lost) = (Vec::new(), false);
         for w in &self.request.words {
@@ -384,7 +541,9 @@ impl<'a> Search<'a> {
             self.add_words(page, text, &new);
         } else {
             let part = self.part.0;
-            self.places.retain(|(n, p)| *n != part || p.page != page);
+            let mut at = 0..;
+            self.places
+                .retain(|(n, p)| at.next() < Some(from) || *n != part || p.page != page);
             self.add(page, text);
         }
     }
@@ -457,18 +616,27 @@ mod tests {
         let r = request(&[("katze", true)]);
         let mut s = Search::new(&r);
         s.add(1, "Eine Katze");
-        s.add_recognized(1, "Eine Katze", "Eine Katze");
+        s.add_recognized(1, "Eine Katze", "Eine Katze", 0);
         assert_eq!(s.places.len(), 1);
         // Mehr im Bild als in der Textebene: Das Bild gilt.
-        s.add_recognized(1, "Eine Katze", "Die Katze und die Katze");
+        s.add_recognized(1, "Eine Katze", "Die Katze und die Katze", 0);
         assert_eq!(s.places.len(), 1);
         assert!(s.places[0].1.text.starts_with("Die"));
         // Wörter, die nur in der Textebene stehen, behalten ihre Stelle.
         let r = request(&[("it", true), ("seite", true)]);
         let mut s = Search::new(&r);
         s.add(1, "Die IT");
-        s.add_recognized(1, "Die IT", "Die 1T mit Seite");
+        s.add_recognized(1, "Die IT", "Die 1T mit Seite", 0);
         let texts: Vec<_> = s.places.iter().map(|(_, p)| &*p.text).collect();
         assert_eq!(texts, ["Die IT", "Die 1T mit Seite"]);
+        // Ein getrenntes Wort löscht keine Stellen aus anderen Abschnitten.
+        let r = request(&[("katze", true)]);
+        let mut s = Search::new(&r);
+        for (spot, text) in [("A", "Katze"), ("B", "Kat-\nze")] {
+            s.at(spot);
+            s.add_text(0, text);
+        }
+        let spots: Vec<_> = s.places.iter().map(|(_, p)| &*p.spot).collect();
+        assert_eq!(spots, ["A", "B"]);
     }
 }

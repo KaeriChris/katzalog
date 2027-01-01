@@ -78,25 +78,26 @@
       tips: [
         "Text in Anführungszeichen findet genau diesen Wortlaut.",
         "Ein Datum darfst du schreiben, wie du magst: 7.3.2025 oder März 2025.",
-        { text: "Steckt der Text in einem Foto oder Scan? Die Tiefensuche kann ihn lesen.", go: DEEP },
+        { text: "Steckt der Text in einem Foto, einem Scan oder einer Word-Datei? Die Tiefensuche kann ihn lesen.", go: DEEP },
         "Suchst du oft dasselbe? Speichere die Suche als Ansicht, dann reicht ein Klick."
       ]
     },
     tief: {
       ask: "Wie funktioniert die Tiefensuche?",
       explain: [
-        "Die Tiefensuche öffnet jede Datei und liest sie in dem Moment, in dem du suchst. So findet sie auch Text in Fotos und eingescannten PDFs, auf Deutsch und Englisch.",
+        "Die Tiefensuche öffnet jede Datei und liest sie in dem Moment, in dem du suchst. So findet sie auch Text in Word, Excel, Fotos und Scans, auf Deutsch und Englisch.",
         "Wichtig: Sie liest auch Dateien mit „Ohne Auslesen“. Du findest trotzdem nur, was du auch sonst öffnen darfst.",
         "Gespeichert wird davon nichts. Jede Datei bekommt ein eigenes, abgeschottetes Programm ohne Netz, das sich danach beendet.",
         "Das braucht Geduld: einige Sekunden je gescannter Seite, höchstens 3 Minuten je Datei. Treffer erscheinen nach und nach. Verlässt du die Seite, endet die Suche und alles ist weg."
       ],
       go: ["Bring mich zur normalen Suche", "/suche"],
       tips: [
-        "Probiere zuerst die normale Suche, sie ist viel schneller. Die Tiefensuche lohnt sich, wenn der Text in einem Bild oder Scan steckt.",
+        "Probiere zuerst die normale Suche, sie ist viel schneller. Die Tiefensuche lohnt sich, wenn der Text in einem Bild, einem Scan oder einer Word- oder Excel-Datei steckt.",
         "Treffer öffnen sich in einem neuen Tab. So läuft die Suche hier weiter.",
         "Wähle unter dem Suchfeld, wo gesucht wird. Weniger Dateien heißt: schneller fertig.",
         "Auch Dateien mit „Ohne Auslesen“ werden hier gelesen. Solche Treffer sind gekennzeichnet, gespeichert wird nichts.",
-        "Word, Excel und TIFF kann die Tiefensuche noch nicht lesen. Am Ende steht, welche Dateien fehlen."
+        "In Excel findest du ein Datum oder einen Betrag so, wie du es schreibst: 7.3.2025 oder 1.234,50. Auch ausgeblendete Tabellenblätter und Kommentare zählen mit.",
+        "Kann die Tiefensuche eine Datei nicht lesen, steht sie am Ende in einer Liste, samt Grund."
       ]
     },
     board: {
@@ -176,7 +177,7 @@
 
   // Wenn etwas nicht klappt.
   var TROUBLE = {
-    nichts: { text: "Nichts gefunden? Die Tiefensuche schaut auch in Bilder und eingescannte PDFs. Sie liest dabei auch Dateien mit „Ohne Auslesen“, speichert aber nichts davon.", go: DEEP },
+    nichts: { text: "Nichts gefunden? Die Tiefensuche schaut auch in Word, Excel, Bilder und Scans. Sie liest dabei auch Dateien mit „Ohne Auslesen“, speichert aber nichts davon.", go: DEEP },
     "hochladen-fehler": { text: "Da hat etwas nicht geklappt. Den Grund siehst du in der Liste neben der Datei. War nur die Verbindung weg, versuche es einfach noch einmal." },
     "tief-abbruch": { text: "Die Tiefensuche ist abgebrochen, es können also Treffer fehlen. Lade die Seite neu und starte sie noch einmal." },
     "tief-ungelesen": { text: "Ein paar Dateien konnte ich nicht ganz durchsuchen. Die Liste unter den Treffern zeigt, welche und warum. Schau dort am besten selbst hinein." },

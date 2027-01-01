@@ -16,6 +16,12 @@ use kb_text::{
 
 /// Vier Zeilen Deutsch und Englisch, nur als Bild.
 const SCAN: &[u8] = include_bytes!("scan.png");
+/// Aus LibreOffice, mit Kopfzeile, Kommentar, gelöschtem Text und [`SCAN`].
+const DOC: &[u8] = include_bytes!("brief.doc");
+/// Ebenso, zwei Blätter, das zweite ausgeblendet und mit vielen Texten.
+const XLS: &[u8] = include_bytes!("tabelle.xls");
+/// Drei Seiten: [`SCAN`], leer, [`SCAN`] kopfüber.
+const TIFF: &[u8] = include_bytes!("seiten.tif");
 
 fn run(mode: &str, words: &[&str], file: &[u8]) -> (ExitStatus, Vec<Message>) {
     run_with(&[mode], words, file)
@@ -159,6 +165,59 @@ fn pictures_are_read_in_german_and_english() {
 }
 
 #[test]
+fn every_page_of_a_tiff_is_read() {
+    let found = report("tiff", &["Zählerstand"], TIFF);
+    assert!(found.hit && found.complete);
+    let pages: Vec<_> = found.places.iter().map(|p| p.page).collect();
+    assert_eq!(pages, [1, 3]);
+    let (_, messages) = run("tiff", &["Zählerstand"], TIFF);
+    assert!(messages.contains(&Message::Page(3, 3)));
+}
+
+#[test]
+fn old_word_files_are_read_with_their_pictures() {
+    let place = |word: &str| {
+        let found = report("office", &[word], DOC);
+        assert!(found.complete, "{word}");
+        found.places.into_iter().next().map(|p| (p.spot, p.text))
+    };
+    for word in ["Kündigung", "Birne", "Briefkopfzeile", "Nashorn", "Größe"] {
+        let (spot, text) = place(word).unwrap();
+        assert!(spot.is_empty() && text.contains(word), "{word}: {text}");
+    }
+    assert_eq!(place("Zählerstand").unwrap().0, "Bild");
+    assert_eq!(place("Geloeschtwort"), None);
+}
+
+#[test]
+fn old_excel_files_are_read_like_excel_shows_them() {
+    let spot = |word: &str| {
+        let found = report("office", &[word], XLS);
+        assert!(found.hit && found.complete, "{word}: {found:?}");
+        found.places[0].spot.clone()
+    };
+    for word in [
+        "Stromrechnung",
+        "07.03.2025",
+        "7.3.2025",
+        "1.234,50",
+        "1234,5",
+        "19",
+        "01234",
+        "7000",
+        "Kopfzeilenwort",
+        "WAHR",
+    ] {
+        assert_eq!(spot(word), "Tabelle „Kosten“", "{word}");
+    }
+    for word in ["Übergröße", "299"] {
+        assert_eq!(spot(word), "Tabelle „Geheimblatt“", "{word}");
+    }
+    assert!(spot("Giraffe").ends_with("Kommentar oder Textfeld"));
+    assert_eq!(spot("warranty"), "Bild");
+}
+
+#[test]
 fn turned_pictures_are_read_too() {
     let turned = image::imageops::rotate180(&scan());
     let mut png = std::io::Cursor::new(Vec::new());
@@ -285,6 +344,9 @@ fn broken_files_end_cleanly() {
         ("image", SCAN.to_vec()),
         ("pdf", pdf(&small, "Text")),
         ("scan", pdf(&small, "")),
+        ("tiff", TIFF.to_vec()),
+        ("office", DOC.to_vec()),
+        ("office", XLS.to_vec()),
     ];
     for (mode, file) in files {
         for n in 1..=6 {
@@ -303,7 +365,9 @@ fn broken_files_end_cleanly() {
             );
         }
     }
-    for mode in ["text", "json", "msg", "pdf", "scan", "image"] {
+    for mode in [
+        "text", "json", "msg", "pdf", "scan", "image", "tiff", "office",
+    ] {
         assert_eq!(run(mode, &["x"], b"\0\x01\x02").0.code(), Some(5), "{mode}");
     }
 }
