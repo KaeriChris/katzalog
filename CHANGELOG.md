@@ -4,8 +4,9 @@ Eine Überschrift je Version. Der Abschnitt wird beim Release zur Beschreibung a
 
 ## Noch nicht veröffentlicht
 
+- **Kitty:** In der Kopfzeile sitzt eine Pixelkatze als Helferin. Ein Klick auf sie bietet einen Tipp, eine Erklärung und einen Weg passend zur Seite. Von selbst meldet sie sich selten: einmal beim ersten Hochladen, bei der ersten Notiz, Karte und Tiefensuche und im Verleih, wenn etwas nicht klappt, und höchstens alle 15 Minuten mit einem Tipp. „Kitty: an/aus“ im Kontomenü gilt für das Konto auf allen Geräten.
 - **Tiefensuche:** Neuer Reiter unter „Suche“. Sie liest jede Datei erst beim Suchen und findet auch Text in Bildern und eingescannten PDFs, auf Deutsch und Englisch. Treffer erscheinen nach und nach, ein Klick zeigt die Textstellen, ein anderer öffnet den Eintrag in einem neuen Tab. Gesucht wird in der Gemeinsamen Ablage, im privaten Bereich oder in allem.
-- **Gespeichert wird dabei nichts:** Jede Datei liest ein eigener, abgeschotteter Prozess, der danach endet. Wer die Seite verlässt, beendet die Suche. **Auch Dateien mit „Ohne Auslesen“ werden gelesen**, die Seite weist vor dem Start darauf hin.
+- **Gespeichert wird dabei nichts:** Jede Datei liest ein eigener, abgeschotteter Prozess, der danach endet. Wer die Seite verlässt, beendet die Suche. **Auch Dateien mit „Ohne Auslesen“ werden gelesen**, die Seite weist vor dem Start darauf hin. Je Datei dauert das Lesen höchstens 3 Minuten.
 - **Noch nicht dabei:** Word, Excel, TIFF und weitere Formate. Solche Dateien nennt die Tiefensuche am Ende in einer Liste.
 - **Größeres Image:** Die Texterkennung Tesseract mit Deutsch und Englisch kommt aus Debian dazu.
 

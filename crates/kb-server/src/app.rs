@@ -26,7 +26,7 @@ use crate::{
     extract::Extractor,
     felder,
     headers::{HeaderPolicy, security_headers},
-    karte,
+    karte, kitty,
     live::{self, Live},
     net::{AccessPolicy, SharedPolicy, Verdict},
     notiz, notiz_links, notiz_verlauf, ordner, pages,
@@ -371,6 +371,8 @@ pub fn router(state: Arc<AppState>) -> Router {
         )
         .route("/konto/sitzung-beenden", post(account::end_session))
         .route("/konto/name", post(account::change_name))
+        .route("/kitty/gesehen", post(kitty::seen))
+        .route("/kitty/schalter", post(kitty::switch))
         .route(
             "/konto/bild",
             post(account::avatar_upload).layer(DefaultBodyLimit::max(UPLOAD_LIMIT)),

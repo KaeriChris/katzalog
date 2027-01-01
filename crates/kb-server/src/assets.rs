@@ -59,6 +59,16 @@ const ASSETS: &[Asset] = &[
         body: include_bytes!("../assets/tiefensuche.js"),
     },
     Asset {
+        name: "kitty.js",
+        mime: "text/javascript; charset=utf-8",
+        body: include_bytes!("../assets/kitty.js"),
+    },
+    Asset {
+        name: "kitty.svg",
+        mime: "image/svg+xml",
+        body: include_bytes!("../assets/kitty.svg"),
+    },
+    Asset {
         name: "katze.svg",
         mime: "image/svg+xml",
         body: include_bytes!("../assets/katze.svg"),

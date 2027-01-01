@@ -14,7 +14,10 @@
   var unread = part("unread"), unreadList = part("unread-list"), unreadCount = part("unread-count");
   // So viele nicht gelesene Dateien stehen einzeln da, der Rest nur als Zahl.
   var MAX_UNREAD = 200;
-  var running = null, missed = 0;
+  var running = null, missed = 0, broken = false;
+
+  // Sagt Kitty (kitty.js), was gerade passiert ist.
+  function tellKitty(what) { document.dispatchEvent(new CustomEvent("kitty", { detail: what })); }
 
   function reset() {
     hits.replaceChildren();
@@ -22,6 +25,7 @@
     unread.hidden = true;
     unread.open = false;
     missed = 0;
+    broken = false;
     count.textContent = "0";
     progress.textContent = status.textContent = "";
     bar.removeAttribute("value");
@@ -73,7 +77,8 @@
     } else if (kind === "ende") {
       status.textContent = "Fertig, " + summary() + ".";
       return true;
-    } else if (kind === "fehler") {
+    } else if (kind === "fehler" || kind === "abbruch") {
+      broken = kind === "abbruch";
       status.textContent = rest;
       return true;
     }
@@ -111,8 +116,12 @@
       return read(res.body);
     }).then(function (done) {
       if (!done) throw new Error();
+      if (running !== mine) return;
+      if (broken) tellKitty("tief-abbruch");
+      else if (missed) tellKitty("tief-ungelesen");
     }).catch(function () {
       if (running !== mine) return;
+      if (!mine.signal.aborted) tellKitty("tief-abbruch");
       status.textContent = mine.signal.aborted
         ? "Angehalten, " + summary() + ". Nicht alles ist durchsucht."
         : "Die Verbindung ist abgebrochen, die Suche ist nicht vollständig. Lade die Seite neu und versuche es noch einmal.";

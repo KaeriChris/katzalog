@@ -8,6 +8,7 @@
 use std::{
     ffi::{CStr, c_char, c_int, c_uchar, c_void},
     ptr::NonNull,
+    time::Instant,
 };
 
 /// Nur das neuronale Netz; andere Daten liegen nicht bei.
@@ -34,6 +35,10 @@ unsafe extern "C" {
         bytes_per_line: c_int,
     );
     fn TessBaseAPISetSourceResolution(api: *mut c_void, dpi: c_int);
+    fn TessBaseAPIRecognize(api: *mut c_void, monitor: *mut c_void) -> c_int;
+    fn TessMonitorCreate() -> *mut c_void;
+    fn TessMonitorSetDeadlineMSecs(monitor: *mut c_void, deadline: c_int);
+    fn TessMonitorDelete(monitor: *mut c_void);
     fn TessBaseAPIGetUTF8Text(api: *mut c_void) -> *mut c_char;
     fn TessBaseAPIMeanTextConf(api: *mut c_void) -> c_int;
     fn TessBaseAPIClear(api: *mut c_void);
@@ -42,7 +47,10 @@ unsafe extern "C" {
 
 /// Geladene Texterkennung.
 #[derive(Debug)]
-pub struct Tesseract(NonNull<c_void>);
+pub struct Tesseract {
+    api: NonNull<c_void>,
+    until: Instant,
+}
 
 /// Erkannter Text mit mittlerer Sicherheit von 0 bis 100.
 pub struct Recognized {
@@ -51,11 +59,15 @@ pub struct Recognized {
 }
 
 impl Tesseract {
-    /// Lädt die Sprachdaten aus `dir`. Muss vor der Sandbox laufen.
-    pub fn load(dir: &CStr, languages: &CStr) -> Result<Self, &'static str> {
+    /// Lädt die Sprachdaten aus `dir`. Muss vor der Sandbox laufen. Nach `until`
+    /// wird nichts mehr erkannt, auch nicht mitten auf einer Seite.
+    pub fn load(dir: &CStr, languages: &CStr, until: Instant) -> Result<Self, &'static str> {
         // SAFETY: ohne Voraussetzungen; ein Nullzeiger wird gleich abgefangen.
         let api = unsafe { TessBaseAPICreate() };
-        let this = Self(NonNull::new(api).ok_or("Texterkennung nicht ladbar")?);
+        let this = Self {
+            api: NonNull::new(api).ok_or("Texterkennung nicht ladbar")?,
+            until,
+        };
         // SAFETY: gültiges Objekt, beide Texte enden mit Null und leben lange genug.
         let failed = unsafe { TessBaseAPIInit2(api, dir.as_ptr(), languages.as_ptr(), LSTM_ONLY) };
         if failed != 0 {
@@ -66,21 +78,46 @@ impl Tesseract {
         Ok(this)
     }
 
-    /// Liest Text aus einem Graustufenbild, eine Byte je Pixel ohne Lücken.
+    /// Ist die Zeit um?
+    pub fn late(&self) -> bool {
+        Instant::now() >= self.until
+    }
+
+    /// Liest Text aus einem Graustufenbild, eine Byte je Pixel ohne Lücken. `None`
+    /// auch, wenn die Zeit vorher um ist.
     pub fn read(&mut self, pixels: &[u8], width: u32, height: u32, dpi: u16) -> Option<Recognized> {
         let (w, h) = (c_int::try_from(width).ok()?, c_int::try_from(height).ok()?);
         let size = usize::try_from(u64::from(width) * u64::from(height)).ok()?;
         if w == 0 || h == 0 || pixels.len() != size {
             return None;
         }
-        let api = self.0.as_ptr();
+        let left = self.until.saturating_duration_since(Instant::now());
+        let left = c_int::try_from(left.as_millis()).unwrap_or(c_int::MAX);
+        if left == 0 {
+            return None;
+        }
+        let api = self.api.as_ptr();
         // SAFETY: `pixels` umfasst genau `w * h` Byte (oben geprüft). Tesseract
         // kopiert sie in `SetImage`.
         unsafe {
             TessBaseAPISetImage(api, pixels.as_ptr(), w, h, 1, w);
             TessBaseAPISetSourceResolution(api, c_int::from(dpi));
         }
-        // SAFETY: Bild ist gesetzt. Das Ergebnis ist null oder ein Text mit Null am Ende.
+        // SAFETY: Bild ist gesetzt. Der Monitor ist nicht null, lebt bis nach der
+        // Erkennung und wird genau einmal freigegeben.
+        let done = unsafe {
+            let monitor = NonNull::new(TessMonitorCreate())?.as_ptr();
+            TessMonitorSetDeadlineMSecs(monitor, left);
+            let result = TessBaseAPIRecognize(api, monitor);
+            TessMonitorDelete(monitor);
+            result == 0
+        };
+        if !done {
+            // SAFETY: gültiges Objekt; `Clear` verwirft Bild und Teilergebnis.
+            unsafe { TessBaseAPIClear(api) };
+            return None;
+        }
+        // SAFETY: Die Erkennung ist fertig. Das Ergebnis ist null oder ein Text mit Null am Ende.
         let raw = unsafe { TessBaseAPIGetUTF8Text(api) };
         if raw.is_null() {
             return None;
@@ -105,6 +142,39 @@ impl Tesseract {
 impl Drop for Tesseract {
     fn drop(&mut self) {
         // SAFETY: Das Objekt gehört nur uns und wird danach nicht mehr benutzt.
-        unsafe { TessBaseAPIDelete(self.0.as_ptr()) };
+        unsafe { TessBaseAPIDelete(self.api.as_ptr()) };
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use super::*;
+    use crate::{DATA, LANGUAGES, scan};
+
+    #[test]
+    fn stops_when_the_time_is_up() {
+        let img = scan::decode(include_bytes!("../tests/scan.png")).unwrap();
+        let read = |left| {
+            let mut ocr = Tesseract::load(DATA, LANGUAGES, Instant::now() + left).unwrap();
+            let text = ocr.read(img.as_raw(), img.width(), img.height(), 300);
+            (text.is_some(), ocr.late())
+        };
+        assert_eq!(read(Duration::from_secs(600)), (true, false));
+        assert_eq!(read(Duration::ZERO), (false, true));
+        // Mitten in der Erkennung: das Laden ist vorbei, die Seite noch nicht.
+        let mut ocr = Tesseract::load(DATA, LANGUAGES, Instant::now()).unwrap();
+        ocr.until = Instant::now() + Duration::from_millis(20);
+        assert!(
+            ocr.read(img.as_raw(), img.width(), img.height(), 300)
+                .is_none()
+        );
+        // Danach geht es mit der nächsten Seite normal weiter.
+        ocr.until = Instant::now() + Duration::from_secs(600);
+        assert!(
+            ocr.read(img.as_raw(), img.width(), img.height(), 300)
+                .is_some()
+        );
     }
 }

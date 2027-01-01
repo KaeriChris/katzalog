@@ -16,7 +16,7 @@ use crate::{
     app::{AppState, ClientIp},
     bestaetigen,
     db::{Db, DbError},
-    devices, live,
+    devices, kitty, live,
     pages::{self, Layout},
     password::{self, Verified},
     recent, reminders,
@@ -154,6 +154,7 @@ pub async fn gate(State(state): State<Arc<AppState>>, mut req: Request, next: Ne
     let life = state.config.session;
     let origin = request_origin(path, req.headers());
     let page = opens_page(req.headers());
+    let quota = (path == "/ablage").then(|| db.quota());
     // Eigenes Zeitlimit: die Prüfung liegt außerhalb des Anfrage-Zeitlimits der Routen.
     let lookup = tokio::time::timeout(
         SESSION_LOOKUP_TIMEOUT,
@@ -162,6 +163,7 @@ pub async fn gate(State(state): State<Arc<AppState>>, mut req: Request, next: Ne
             if let Some(current) = found.as_mut().filter(|_| page) {
                 current.unsorted = sorting::count(c, current.user.id)?;
                 current.reminders = reminders::count(c, current.user.id, token::now())?;
+                current.kitty = kitty::load(c, current.user.id, quota)?;
             }
             Ok(found)
         }),
