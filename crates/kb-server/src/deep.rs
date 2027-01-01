@@ -7,13 +7,7 @@
 //!
 //! Gelesen werden auch Dateien mit „Ohne Auslesen“. Die Seite sagt das deutlich.
 
-use std::{
-    collections::HashSet,
-    path::PathBuf,
-    process::Stdio,
-    sync::atomic::{AtomicBool, Ordering},
-    time::Duration,
-};
+use std::{collections::HashSet, path::PathBuf, process::Stdio, time::Duration};
 
 use kb_text::{
     deep::{FRAME, Message, Report, Request},
@@ -43,9 +37,13 @@ const MAX_FILE: u64 = 99 * 1024 * 1024;
 /// So lange wird an einer Datei höchstens gelesen. `kb-ocr` hört kurz vorher selbst
 /// auf und meldet, was es bis dahin gefunden hat.
 const TIME: Duration = Duration::from_secs(3 * 60);
-/// Kommt von einem PDF so lange nichts, hängt der Leser an der Textebene. Dann wird
-/// es als Bild gelesen, solange dafür noch Zeit ist.
+/// So viel früher hört `kb-ocr` auf, damit das Ergebnis noch ankommt.
+const MARGIN: Duration = Duration::from_secs(10);
+/// Braucht die Textebene einer PDF-Seite länger, hängt ihr Leser. Dann wird das PDF
+/// als Bild gelesen, solange dafür noch Zeit ist.
 const SILENCE: Duration = Duration::from_secs(60);
+/// So oft beginnt das Lesen einer Mail neu, weil `kb-ocr` an einem Anhang scheitert.
+const RETRIES: usize = 8;
 /// So viele Suchen lesen gleichzeitig; weitere warten.
 static READING: Semaphore = Semaphore::const_new(2);
 
@@ -54,6 +52,8 @@ static READING: Semaphore = Semaphore::const_new(2);
 pub struct Reader {
     bin: PathBuf,
     ready: bool,
+    /// [`SILENCE`], in Tests kürzer.
+    silence: Duration,
 }
 
 /// Warum eine Datei nicht durchsucht ist.
@@ -113,7 +113,11 @@ impl Reader {
                 false
             }
         };
-        Ok(Self { bin, ready })
+        Ok(Self {
+            bin,
+            ready,
+            silence: SILENCE,
+        })
     }
 
     /// Lässt sich suchen?
@@ -122,23 +126,28 @@ impl Reader {
     }
 
     /// Durchsucht eine Datei und meldet jede Seite an `to`. Bricht der Hilfsprozess
-    /// ab oder ist `until` erreicht, zählt, was er bis dahin gemeldet hat. Bis
-    /// `first` muss er sich das erste Mal melden.
+    /// ab oder ist `until` erreicht, zählt, was er bis dahin gemeldet hat. `failed`
+    /// nennt die Anhänge einer Mail, an denen er schon gescheitert ist.
     async fn read(
         &self,
         mode: &str,
+        failed: &[u32],
         request: &[u8],
         file: &[u8],
-        first: Instant,
         until: Instant,
         to: &Progress<'_>,
-    ) -> Result<Report, Unread> {
-        let failed = |e: std::io::Error| {
-            tracing::error!(error = %e, "Tiefensuche: Hilfsprozess nicht startbar");
-            Unread::Effort
+    ) -> Reading {
+        let mut reading = Reading {
+            report: None,
+            part: 0,
+            end: Err(Unread::Effort),
         };
-        let mut child = Command::new(&self.bin)
+        let left = until.saturating_duration_since(Instant::now());
+        let failed: Vec<String> = failed.iter().map(u32::to_string).collect();
+        let started = Command::new(&self.bin)
             .arg(mode)
+            .arg(left.saturating_sub(MARGIN).as_secs().max(1).to_string())
+            .arg(failed.join(","))
             .env_clear()
             // Weitere Threads verbietet die Sandbox.
             .env("OMP_THREAD_LIMIT", "1")
@@ -148,55 +157,85 @@ impl Reader {
             .stderr(Stdio::null())
             // Endet die Suche, endet auch er sofort.
             .kill_on_drop(true)
-            .spawn()
-            .map_err(failed)?;
+            .spawn();
+        let mut child = match started {
+            Ok(c) => c,
+            Err(e) => {
+                tracing::error!(error = %e, "Tiefensuche: Hilfsprozess nicht startbar");
+                return reading;
+            }
+        };
         let (Some(mut stdin), Some(mut stdout)) = (child.stdin.take(), child.stdout.take()) else {
-            return Err(Unread::Effort);
+            return reading;
         };
         let write = async {
             // Endet der Prozess vorher, sagt das seine Antwort.
             let _ = stdin.write_all(request).await;
             let _ = stdin.write_all(file).await;
             drop(stdin);
+            std::future::pending::<()>().await;
         };
-        let mut report = None;
-        let heard = AtomicBool::new(false);
+        // Wahr, wenn er hängt.
         let listen = async {
-            while let Some(m) = next(&mut stdout).await {
-                heard.store(true, Ordering::Relaxed);
-                match m {
+            let mut layer = mode == "pdf";
+            loop {
+                let message = if layer {
+                    match tokio::time::timeout(self.silence, next(&mut stdout)).await {
+                        Ok(m) => m,
+                        Err(_) => return true,
+                    }
+                } else {
+                    next(&mut stdout).await
+                };
+                let Some(message) = message else {
+                    return false;
+                };
+                layer = message == Message::Layer;
+                match message {
+                    Message::Layer => {}
                     Message::Page(at, of) => to.page(at, of).await,
-                    Message::Found(r) => report = Some(r),
+                    Message::Part(n) => reading.part = n,
+                    Message::Found(r) => reading.report = Some(r),
                 }
             }
         };
-        let both = async { tokio::join!(write, listen) };
-        let silent = async {
-            tokio::time::sleep_until(first).await;
-            if heard.load(Ordering::Relaxed) {
-                std::future::pending::<()>().await;
+        let both = async {
+            tokio::select! {
+                hangs = listen => hangs,
+                () = write => false,
             }
         };
-        let late = tokio::select! {
-            r = tokio::time::timeout_at(until, both) => r.is_err(),
-            () = silent => true,
-        };
+        let late = tokio::time::timeout_at(until, both).await.unwrap_or(true);
         // Meist ist er schon fertig. So bleibt auf keinen Fall etwas von ihm stehen.
         let _ = child.start_kill();
-        let status = child.wait().await.map_err(failed)?;
-        if let Some(r) = report {
-            return Ok(r);
-        }
-        if late {
-            return Err(Unread::Effort);
-        }
-        // Ohne Ergebnis beendet: selbst (Datei nicht lesbar) oder vom System.
-        Err(if status.code() == Some(5) {
-            Unread::Content
-        } else {
-            tracing::warn!(%status, "Tiefensuche: Hilfsprozess ohne Ergebnis beendet");
-            Unread::Effort
-        })
+        let status = child.wait().await;
+        reading.end = match status {
+            Ok(s) if s.success() && reading.report.is_some() => Ok(()),
+            _ if late => Err(Unread::Effort),
+            // Ohne Ergebnis beendet: selbst (Datei nicht lesbar) oder vom System.
+            Ok(s) if s.code() == Some(5) => Err(Unread::Content),
+            s => {
+                tracing::warn!(status = ?s, "Tiefensuche: Hilfsprozess vorzeitig beendet");
+                Err(Unread::Effort)
+            }
+        };
+        reading
+    }
+}
+
+/// Was ein Hilfsprozess gemeldet hat.
+struct Reading {
+    /// Die letzte Meldung, auch wenn er danach abgebrochen ist.
+    report: Option<Report>,
+    /// Anhang, den er zuletzt begonnen hat; 0 = die Datei selbst.
+    part: u32,
+    /// Hat er die Datei zu Ende gelesen?
+    end: Result<(), Unread>,
+}
+
+impl Reading {
+    fn result(self) -> Result<Report, Unread> {
+        self.report.ok_or(self.end.err().unwrap_or(Unread::Effort))
     }
 }
 
@@ -558,18 +597,40 @@ impl Job {
             Unread::Content
         })?;
         let until = Instant::now() + TIME;
-        let read = async |mode, first| {
-            let reader = &self.reader;
-            reader.read(mode, &request, &file, first, until, to).await
+        let reader = &self.reader;
+        let read = async |mode, failed: &[u32]| {
+            reader.read(mode, failed, &request, &file, until, to).await
         };
-        if mode != "pdf" {
-            return read(mode, until).await;
+        match mode {
+            "mail" => {}
+            "pdf" => {
+                return match read(mode, &[]).await.result() {
+                    // Die Textebene eines PDFs kann kaputt sein oder ihren Leser
+                    // überfordern, obwohl es sich anzeigen lässt.
+                    Err(Unread::Content | Unread::Effort) => read("scan", &[]).await.result(),
+                    r => r,
+                };
+            }
+            _ => return read(mode, &[]).await.result(),
         }
-        match read(mode, Instant::now() + SILENCE).await {
-            // Die Textebene eines PDFs kann kaputt sein oder ihren Leser überfordern,
-            // obwohl es sich anzeigen lässt.
-            Err(Unread::Content | Unread::Effort) => read("scan", until).await,
-            r => r,
+        // Scheitert `kb-ocr` an einem Anhang, kommen die übrigen ohne ihn dran.
+        let (mut failed, mut best) = (Vec::new(), None::<Report>);
+        loop {
+            let now = read(mode, &failed).await;
+            if let Some(r) = now.report
+                && best
+                    .as_ref()
+                    .is_none_or(|b| r.places.len() >= b.places.len())
+            {
+                best = Some(r);
+            }
+            let Err(why) = now.end else {
+                return best.ok_or(Unread::Effort);
+            };
+            if now.part == 0 || failed.len() >= RETRIES || Instant::now() >= until {
+                return best.ok_or(why);
+            }
+            failed.push(now.part);
         }
     }
 }
@@ -660,8 +721,24 @@ mod tests {
     }
 
     fn reader() -> Reader {
-        let bin = extractor().bin.with_file_name("kb-ocr");
-        Reader { bin, ready: true }
+        fake(extractor().bin.with_file_name("kb-ocr"))
+    }
+
+    fn fake(bin: PathBuf) -> Reader {
+        Reader {
+            bin,
+            ready: true,
+            silence: SILENCE,
+        }
+    }
+
+    /// Skript anstelle von `kb-ocr`.
+    fn script(w: &World, name: &str, text: &str) -> Reader {
+        use std::os::unix::fs::PermissionsExt;
+        let bin = w.dir.path().join(name);
+        std::fs::write(&bin, format!("#!/bin/sh\n{text}\n")).unwrap();
+        std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o700)).unwrap();
+        fake(bin)
     }
 
     async fn search(w: &World, user: i64, q: &str, scope: Scope) -> Vec<Event> {
@@ -835,6 +912,25 @@ mod tests {
         ] {
             assert!(labels.contains(&want), "{labels:?}");
         }
+        // Nach einem Absturz zählt vom PDF erst das Bild, dann nur die Textebene.
+        let request = Request {
+            words: search::parse("Giraffe Zählerstand").unwrap(),
+            needed: vec![true; 2],
+        };
+        let (tx, _rx) = mpsc::channel(99);
+        let to = Progress {
+            out: &tx,
+            done: 0,
+            total: 1,
+        };
+        let (bytes, until) = (request.encode().unwrap(), Instant::now() + TIME);
+        for (failed, found) in [(vec![1, 1], true), (vec![1, 1, 1], false)] {
+            let reader = reader();
+            let got = reader.read("mail", &failed, &bytes, &mail, until, &to);
+            let report = got.await.report.unwrap();
+            let pdf = report.places.iter().any(|p| p.part == "a.pdf");
+            assert_eq!((report.hit, pdf), (true, found), "{failed:?}");
+        }
         // Anhänge der angehängten Mail bleiben ungelesen, und das steht da.
         let found = search(&w, w.anna, "Nashorn", Scope::Shared).await;
         assert!(hits(&found).is_empty());
@@ -849,26 +945,76 @@ mod tests {
 
     #[tokio::test]
     async fn a_pdf_whose_text_layer_hangs_is_read_as_a_picture() {
-        use std::os::unix::fs::PermissionsExt;
         let w = world().await;
         let id = store(&w, w.common, "a.pdf", false, &minimal_pdf("Katze")).await;
-        let bin = w.dir.path().join("fake");
         let found = Message::Found(Report {
             hit: true,
             complete: true,
             ..Report::default()
         });
         std::fs::write(w.dir.path().join("m"), found.encode().unwrap()).unwrap();
-        let script = format!(
-            "#!/bin/sh\n[ $1 = scan ] && exec /bin/cat {}/m\nkill -ABRT $$\n",
-            w.dir.path().display()
+        let dir = w.dir.path().display();
+        let (tx, mut rx) = mpsc::channel(10);
+        let to = Progress {
+            out: &tx,
+            done: 0,
+            total: 1,
+        };
+        // Absturz, und ein Leser, der hängt: Beides endet nicht mit der ganzen Zeit.
+        for bad in ["kill -ABRT $$", "exec /bin/sleep 60"] {
+            let text = format!("[ $1 = scan ] && exec /bin/cat {dir}/m\n{bad}");
+            let job = Job {
+                db: w.db.clone(),
+                reader: Reader {
+                    silence: Duration::from_millis(300),
+                    ..script(&w, "fake", &text)
+                },
+                ticket: ticket(&w, w.anna).await,
+                words: search::parse("Katze").unwrap(),
+                scope: Scope::All,
+            };
+            let now = Instant::now();
+            assert!(job.file(id, vec![true], &to).await.is_ok());
+            assert!(matches!(rx.try_recv(), Ok(Event::Hit(_))), "{bad}");
+            assert!(now.elapsed() < Duration::from_secs(30));
+        }
+        // Wer sich bei jeder Seite meldet, darf insgesamt länger brauchen.
+        std::fs::write(w.dir.path().join("l"), Message::Layer.encode().unwrap()).unwrap();
+        let beat = format!("/bin/cat {dir}/l; /bin/sleep 0.6; ").repeat(3);
+        let slow = Reader {
+            silence: Duration::from_secs(1),
+            ..script(&w, "langsam", &format!("{beat}/bin/cat {dir}/m"))
+        };
+        let until = Instant::now() + TIME;
+        let got = slow.read("pdf", &[], b"", b"", until, &to).await;
+        assert!(got.end.is_ok() && got.report.is_some());
+    }
+
+    #[tokio::test]
+    async fn one_bad_attachment_does_not_hide_the_others() {
+        let w = world().await;
+        let mail = parts::tests::mail(&[("a.pdf", minimal_pdf("Katze"))]);
+        let id = store(&w, w.common, "geheim.msg", true, &mail).await;
+        let found = |complete| {
+            Message::Found(Report {
+                hit: true,
+                complete,
+                attachments: u32::from(complete),
+                ..Report::default()
+            })
+        };
+        let start = [found(false), Message::Part(2)].map(|m| m.encode().unwrap());
+        std::fs::write(w.dir.path().join("start"), start.concat()).unwrap();
+        std::fs::write(w.dir.path().join("m"), found(true).encode().unwrap()).unwrap();
+        let dir = w.dir.path().display();
+        // Anhang 2 scheitert auch als Bild; erst ohne ihn geht es bis zum Ende.
+        let text = format!(
+            "echo \"$3\" >> {dir}/tries\n[ \"$3\" = 2,2 ] && exec /bin/cat {dir}/m\n\
+             /bin/cat {dir}/start\nkill -ABRT $$"
         );
-        std::fs::write(&bin, script).unwrap();
-        std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o700)).unwrap();
-        let reader = Reader { bin, ready: true };
         let job = Job {
             db: w.db.clone(),
-            reader: reader.clone(),
+            reader: script(&w, "fake", &text),
             ticket: ticket(&w, w.anna).await,
             words: search::parse("Katze").unwrap(),
             scope: Scope::All,
@@ -880,17 +1026,12 @@ mod tests {
             total: 1,
         };
         assert!(job.file(id, vec![true], &to).await.is_ok());
-        assert!(matches!(rx.try_recv(), Ok(Event::Hit(_))));
-        // Wer sich nicht meldet, endet vor der ganzen Zeit.
-        let bin = w.dir.path().join("schweigt");
-        std::fs::write(&bin, "#!/bin/sh\nexec /bin/sleep 60\n").unwrap();
-        std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o700)).unwrap();
-        let reader = Reader { bin, ready: true };
-        let now = Instant::now();
-        let (first, until) = (now + Duration::from_millis(300), now + TIME);
-        let got = reader.read("pdf", b"", b"", first, until, &to).await;
-        assert_eq!(got.err(), Some(Unread::Effort));
-        assert!(now.elapsed() < Duration::from_secs(30));
+        let Ok(Event::Hit(hit)) = rx.try_recv() else {
+            panic!("kein Treffer");
+        };
+        assert!(hit.partial);
+        let tries = std::fs::read_to_string(w.dir.path().join("tries")).unwrap();
+        assert_eq!(tries, "\n2\n2,2\n");
     }
 
     #[tokio::test]
@@ -982,7 +1123,7 @@ mod tests {
         std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o700)).unwrap();
         let job = Job {
             db: w.db.clone(),
-            reader: Reader { bin, ready: true },
+            reader: fake(bin),
             ticket: ticket(&w, w.anna).await,
             words: search::parse("Katze").unwrap(),
             scope: Scope::All,
@@ -1034,12 +1175,12 @@ mod tests {
             std::fs::copy(dir.path().join("m"), dir.path().join(format!("{name}.m"))).unwrap();
             std::fs::write(&bin, format!("#!/bin/sh\n{script}\n")).unwrap();
             std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o700)).unwrap();
-            let reader = Reader { bin, ready: true };
+            let reader = fake(bin);
             // Mehr, als in die Leitung passt: Auch ein hängendes Schreiben endet.
             let file = vec![0; 1 << 20];
             let until = Instant::now() + Duration::from_secs(1);
-            let got = reader.read("pdf", b"", &file, until, until, &to).await;
-            assert_eq!(got.ok(), want, "{name}");
+            let got = reader.read("pdf", &[], b"", &file, until, &to).await;
+            assert_eq!(got.report, want, "{name}");
         }
     }
 }

@@ -18,12 +18,16 @@ use kb_text::{
 const SCAN: &[u8] = include_bytes!("scan.png");
 
 fn run(mode: &str, words: &[&str], file: &[u8]) -> (ExitStatus, Vec<Message>) {
+    run_with(&[mode], words, file)
+}
+
+fn run_with(args: &[&str], words: &[&str], file: &[u8]) -> (ExitStatus, Vec<Message>) {
     let request = Request {
         words: words.iter().map(|w| fold(w)).collect(),
         needed: vec![true; words.len()],
     };
     let mut child = Command::new(env!("CARGO_BIN_EXE_kb-ocr"))
-        .arg(mode)
+        .args(args)
         .env_clear()
         .env("OMP_THREAD_LIMIT", "1")
         .stdin(Stdio::piped())
@@ -173,7 +177,27 @@ fn scanned_pages_combine_picture_and_text_layer() {
     assert!(found.places.iter().all(|p| p.page == 1));
     assert!(report("scan", &["Zählerstand"], &file).hit);
     let (_, messages) = run("pdf", &["Zählerstand"], &file);
-    assert_eq!(messages[0], Message::Page(1, 1));
+    let first = [Message::Layer, Message::Layer, Message::Page(1, 1)];
+    assert_eq!(messages[..3], first);
+    // Ohne Zeit für die Texterkennung bleibt es bei dem, was bis dahin da ist.
+    let (status, messages) = run_with(&["scan", "0"], &["Zählerstand"], &file);
+    assert!(status.success());
+    let Some(Message::Found(r)) = messages.last() else {
+        panic!("{messages:?}");
+    };
+    assert!(!r.complete && !r.hit);
+}
+
+#[test]
+fn too_many_form_fields_are_reported() {
+    let field = "<< /Subtype /Widget /FT /Tx /V (Katze) >> ";
+    let text = "Genug Buchstaben, damit die Textebene der Seite genuegt: Strom";
+    for (n, whole) in [(2000, true), (2001, false)] {
+        let fields = format!("/Annots [{}]", field.repeat(n));
+        let found = report("pdf", &["Katze"], &pdf_with(&[], text, false, &fields));
+        assert!(found.hit, "{n}");
+        assert_eq!(found.complete, whole, "{n}");
+    }
 }
 
 #[test]
@@ -182,13 +206,24 @@ fn split_words_form_fields_and_comments_are_found() {
                 0 -14 Td (rechnung";
     let fields = "/Annots [<< /Subtype /Widget /FT /Tx /V (M\\374ller) /Rect [0 0 9 9] >> \
                   << /Subtype /Widget /Parent << /FT /Ch /V [(Katze) <FEFF004B00F6006C006E>] >> >> \
-                  << /Subtype /FreeText /Contents (Anmerkung) >>]";
+                  << /Subtype /FreeText /Contents (Anmerkung) >> \
+                  << /FT /Ch /V (DE) /Opt [[(AT) (Austria)] [(DE) (Deutschland)]] >> \
+                  << /V (\\227koda) /Parent << /Parent << /Parent << /Parent << /T (x) >> >> >> >> >>]";
     let file = pdf_with(&[], text, false, fields);
-    for word in ["Stromrechnung", "Müller", "Katze", "Köln", "Anmerkung"] {
+    for word in [
+        "Stromrechnung",
+        "Müller",
+        "Katze",
+        "Köln",
+        "Anmerkung",
+        "Deutschland",
+        "Škoda",
+    ] {
         let found = report("pdf", &[word], &file);
         assert!(found.hit && found.complete, "{word}: {found:?}");
         assert_eq!(found.places.len(), 1, "{word}: {found:?}");
     }
+    assert!(!report("pdf", &["Austria"], &file).hit, "nicht gewählt");
     assert!(report("text", &["Stromrechnung"], b"Strom-\nrechnung").hit);
 }
 

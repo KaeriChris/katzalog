@@ -98,11 +98,18 @@ pub struct Report {
 pub enum Message {
     /// Liest jetzt Seite `.0` von `.1`.
     Page(u32, u32),
+    /// Liest jetzt die Textebene einer PDF-Seite. Kommt danach lange nichts, hängt
+    /// der Leser.
+    Layer,
+    /// Liest jetzt Anhang `.0` einer Nachricht, gezählt ab 1.
+    Part(u32),
     /// Ergebnis bis hierher. Kommt mehrmals, die letzte Meldung zählt.
     Found(Report),
 }
 
 const PAGE: u8 = b'S';
+const LAYER: u8 = b'T';
+const PART: u8 = b'A';
 const DONE: u8 = b'E';
 /// Längster Name eines Anhangs in Byte: 200 Zeichen.
 const MAX_NAME: usize = 800;
@@ -120,6 +127,11 @@ impl Message {
                 body.extend_from_slice(&at.to_le_bytes());
                 body.extend_from_slice(&of.to_le_bytes());
                 PAGE
+            }
+            Self::Layer => LAYER,
+            Self::Part(part) => {
+                body.extend_from_slice(&part.to_le_bytes());
+                PART
             }
             Self::Found(r) => {
                 body.extend([r.hit, r.complete, r.more].map(u8::from));
@@ -157,6 +169,8 @@ impl Message {
                 u32::from_le_bytes(array(rest)?),
                 u32::from_le_bytes(array(rest)?),
             ),
+            LAYER => Self::Layer,
+            PART => Self::Part(u32::from_le_bytes(array(rest)?)),
             DONE => {
                 let (hit, complete, more) = (flag(rest)?, flag(rest)?, flag(rest)?);
                 let attachments = u32::from_le_bytes(array(rest)?);
@@ -247,7 +261,7 @@ mod tests {
                 text: "… Größe …".into(),
             }],
         });
-        for m in [Message::Page(2, 9), done.clone()] {
+        for m in [Message::Page(2, 9), Message::Part(4), done.clone()] {
             let bytes = m.encode().unwrap();
             let (frame, body) = bytes.split_at(FRAME);
             let len = Message::body_len(frame.try_into().unwrap()).unwrap();
@@ -256,6 +270,9 @@ mod tests {
             assert!(Message::decode(frame[0], &body[..len - 1]).is_none());
             assert!(Message::decode(frame[0], &[body, b"x"].concat()).is_none());
         }
+        let layer = Message::Layer.encode().unwrap();
+        assert_eq!(layer, [LAYER, 0, 0, 0, 0]);
+        assert_eq!(Message::decode(LAYER, &[]), Some(Message::Layer));
         assert!(Message::decode(b'?', &[]).is_none());
         assert!(Message::body_len([b'E', 255, 255, 255, 255]).is_none());
         assert!(!format!("{done:?}").contains("Größe"));

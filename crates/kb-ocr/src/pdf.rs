@@ -1,8 +1,11 @@
 //! PDF: Textebene je Seite, und Seiten mit Bildern zusätzlich als Bild erkennen.
 
-use std::sync::{
-    Arc,
-    atomic::{AtomicBool, Ordering},
+use std::{
+    collections::HashSet,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
 };
 
 use hayro::{
@@ -31,6 +34,10 @@ const MIN_PIXELS: i64 = 200_000;
 const MIN_LETTERS: usize = 40;
 /// So tief werden verschachtelte Inhalte nach Bildern durchsucht.
 const DEPTH: usize = 4;
+/// So viele übergeordnete Felder darf ein Formularfeld haben.
+const PARENTS: usize = 32;
+/// Die Zeichen 0x80 bis 0x9E in PDFDocEncoding.
+const SPECIAL: &str = "•†‡…—–ƒ⁄‹›−‰„“”‘’‚™ﬁﬂŁŒŠŸŽıłœšž";
 /// Höchstzahl Objekte, die dabei je Seite angesehen werden.
 const MAX_OBJECTS: usize = 2000;
 
@@ -61,56 +68,94 @@ impl Document {
     }
 
     /// Ausgefüllte Formularfelder und Kommentare der Seite, je Zeile einer. Sie
-    /// stehen nicht in der Textebene.
-    pub fn notes(&self, at: usize) -> String {
+    /// stehen nicht in der Textebene. Dazu, ob das alle sind.
+    pub fn notes(&self, at: usize) -> (String, bool) {
         let Some(page) = self.0.as_ref().and_then(|p| p.pages().get(at)) else {
-            return String::new();
+            return (String::new(), true);
         };
-        let mut out = String::new();
+        let (mut out, mut whole) = (String::new(), true);
         let list = page.raw().get::<Array<'_>>("Annots");
         let list = list.iter().flat_map(Array::filter_iter::<Dict<'_>>);
-        for note in list.take(MAX_OBJECTS) {
+        for (n, note) in list.enumerate() {
+            if n >= MAX_OBJECTS || out.len() > text::MAX_TEXT {
+                return (out, false);
+            }
             if let Some(s) = note.get::<PdfString<'_>>("Contents") {
                 push(&mut out, &s);
             }
-            field(note, &mut out);
-            if out.len() > text::MAX_TEXT {
-                break;
-            }
+            whole &= field(note, &mut out);
         }
-        out
+        (out, whole)
     }
 }
 
-/// Wert eines Formularfelds. Er darf auch am übergeordneten Feld stehen.
-fn field(mut at: Dict<'_>, out: &mut String) {
-    for _ in 0..DEPTH {
-        if let Some(s) = at.get::<PdfString<'_>>("V") {
-            return push(out, &s);
+/// Wert eines Formularfelds. Er darf auch an einem übergeordneten Feld stehen.
+/// `false`, wenn etwas davon fehlt.
+fn field(mut at: Dict<'_>, out: &mut String) -> bool {
+    let (mut values, mut options) = (None, None);
+    let mut whole = true;
+    for _ in 0..PARENTS {
+        if values.is_none() {
+            values = value(&at, &mut whole);
         }
-        // Auswahl mit mehreren Werten.
-        if let Some(list) = at.get::<Array<'_>>("V") {
-            for s in list.filter_iter::<PdfString<'_>>().take(MAX_OBJECTS) {
-                push(out, &s);
+        options = options.or_else(|| at.get::<Array<'_>>("Opt"));
+        if let Some(parent) = at.get::<Dict<'_>>("Parent") {
+            at = parent;
+            continue;
+        }
+        let values = values.unwrap_or_default();
+        for v in &values {
+            push(out, v);
+        }
+        // Bei einer Auswahl steht im Wert oft ein Kürzel. Zu sehen ist der Text dazu.
+        let options = options.iter().flat_map(Array::filter_iter::<Array<'_>>);
+        for (n, option) in options.enumerate() {
+            if n >= MAX_OBJECTS {
+                return values.is_empty() && whole;
             }
-            return;
-        }
-        // Langer Text liegt manchmal als eigener Datenstrom vor.
-        if let Some(s) = at.get::<Stream<'_>>("V") {
-            if let Ok(s) = s.decoded() {
-                push(out, &s);
+            let mut pair = option.filter_iter::<PdfString<'_>>();
+            if let (Some(short), Some(shown)) = (pair.next(), pair.next())
+                && values.contains(&*short)
+            {
+                push(out, &shown);
             }
-            return;
         }
-        let Some(parent) = at.get::<Dict<'_>>("Parent") else {
-            return;
-        };
-        at = parent;
+        return whole;
     }
+    false
+}
+
+/// Der Wert an genau dieser Stelle: ein Text, mehrere oder ein Datenstrom.
+fn value(at: &Dict<'_>, whole: &mut bool) -> Option<HashSet<Vec<u8>>> {
+    if let Some(s) = at.get::<PdfString<'_>>("V") {
+        return Some(HashSet::from([s.to_vec()]));
+    }
+    if let Some(list) = at.get::<Array<'_>>("V") {
+        let mut list = list.filter_iter::<PdfString<'_>>();
+        let values = list.by_ref().take(MAX_OBJECTS).map(|s| s.to_vec());
+        let values = values.collect();
+        *whole &= list.next().is_none();
+        return Some(values);
+    }
+    let text = at.get::<Stream<'_>>("V")?.decoded();
+    *whole &= text.is_ok();
+    Some(text.iter().map(|s| s.to_vec()).collect())
 }
 
 fn push(out: &mut String, raw: &[u8]) {
-    out.push_str(&text::decode(raw));
+    let marked = [&b"\xFE\xFF"[..], b"\xFF\xFE"]
+        .iter()
+        .any(|m| raw.starts_with(m));
+    if marked || std::str::from_utf8(raw).is_ok() {
+        out.push_str(&text::decode(raw));
+    } else {
+        // PDFDocEncoding: wie Latin-1, bis auf diesen Abschnitt.
+        out.extend(raw.iter().map(|b| match b {
+            0x80..=0x9E => SPECIAL.chars().nth(usize::from(b - 0x80)).unwrap_or(' '),
+            0xA0 => '€',
+            b => char::from(*b),
+        }));
+    }
     out.push('\n');
 }
 

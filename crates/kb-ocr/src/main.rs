@@ -1,10 +1,14 @@
 //! kb-ocr – isolierter Hilfsprozess der Tiefensuche.
 //!
-//! Aufruf: `kb-ocr <text|json|msg|mail|pdf|scan|image>`. Über stdin kommen die
+//! Aufruf: `kb-ocr <text|json|msg|mail|pdf|scan|image> [Sekunden] [Anhänge]`. Über stdin kommen die
 //! Suchwörter und eine Datei ([`kb_text::deep`]). Der Prozess liest sie, sucht
 //! und gibt nur kurze Auszüge zurück; der ganze Text verlässt ihn nie. Er sperrt
 //! sich vor dem Lesen der Eingabe selbst ein, kann nichts speichern und endet
 //! nach genau einer Datei. `scan` ist ein PDF, dessen Textebene nicht lesbar war.
+//! „Sekunden“ begrenzt die Lesezeit. „Anhänge“ sind bei `mail` die Nummern derer,
+//! an denen ein früherer Versuch gescheitert ist, mit Komma getrennt: Einmal
+//! genannt, gilt ein PDF als `scan`, zweimal zählt nur seine Textebene; sonst
+//! bleibt der Anhang ungelesen.
 //!
 //! Exit-Codes wie bei `kb-extract`: 0 = ok, 2 = Aufruf falsch, 3 = Sandbox
 //! fehlgeschlagen, 4 = Eingabe zu groß, 5 = nicht lesbar, 7 = Texterkennung
@@ -56,6 +60,8 @@ enum Mode {
     Mail,
     Pdf,
     Scan,
+    /// Nur die Textebene eines PDFs, ohne Texterkennung.
+    Layers,
     Image,
     /// Versucht nach dem Einsperren eine Datei zu öffnen und muss dabei enden.
     SelftestOpen,
@@ -63,12 +69,9 @@ enum Mode {
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let mode = match args
-        .iter()
-        .map(String::as_str)
-        .collect::<Vec<_>>()
-        .as_slice()
-    {
+    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    let (kind, rest) = args.split_at(args.len().min(1));
+    let mode = match kind {
         ["text"] => Mode::Text,
         ["json"] => Mode::Json,
         ["msg"] => Mode::Msg,
@@ -79,10 +82,18 @@ fn main() -> ExitCode {
         ["selftest-open"] => Mode::SelftestOpen,
         _ => return report_error(2, "Aufruf: kb-ocr <text|json|msg|mail|pdf|scan|image>"),
     };
+    let time = match rest.first().map(|s| s.parse().map(Duration::from_secs)) {
+        None => TIME,
+        Some(Ok(t)) => t.min(TIME),
+        Some(Err(_)) => return report_error(2, "Zeit ungültig"),
+    };
+    let failed: Vec<u32> = rest.get(1).map_or_else(Vec::new, |s| {
+        s.split(',').filter_map(|n| n.parse().ok()).collect()
+    });
     report_panics();
     let mut ocr = match mode {
         Mode::Text | Mode::Json | Mode::Msg => None,
-        _ => match Tesseract::load(DATA, LANGUAGES, Instant::now() + TIME) {
+        _ => match Tesseract::load(DATA, LANGUAGES, Instant::now() + time) {
             Ok(t) => Some(t),
             Err(e) => return report_error(NO_OCR, e),
         },
@@ -110,6 +121,7 @@ fn main() -> ExitCode {
         return report_error(2, "Anfrage ungültig");
     };
     let mut search = Search::new(&request);
+    search.failed = failed;
     if let Err(e) = read(mode, file, ocr.as_mut(), &mut search) {
         return report_error(5, &e);
     }
@@ -155,7 +167,7 @@ fn read(
             search.complete &= !ocr.late();
             return Ok(());
         }
-        Mode::Pdf | Mode::Scan => {
+        Mode::Pdf | Mode::Scan | Mode::Layers => {
             let ocr = ocr.ok_or("ohne Texterkennung")?;
             return read_pdf(mode, file, ocr, search);
         }
@@ -174,16 +186,26 @@ fn read(
 /// Durchsucht die Anhänge einer Nachricht und zählt, welche nicht lesbar sind.
 /// Anhänge von Anhängen bleiben ungelesen.
 fn read_attachments(file: &[u8], ocr: &mut Tesseract, search: &mut Search<'_>) -> u32 {
+    let mut number = 0;
     msg::attachments(file, |name, data| {
-        // Endet der Prozess an diesem Anhang, zählt beim Server, was bis hierher
-        // gefunden ist.
-        if ocr.late() || !send(&Message::Found(search.report(false))) {
+        number += 1;
+        search.enter(number, name);
+        if ocr.late() {
+            search.complete = false;
             return false;
         }
-        let Some(mode) = attachment_mode(name, data) else {
-            return false;
+        let failed = search.failed.iter().filter(|n| **n == number).count();
+        let mode = match (attachment_mode(name, data), failed) {
+            (Some(m), 0) => m,
+            (Some(Mode::Pdf), 1) => Mode::Scan,
+            (Some(Mode::Pdf), 2) => Mode::Layers,
+            _ => return false,
         };
-        search.enter(name);
+        // Endet der Prozess an diesem Anhang, zählt beim Server, was bis hierher
+        // gefunden ist.
+        if !send(&Message::Found(search.report(false))) || !send(&Message::Part(number)) {
+            return false;
+        }
         match read(mode, data, Some(&mut *ocr), search) {
             // Nur die Textebene ist kaputt.
             Err(_) if mode == Mode::Pdf => read(Mode::Scan, data, Some(&mut *ocr), search).is_ok(),
@@ -217,8 +239,10 @@ fn read_pdf(
     ocr: &mut Tesseract,
     search: &mut Search<'_>,
 ) -> Result<(), String> {
-    let texts = if mode == Mode::Pdf {
-        text::pdf_pages(file)?
+    let texts = if mode != Mode::Scan {
+        // Auch das Öffnen kann hängen.
+        let _ = send(&Message::Layer);
+        text::pdf_pages(file, || !ocr.late() && send(&Message::Layer))?
     } else {
         Vec::new()
     };
@@ -231,10 +255,16 @@ fn read_pdf(
     let text = |at: usize| texts.get(at).map_or("", String::as_str);
     let layers: Vec<String> = (0..count)
         .map(|at| {
-            let layer = format!("{}\n{}", text(at), document.notes(at));
+            let (notes, whole) = document.notes(at);
+            search.complete &= whole;
+            let layer = format!("{}\n{notes}", text(at));
             search.add_text(number(at + 1), &layer)
         })
         .collect();
+    if mode == Mode::Layers {
+        search.complete = false;
+        return Ok(());
+    }
     for (at, layer) in layers.iter().enumerate() {
         if ocr.late() {
             search.complete = false;
@@ -269,13 +299,15 @@ struct Search<'a> {
     /// Je Wort: schon gefunden?
     seen: Vec<bool>,
     /// Nummer des Anhangs (0 = die Datei selbst) und Fundstelle.
-    places: Vec<(usize, Found)>,
+    places: Vec<(u32, Found)>,
     more: bool,
     complete: bool,
     /// Nicht gelesene Anhänge.
     unread: u32,
     /// Anhang, der gerade gelesen wird: Nummer und Name.
-    part: (usize, String),
+    part: (u32, String),
+    /// Anhänge, an denen frühere Versuche gescheitert sind.
+    failed: Vec<u32>,
 }
 
 impl<'a> Search<'a> {
@@ -288,12 +320,13 @@ impl<'a> Search<'a> {
             complete: true,
             unread: 0,
             part: (0, String::new()),
+            failed: Vec::new(),
         }
     }
 
-    /// Was jetzt kommt, steht im nächsten Anhang.
-    fn enter(&mut self, name: &str) {
-        self.part = (self.part.0 + 1, name.to_owned());
+    /// Was jetzt kommt, steht in diesem Anhang.
+    fn enter(&mut self, number: u32, name: &str) {
+        self.part = (number, name.to_owned());
     }
 
     /// Sucht in einem Abschnitt. Auch Wortteile zählen: „rechnung“ findet
