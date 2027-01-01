@@ -3,7 +3,7 @@
 //! Hinein gehen die Suchwörter und eine Datei. Heraus kommt nie der ganze Text,
 //! nur der Fortschritt und am Ende höchstens [`MAX_PLACES`] kurze Auszüge.
 
-/// Höchstzahl Suchwörter.
+/// Höchstzahl Suchwörter; [`Report::seen`] hat ein Bit je Wort.
 pub const MAX_WORDS: usize = 8;
 /// Höchstzahl Auszüge je Datei.
 pub const MAX_PLACES: usize = 5;
@@ -83,6 +83,8 @@ impl std::fmt::Debug for Found {
 pub struct Report {
     /// Alle nötigen Wörter gefunden?
     pub hit: bool,
+    /// Welche Wörter im Inhalt stehen: ein Bit je Wort, das erste ist das niedrigste.
+    pub seen: u8,
     /// Ganz gelesen? Sonst griff eine Grenze.
     pub complete: bool,
     /// Auszüge, höchstens [`MAX_PLACES`].
@@ -91,6 +93,13 @@ pub struct Report {
     pub more: bool,
     /// Verschiedene Anhänge einer Nachricht, die nicht gelesen sind.
     pub attachments: u32,
+}
+
+impl Report {
+    /// Steht das Wort Nummer `i` im Inhalt?
+    pub fn has(&self, i: usize) -> bool {
+        i < MAX_WORDS && self.seen >> i & 1 == 1
+    }
 }
 
 /// Eine Meldung von `kb-ocr`.
@@ -116,7 +125,7 @@ const MAX_NAME: usize = 800;
 /// Art und Länge vor jeder Meldung.
 pub const FRAME: usize = 5;
 /// Längste Meldung nach dem Rahmen.
-pub const MAX_BODY: usize = MAX_PLACES * (MAX_EXCERPT + MAX_NAME + 8) + 7;
+pub const MAX_BODY: usize = MAX_PLACES * (MAX_EXCERPT + MAX_NAME + 8) + 8;
 
 impl Message {
     /// Art, Länge, Inhalt.
@@ -135,6 +144,7 @@ impl Message {
             }
             Self::Found(r) => {
                 body.extend([r.hit, r.complete, r.more].map(u8::from));
+                body.push(r.seen);
                 body.extend_from_slice(&r.attachments.to_le_bytes());
                 for p in r.places.iter().take(MAX_PLACES) {
                     body.extend_from_slice(&p.page.to_le_bytes());
@@ -173,6 +183,7 @@ impl Message {
             PART => Self::Part(u32::from_le_bytes(array(rest)?)),
             DONE => {
                 let (hit, complete, more) = (flag(rest)?, flag(rest)?, flag(rest)?);
+                let [seen] = array(rest)?;
                 let attachments = u32::from_le_bytes(array(rest)?);
                 let mut places = Vec::new();
                 while !rest.is_empty() {
@@ -186,6 +197,7 @@ impl Message {
                 }
                 Self::Found(Report {
                     hit,
+                    seen,
                     complete,
                     places,
                     more,
@@ -252,6 +264,7 @@ mod tests {
     fn messages_are_read_strictly() {
         let done = Message::Found(Report {
             hit: true,
+            seen: 0b101,
             complete: false,
             more: true,
             attachments: 2,
@@ -278,7 +291,7 @@ mod tests {
         assert!(!format!("{done:?}").contains("Größe"));
         // Zu viele Auszüge.
         let place = [1, 0, 0, 0, 0, 0, 1, 0, b'a'];
-        let many = [&[1, 1, 1, 0, 0, 0, 0][..], &place.repeat(MAX_PLACES + 1)].concat();
+        let many = [&[1, 1, 1, 0, 0, 0, 0, 0][..], &place.repeat(MAX_PLACES + 1)].concat();
         assert!(Message::decode(DONE, &many).is_none());
     }
 }

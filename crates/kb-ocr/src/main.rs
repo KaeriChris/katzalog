@@ -393,10 +393,13 @@ impl<'a> Search<'a> {
     fn report(&self, all: bool) -> Report {
         let needed = self.request.needed.iter().zip(&self.seen);
         let hit = needed.into_iter().all(|(needed, seen)| *seen || !needed);
+        let seen = self.seen.iter().rev();
+        let seen = seen.fold(0, |bits, seen| bits << 1 | u8::from(*seen));
         let mut places = if hit { self.places.clone() } else { Vec::new() };
         places.sort_by_key(|(part, p)| (*part, p.page));
         Report {
             hit,
+            seen,
             complete: all && self.complete,
             more: hit && self.more,
             attachments: self.unread,
@@ -425,6 +428,10 @@ mod tests {
         s.add(3, "an Frau Mueller");
         let done = s.report(true);
         assert!(done.hit && done.complete && !done.more);
+        assert_eq!(
+            [0, 1, 2, 8].map(|i| done.has(i)),
+            [true, true, false, false]
+        );
         assert_eq!(
             done.places.iter().map(|p| p.page).collect::<Vec<_>>(),
             [1, 3]
