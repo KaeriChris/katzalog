@@ -3,7 +3,7 @@ resolver = "3"
 members = ["crates/kb-server", "crates/kb-extract", "crates/kb-ocr", "crates/kb-text"]
 
 [workspace.package]
-version = "1.0.0"
+version = "1.1.0"
 edition = "2024"
 rust-version = "1.100"
 repository = "https://github.com/KaeriChris/katzalog"

@@ -16,9 +16,8 @@ use serde::Deserialize;
 
 use crate::{
     app::AppState,
-    blobs::BlobError,
     db::{Db, DbError},
-    disk::NO_SPACE,
+    disk::{self, NO_SPACE},
     eintrag::space_label,
     entries,
     links::{self, UsedBy},
@@ -393,16 +392,15 @@ pub async fn store_sized<T: Send + 'static>(
     size: impl FnOnce(&Connection) -> Result<Usage, DbError> + Send + 'static,
     f: impl FnOnce(&mut Connection) -> Result<T, DbError> + Send + 'static,
 ) -> Result<Result<T, &'static str>, DbError> {
-    match db.blobs().promise(0) {
-        Ok(_) => {}
-        Err(BlobError::NoSpace) => {
+    let quota = db.quota();
+    let disk = db.blobs().disk().clone();
+    db.call(move |c| {
+        // Erst hier, wenn die Änderung an der Reihe ist: Was vor ihr dran war, hat
+        // selbst Platz gebraucht. Die Zusage gilt, bis sie gespeichert ist.
+        let Some(_room) = disk.promise(disk::CHANGE)? else {
             tracing::error!("Notiz: zu wenig freier Speicherplatz auf dem Datenträger");
             return Ok(Err(NO_SPACE));
-        }
-        Err(e) => return Err(DbError::Io(std::io::Error::other(e))),
-    }
-    let quota = db.quota();
-    db.call(move |c| {
+        };
         let add = size(c)?;
         if add != Usage::default()
             && let Err(full) = quota::check(c, user, at, quota, add)?
@@ -737,5 +735,97 @@ pub async fn delete(
         }
         Ok(Err(d)) => denied(&state, &current, d),
         Err(e) => db_error(&e),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::{future::poll_fn, sync::mpsc, task::Poll};
+
+    use super::*;
+    use crate::{
+        disk::{CHANGE, RESERVE},
+        keys::MasterKey,
+        users,
+    };
+
+    async fn world() -> (tempfile::TempDir, Db, i64, i64) {
+        let dir = tempfile::tempdir().unwrap();
+        let db = Db::open(dir.path(), &MasterKey::from_derived(&[8; 32])).unwrap();
+        let (user, space) = db
+            .call(|c| {
+                let user = users::create(c, "anna", "Anna", "$argon2id$dummy-hash-xx", false)?;
+                Ok((user, spaces::common_id(c)?))
+            })
+            .await
+            .unwrap();
+        (dir, db, user, space)
+    }
+
+    #[tokio::test]
+    async fn a_waiting_change_checks_the_disk_when_its_turn_comes() {
+        let (_dir, db, user, space) = world().await;
+        let id = db
+            .call(move |c| Ok(notes::create(c, user, space, "Notiz", "alt")?.unwrap()))
+            .await
+            .unwrap();
+        // Hält die Datenbank fest, bis `go` verworfen wird.
+        let (go, wait) = mpsc::channel::<()>();
+        let (started, running) = tokio::sync::oneshot::channel();
+        let busy = db.clone();
+        let busy = tokio::spawn(async move {
+            busy.call(move |_| {
+                let _ = started.send(());
+                let _ = wait.recv();
+                Ok(())
+            })
+            .await
+        });
+        running.await.unwrap();
+        db.blobs().disk().pretend(Some(RESERVE + CHANGE));
+        let mut waiting: Vec<_> = ["neu", "neuer"]
+            .into_iter()
+            .map(|body| {
+                Box::pin(store(&db, user, At::Entry(id), 9, 0, move |c| {
+                    notes::update(c, user, id, 1, "Notiz", body)
+                }))
+            })
+            .collect();
+        poll_fn(|cx| {
+            for w in &mut waiting {
+                assert!(w.as_mut().poll(cx).is_pending());
+            }
+            Poll::Ready(())
+        })
+        .await;
+        db.blobs().disk().pretend(Some(RESERVE + CHANGE - 1));
+        drop(go);
+        busy.await.unwrap().unwrap();
+        for w in waiting {
+            assert!(matches!(w.await, Ok(Err(NO_SPACE))));
+        }
+        let note = db.call(move |c| notes::get(c, user, id, Role::Read)).await;
+        let note = note.unwrap().unwrap();
+        assert_eq!((note.version, &*note.body), (1, "alt"));
+    }
+
+    #[tokio::test]
+    async fn changes_and_uploads_share_the_room() {
+        let (_dir, db, user, space) = world().await;
+        let disk = db.blobs().disk().clone();
+        disk.pretend(Some(RESERVE + CHANGE));
+        let create = |title: &'static str| {
+            let disk = disk.clone();
+            store(&db, user, At::Space(space), 4, 1, move |c| {
+                // Solange geschrieben wird, bekommt niemand sonst diesen Platz.
+                assert!(disk.promise(1)?.is_none());
+                notes::create(c, user, space, title, "Text")
+            })
+        };
+        let upload = disk.promise(1).unwrap().unwrap();
+        assert!(matches!(create("a").await, Ok(Err(NO_SPACE))));
+        drop(upload);
+        assert!(matches!(create("b").await, Ok(Ok(Ok(_)))));
+        assert!(disk.promise(CHANGE).unwrap().is_some());
     }
 }

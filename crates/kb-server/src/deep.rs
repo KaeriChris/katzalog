@@ -493,6 +493,7 @@ impl Job {
                 })
                 .await?;
         let by_details = needed.iter().all(|n| !n);
+        let skipped: Vec<bool> = needed.iter().map(|n| !n).collect();
         let request = Request {
             words: self.words.clone(),
             needed,
@@ -504,16 +505,15 @@ impl Job {
         let loose = self.loose_attachments(id, report.attachments).await?;
         let partial = unread.is_none() && (!report.complete || loose);
         let wanted = by_details || report.hit;
-        if partial && !wanted {
-            unread = Some(if report.complete {
-                Unread::Attachments
-            } else {
-                Unread::Partly
-            });
-        }
-        if !wanted && unread.is_none() {
+        if !wanted && !partial && unread.is_none() {
             return Ok(());
         }
+        // Wörter, die nur in den Angaben standen. Die können sich während des Lesens
+        // geändert haben, etwa der Titel.
+        let details: Vec<String> = (self.words.iter().zip(skipped).enumerate())
+            .filter(|(i, (_, skipped))| *skipped && !report.has(*i))
+            .map(|(_, (word, _))| word.clone())
+            .collect();
         let scope = self.scope;
         let hit = self.ask(move |c| {
             let hit = search::hit(c, user, id)?.filter(|h| scope.covers(h.private));
@@ -521,11 +521,26 @@ impl Job {
                 return Ok(None);
             };
             hit.fields = fields::of_entry(c, id)?;
-            Ok(Some(hit))
+            let this = Filter {
+                only: Some(vec![id]),
+                ..Filter::default()
+            };
+            let still = !wanted
+                || details.is_empty()
+                || search::ids(c, user, &details, &this)?.contains(&id);
+            Ok(Some((hit, still)))
         });
-        let Some(hit) = hit.await? else {
+        let Some((hit, still)) = hit.await? else {
             return Ok(());
         };
+        let wanted = wanted && still;
+        if partial && !wanted {
+            unread = Some(if report.complete {
+                Unread::Attachments
+            } else {
+                Unread::Partly
+            });
+        }
         if let Some(why) = unread {
             send(to.out, Event::Unread(id, hit.title.clone(), why)).await?;
         }
@@ -1106,6 +1121,64 @@ mod tests {
             .await
             .unwrap();
         assert!(job.file(id, vec![true], &to).await.is_err());
+    }
+
+    #[tokio::test]
+    async fn a_file_renamed_while_others_are_read_must_still_match() {
+        let w = world().await;
+        // (Name vorher, Inhalt, Suche, Name nachher, bleibt ein Treffer)
+        for (name, text, q, renamed, want) in [
+            ("Zebra", "nichts davon", "Zebra", "Plan", false),
+            ("Zebra", "Ein Zebra im Zoo", "Zebra", "Plan", true),
+            ("Zebra", "Giraffe", "Zebra Giraffe", "Plan", false),
+            ("Zebra", "Giraffe", "Zebra Giraffe", "Das Zebra", true),
+            ("Zebra", "Zebra, Giraffe", "Zebra Giraffe", "Plan", true),
+            (
+                "Zebra Giraffe",
+                "Zebra",
+                "Zebra Giraffe",
+                "Plan Giraffe",
+                true,
+            ),
+        ] {
+            let case = format!("{name} / {text} / {q} / {renamed}");
+            let file = format!("{name}.txt");
+            let id = store(&w, w.common, &file, false, text.as_bytes()).await;
+            let words = search::parse(q).unwrap();
+            let (anna, asked) = (w.anna, words.clone());
+            let planned = w.db.call(move |c| plan(c, anna, &asked, Scope::All));
+            let planned = planned.await.unwrap();
+            let needed: Vec<bool> = planned.known.iter().map(|k| !k.contains(&id)).collect();
+            assert!(needed.contains(&false), "{case}");
+            w.db.call(move |c| {
+                let sql = "UPDATE entries SET title = ?2, file_name = ?2 || '.txt' WHERE id = ?1";
+                Ok(c.execute(sql, params![id, renamed])?)
+            })
+            .await
+            .unwrap();
+            let job = Job {
+                db: w.db.clone(),
+                reader: reader(),
+                ticket: ticket(&w, w.anna).await,
+                words,
+                scope: Scope::All,
+            };
+            let (tx, mut rx) = mpsc::channel(10);
+            let to = Progress {
+                out: &tx,
+                done: 0,
+                total: 1,
+            };
+            assert!(job.file(id, needed, &to).await.is_ok());
+            drop(tx);
+            let mut events = Vec::new();
+            while let Some(e) = rx.recv().await {
+                events.push(e);
+            }
+            let want: &[&str] = if want { &[renamed] } else { &[] };
+            assert_eq!(titles(&events), want, "{case}");
+            assert_eq!(events.len(), want.len(), "{case}");
+        }
     }
 
     #[tokio::test]

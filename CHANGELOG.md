@@ -2,12 +2,14 @@
 
 Eine Überschrift je Version. Der Abschnitt wird beim Release zur Beschreibung auf GitHub.
 
-## Noch nicht veröffentlicht
+## 1.1.0
+
+Neu sind die Tiefensuche, die auch Bilder und eingescannte PDFs liest, und die Helferin Kitty. **Beim Update die neue `compose.yaml` holen**, sie verhindert das Auslagern in den Swap. Vorher ein Backup erstellen und herunterladen, alle Schritte stehen in der [Anleitung](https://github.com/KaeriChris/katzalog/blob/v1.1.0/docs/installation.md#update).
 
 - **Kitty:** In der Kopfzeile sitzt eine Pixelkatze als Helferin. Ein Klick auf sie bietet einen Tipp, eine Erklärung und einen Weg passend zur Seite. Von selbst meldet sie sich selten: einmal beim ersten Hochladen, bei der ersten Notiz, Karte und Tiefensuche und im Verleih, wenn etwas nicht klappt, und höchstens alle 15 Minuten mit einem Tipp. „Kitty: an/aus“ im Kontomenü gilt für das Konto auf allen Geräten.
 - **Tiefensuche:** Neuer Reiter unter „Suche“. Sie liest jede Datei erst beim Suchen und findet auch Text in Bildern und eingescannten PDFs, auf Deutsch und Englisch. Treffer erscheinen nach und nach, ein Klick zeigt die Textstellen, ein anderer öffnet den Eintrag in einem neuen Tab. Gesucht wird in der Gemeinsamen Ablage, im privaten Bereich oder in allem.
 - **Gespeichert wird dabei nichts:** Jede Datei liest ein eigener, abgeschotteter Prozess, der danach endet. Wer die Seite verlässt, beendet die Suche. **Auch Dateien mit „Ohne Auslesen“ werden gelesen**, die Seite weist vor dem Start darauf hin. Je Datei dauert das Lesen höchstens 3 Minuten.
-- **Keine Spuren auf dem Host:** Stürzt ein Programm ab, legt der Host kein Abbild seines Speichers mehr an. Der Container lagert nichts mehr in den Swap des Hosts aus. Dafür beim Update die neue `compose.yaml` holen.
+- **Keine Spuren auf dem Host:** Stürzt ein Programm ab, legt der Host kein Abbild seines Speichers mehr an. Der Container lagert nichts mehr in den Swap des Hosts aus. Dafür braucht es die neue `compose.yaml`.
 - **Anhänge von Mails:** Bei Outlook-Nachrichten mit „Ohne Auslesen“ liest die Tiefensuche auch die Anhänge, ohne sie abzulegen. Kann sie einen Anhang nicht lesen, sagt sie das. Die übrigen durchsucht sie trotzdem.
 - **PDF-Formulare und Trennungen:** Die Tiefensuche findet auch ausgefüllte Formularfelder, Kommentare in PDFs und Wörter, die am Zeilenende getrennt sind.
 - **Verbindung weg:** Antwortet ein Browser gar nicht mehr, endet die Verbindung samt laufender Tiefensuche nach etwa 90 Sekunden statt nach rund einer Viertelstunde.
@@ -15,6 +17,8 @@ Eine Überschrift je Version. Der Abschnitt wird beim Release zur Beschreibung a
 - **Größeres Image:** Die Texterkennung Tesseract mit Deutsch und Englisch kommt aus Debian dazu.
 - **Abgelehnte Aufgaben:** Wer vor `1.0.0` eine Karte abgelehnt hatte, war nach dem Update auf `1.0.0` wieder zuständig. Das nimmt dieses Update zurück. Hatten alle abgelehnt, ist die Karte wieder frei, und fällige gemeinsame Erinnerungen bekommt, wer sie angelegt hat.
 - **Datenbank einer anderen Fassung:** Liegt eine Datenbank oder ein Backup von `katzalog-enterprise` vor, sagt die App das jetzt klar und ändert nichts. Bisher brach der Start mitten in der Umstellung ab.
+- **Tiefensuche und Umbenennen:** Benennt jemand eine Datei um, während die Tiefensuche läuft, erscheint sie nur noch, wenn sie danach noch zum Suchwort passt.
+- **Datenträger fast voll:** Ob noch Platz ist, prüft die App bei Notizen, Karten und Kommentaren jetzt direkt vor dem Speichern und hält ihn bis dahin frei. Bisher konnten mehrere wartende Änderungen die Reserve von 256 MB angreifen. Notizen und Karten nimmt sie deshalb schon unter 272 MB nicht mehr an.
 - **Update-Anleitung:** Sie sagt jetzt, was sich beim Update von `0.5.0-beta` oder älter bei den Zugriffen ändert und was vorher zu prüfen ist.
 
 ## 1.0.0

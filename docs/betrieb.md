@@ -320,7 +320,8 @@ Damit niemand allein den Platz für alle verbraucht, gibt es drei Grenzen: **5 G
 **Datenträger fast voll:** Unabhängig von den Kontingenten hält die App 256 MB frei, damit Datenbank, Anmeldung und Löschen weiter gehen. Wie viel frei ist, steht unter **Verwaltung › Einstellungen › Speicher**.
 
 - **Unter 384 MB** legt sie von selbst nichts mehr an: Vorschaubilder, Texte für die Suche, Vektoren und Anhänge aus Mails warten. Die Einstellungsseite und das Log melden das. Ist wieder Platz, geht es beim nächsten Upload oder Öffnen der Ablage von selbst weiter.
-- **Unter 256 MB** nimmt sie auch keine Dateien, Notizen und Karten mehr an. Das prüft sie bei Uploads laufend, auch wenn viele zugleich ankommen.
+- **Unter 272 MB** speichert sie auch keine Notizen, Karten und Kommentare mehr. Die 16 MB über der Reserve braucht eine große Änderung samt Version und Suchindex.
+- **Unter 256 MB** nimmt sie auch keine Dateien mehr an. Das prüft sie bei Uploads laufend, auch wenn viele zugleich ankommen.
 - **Backups** beginnen nur, wenn genug Platz ist, und brechen ab, falls er währenddessen knapp wird. Der halbe Stand wird gelöscht.
 - Was andere Programme auf demselben Datenträger belegen, kann die App nicht begrenzen.
 
