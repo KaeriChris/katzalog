@@ -4,6 +4,8 @@ Eine Überschrift je Version. Der Abschnitt wird beim Release zur Beschreibung a
 
 ## Noch nicht veröffentlicht
 
+- **Kittys Fell:** Unter „Konto“ stehen acht Felle zur Auswahl, von orange getigert bis Siam. Die Wahl gilt für das eigene Konto auf allen Geräten. Wer nichts ändert, behält Schwarz-Weiß.
+- **Kitty im dunklen Design:** Die beiden dunklen Felle haben dort einen helleren Umriss und heben sich besser ab.
 - **Tiefensuche in Word und Excel:** Sie liest jetzt `.docx` und `.xlsx`, auch die alten Formate `.doc` und `.xls` ab Office 97. Auch Text in den ersten drei eingefügten Bildern findet sie. Kommentare, Kopf- und Fußzeilen und ausgeblendete Tabellenblätter liest sie nicht, damit die Suche schnell bleibt. Bei Excel nennt der Treffer das Tabellenblatt, und ein Datum oder Betrag lässt sich so suchen, wie man ihn schreibt. Wie bisher liest ein abgeschotteter Prozess jede Datei nur während der Suche, gespeichert wird nichts.
 - **Tiefensuche in TIFF:** Alle Seiten werden gelesen, der Treffer nennt die Seite. Seiten mit Farbpalette oder alter Fax-Kompression (Gruppe 3) gehen nicht und stehen in der Liste am Ende.
 - **Anhänge:** Bei Outlook-Nachrichten mit „Ohne Auslesen“ liest die Tiefensuche auch Word, Excel und TIFF im Anhang.
