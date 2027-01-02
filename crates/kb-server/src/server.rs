@@ -33,7 +33,7 @@ use tokio::{
 };
 use tower::ServiceExt;
 
-use crate::{net::SharedPolicy, tls::SharedAcceptor};
+use crate::{net::SharedPolicy, redirect, tls::SharedAcceptor};
 
 const HEADER_READ_TIMEOUT: Duration = Duration::from_secs(10);
 const TLS_HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(10);
@@ -150,6 +150,7 @@ pub async fn serve(
         let builder = builder.clone();
         let tls = tls.as_ref().map(SharedAcceptor::current);
         let stopped = stopped.clone();
+        let policy = policy.clone();
         tokio::spawn(async move {
             let result = match tls {
                 None => {
@@ -158,8 +159,24 @@ pub async fn serve(
                 }
                 Some(acceptor) => {
                     // Handshake im eigenen Task mit Zeitlimit: langsame Clients blockieren nichts.
-                    let handshake =
-                        tokio::time::timeout(TLS_HANDSHAKE_TIMEOUT, acceptor.accept(stream));
+                    let deadline = Instant::now() + TLS_HANDSHAKE_TIMEOUT;
+                    let plain = redirect::is_plain(&stream.inner);
+                    match tokio::time::timeout_at(deadline, plain).await {
+                        Ok(Ok(false)) => {}
+                        Ok(Ok(true)) => {
+                            redirect::serve(stream, peer.ip(), policy).await;
+                            return;
+                        }
+                        Ok(Err(e)) => {
+                            tracing::debug!(peer = %peer.ip(), error = %e, "Verbindung vor dem TLS-Handshake beendet");
+                            return;
+                        }
+                        Err(_) => {
+                            tracing::debug!(peer = %peer.ip(), "TLS-Handshake Zeitüberschreitung");
+                            return;
+                        }
+                    }
+                    let handshake = tokio::time::timeout_at(deadline, acceptor.accept(stream));
                     let tls_stream = match handshake.await {
                         Ok(Ok(s)) => s,
                         Ok(Err(e)) => {

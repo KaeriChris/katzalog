@@ -1319,7 +1319,7 @@ dependencies = [
 
 [[package]]
 name = "kb-extract"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "cfb",
  "encoding_rs",
@@ -1338,7 +1338,7 @@ dependencies = [
 
 [[package]]
 name = "kb-ocr"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "cfb",
  "encoding_rs",
@@ -1354,7 +1354,7 @@ dependencies = [
 
 [[package]]
 name = "kb-server"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "argon2",
  "askama",
@@ -1396,7 +1396,7 @@ dependencies = [
 
 [[package]]
 name = "kb-text"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "unicode-normalization",
 ]

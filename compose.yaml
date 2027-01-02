@@ -1,34 +1,28 @@
 # Katzalog – gehärtete Compose-Vorlage.
 #
-# Start:   docker compose up -d --build
-#          (baut das Image selbst; ohne --build mit fertigem Image, siehe KB_IMAGE)
-# Update:  KB_IMAGE in .env auf die neue Version setzen, dann
-#          docker compose pull && docker compose up -d --no-build
-#          (Schritt für Schritt: docs/installation.md)
+# Start:   docker compose up -d
+# Öffnen:  <Adresse des Servers>:8080 im Browser (Zertifikatswarnung einmal bestätigen)
+# Code:    docker compose logs knowledgebase | grep Einrichtungs-Code
+# Update:  diese Datei aus der neuen Version holen, dann
+#          docker compose pull && docker compose up -d
 #
-# Vor dem ersten Start den Hauptschlüssel anlegen (nur für die App lesbar):
-#   install -d -m 0700 secrets
-#   head -c 32 /dev/urandom | base64 > secrets/kb_master_key
-#   chown 10001:10001 secrets/kb_master_key && chmod 0400 secrets/kb_master_key
-# Ohne diesen Schlüssel sind DB und Backups nicht lesbar: sicher getrennt aufbewahren!
+# Den Hauptschlüssel legt die App beim ersten Start selbst an, im Volume kb-key.
+# Ohne ihn sind Daten und Backups nicht lesbar, also gleich eine Kopie sichern:
+#   docker compose exec knowledgebase cat /key/master_key
 #
-# Werte in einer .env-Datei neben dieser Datei setzen, z. B.:
-#   KB_BIND_ADDRESS=192.168.1.10   # Pflicht: Host-Adresse im Heimnetz
-#   KB_IMAGE=ghcr.io/kaerichris/katzalog:<Version>   # veröffentlichtes Image
-#   KB_PORT=8080
+# Nötig ist sonst nichts. Wer etwas ändern will, legt eine .env daneben, z. B.:
+#   KB_PORT=8443
+#   KB_BIND_ADDRESS=192.168.1.10      # nur auf dieser Adresse des Servers
 #   KB_SUBTITLE=Familienwissen
-#   KB_ALLOWED_NETWORKS=10.8.0.0/24   # z. B. VPN-Netz, falls nicht privat
-#   KB_TRUSTED_HOSTS=kb.home.arpa
+#   KB_ALLOWED_NETWORKS=100.64.0.0/10 # z. B. VPN-Netz, falls nicht privat
+#   KB_TRUSTED_HOSTS=kb.home.arpa     # Aufruf über einen Namen
 # Alle Einstellungen: docs/betrieb.md, „Konfiguration“.
 #
-# Erster Start: Einmal-Code für die Einrichtung steht im Log:
-#   docker compose logs knowledgebase | grep Einrichtungs-Code
-#
-# Achtung: Docker-Ports umgehen ufw. Deshalb nie 0.0.0.0 eintragen, wenn der
-# Host im Internet hängt; die App prüft die Netze zusätzlich selbst.
-# Aufrufe vom Docker-Host selbst über localhost laufen über docker-proxy und
-# werden abgewiesen (siehe docs/betrieb.md, „Netz: wer darf rein“);
-# vom Host aus die LAN-Adresse verwenden.
+# Ohne KB_BIND_ADDRESS lauscht der Port auf allen Adressen des Servers, denn
+# Docker-Ports umgehen ufw. Verbindungen von außerhalb privater Netze trennt die App
+# selbst. Hängt der Server direkt am Internet, trotzdem KB_BIND_ADDRESS setzen.
+# Aufrufe vom Server selbst über localhost werden abgewiesen (docs/betrieb.md,
+# „Netz: wer darf rein“); auch dort seine Adresse im Netz verwenden.
 
 # Projekt und Dienst behalten den früheren Namen der App: Daran hängen das
 # Volume mit den Daten und eigene Ergänzungen in compose.override.yaml.
@@ -36,8 +30,7 @@ name: knowledgebase
 
 services:
   knowledgebase:
-    build: .
-    image: ${KB_IMAGE:-katzalog:local}
+    image: ${KB_IMAGE:-ghcr.io/kaerichris/katzalog:1.2.0}
     restart: unless-stopped
     user: "10001:10001"
     read_only: true
@@ -59,8 +52,9 @@ services:
     ulimits:
       nofile: { soft: 4096, hard: 4096 }
     ports:
-      - "${KB_BIND_ADDRESS:?KB_BIND_ADDRESS in .env setzen (LAN-Adresse des Hosts)}:${KB_PORT:-8080}:8080"
+      - "${KB_BIND_ADDRESS:-0.0.0.0}:${KB_PORT:-8080}:8080"
     environment:
+      KB_MASTER_KEY_FILE: /key/master_key
       KB_SUBTITLE: ${KB_SUBTITLE:-}
       KB_ALLOWED_NETWORKS: ${KB_ALLOWED_NETWORKS:-}
       KB_TRUSTED_HOSTS: ${KB_TRUSTED_HOSTS:-}
@@ -77,10 +71,10 @@ services:
       KB_QUOTA_SHARED_GB: ${KB_QUOTA_SHARED_GB:-100}
       KB_QUOTA_ENTRIES: ${KB_QUOTA_ENTRIES:-20000}
       KB_LOG: ${KB_LOG:-info}
-    secrets:
-      - kb_master_key
     volumes:
       - kb-data:/data
+      # Eigenes Volume: So liegt der Schlüssel nie in einer Kopie der Daten.
+      - kb-key:/key
     networks:
       - kb-net
     logging:
@@ -98,9 +92,6 @@ networks:
       com.docker.network.bridge.enable_icc: "false"
       com.docker.network.bridge.name: kb0
 
-secrets:
-  kb_master_key:
-    file: ./secrets/kb_master_key
-
 volumes:
   kb-data:
+  kb-key:

@@ -64,6 +64,7 @@ mod password;
 mod previews;
 mod quota;
 mod recent;
+mod redirect;
 mod regel_konflikte;
 mod regeln;
 mod reminders;
@@ -341,6 +342,13 @@ async fn open_store(config: &Config, demo: bool) -> std::io::Result<Store> {
         #[cfg(feature = "demo")]
         if demo {
             demo::ensure_key(&path)?;
+        }
+        if keys::provide(&path, &data_dir).map_err(std::io::Error::other)? {
+            tracing::warn!(
+                "Neuer Hauptschlüssel angelegt: {}. Jetzt getrennt von den Daten sichern, ohne ihn \
+                 sind Datenbank und Backups nicht lesbar",
+                path.display()
+            );
         }
         let key = MasterKey::from_file(&path).map_err(std::io::Error::other)?;
         Db::open(&data_dir, &key).map_err(std::io::Error::other)

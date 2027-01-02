@@ -7,64 +7,93 @@ Schritt für Schritt vom leeren Server bis zum geprobten Backup. Was die App im 
 - Linux auf **amd64**, empfohlen Debian 13. Der Kernel braucht Landlock und Seccomp (bei Debian 13 vorhanden); ohne wirksame Seccomp-Sperre startet die App nicht.
 - **Docker** mit Compose ab 2.24.4: entweder `sudo apt install docker.io docker-compose` oder die Docker Engine aus dem Docker-Repository. Die Befehle unten braucht ein Konto, das Docker benutzen darf (Gruppe `docker`, gleichbedeutend mit Root-Rechten); sonst `sudo` davor setzen.
 - **Speicher:** bis 2 GB RAM für den Container. Platz für die Dateien, dazu je Backup noch einmal so viel (höchstens 5 bleiben liegen).
-- Eine **feste Adresse** des Servers im eigenen Netz, im Folgenden `192.168.1.10`.
 - Browser ab Mitte 2024 (Chrome/Edge 123, Firefox 121, Safari 17.5).
 
 ## Installieren
 
-1. Ordner anlegen und die Compose-Vorlage der gewünschten Version holen. Die Versionen stehen unter [Releases](https://github.com/KaeriChris/katzalog/releases):
+1. Die Compose-Datei holen und starten:
 
    ```sh
-   VERSION=1.1.0
-   sudo install -d -o "$USER" /opt/knowledgebase
-   cd /opt/knowledgebase
-   curl -fLO "https://raw.githubusercontent.com/KaeriChris/katzalog/v$VERSION/compose.yaml"
+   mkdir katzalog && cd katzalog
+   curl -fLO https://raw.githubusercontent.com/KaeriChris/katzalog/v1.2.0/compose.yaml
+   docker compose up -d
    ```
 
-2. Hauptschlüssel erzeugen. Er gehört dem Benutzer `10001`, unter dem die App läuft:
+   Mehr braucht es nicht, auch keine `.env`. In Oberflächen wie Portainer den Inhalt der Datei als neuen Stack einfügen, der Stack heißt `knowledgebase`.
+
+2. Im Browser `<Adresse des Servers>:8080` öffnen, zum Beispiel `192.168.1.10:8080`. Die App leitet selbst auf HTTPS um. Der Browser warnt vor dem selbst signierten Zertifikat: den SHA-256-Fingerabdruck im Zertifikatsdialog mit dem aus dem Log vergleichen, dann bestätigen.
+3. Den Einrichtungs-Code eingeben und dem Assistenten folgen ([Einrichtung](betrieb.md#einrichtung)). Code und Fingerabdruck zeigt:
 
    ```sh
-   install -d -m 0700 secrets
-   (umask 077 && head -c 32 /dev/urandom | base64 > secrets/kb_master_key)
-   sudo cat secrets/kb_master_key   # jetzt in den Passwort-Manager übernehmen
-   sudo chown 10001:10001 secrets/kb_master_key && sudo chmod 0400 secrets/kb_master_key
-   ```
-
-   **Ohne diesen Schlüssel sind Daten und Backups verloren.** Er steckt in keinem Backup, also getrennt davon aufbewahren. Wer lieber nach jedem Neustart eine Passphrase eingibt, nimmt den [Tresor-Modus](betrieb.md#tresor-modus-passphrase); das geht nur vor der Einrichtung.
-
-3. Datei `.env` anlegen. Die Zeile mit `KB_IMAGE` steht fertig im Release. Wer die Herkunft des Images prüfen will: [Signatur](betrieb.md#versionen-und-releases). Mit der Prüfsumme (`@sha256:…`) startet nur genau dieses Image:
-
-   ```sh
-   KB_BIND_ADDRESS=192.168.1.10
-   KB_IMAGE=ghcr.io/kaerichris/katzalog:<Version>@sha256:…
-   ```
-
-   Oft nützlich: `KB_TRUSTED_HOSTS=kb.home.arpa`, wenn die App über einen Namen erreichbar sein soll. Alle Werte: [Konfiguration](betrieb.md#konfiguration).
-
-4. Starten und den Einmal-Code aus dem Log holen:
-
-   ```sh
-   docker compose pull
-   docker compose up -d --no-build
    docker compose logs knowledgebase | grep -E 'Einrichtungs-Code|Fingerabdruck'
    ```
 
-5. Im Browser `https://192.168.1.10:8080/` öffnen. Der Browser warnt vor dem selbst signierten Zertifikat: den SHA-256-Fingerabdruck im Zertifikatsdialog mit dem aus dem Log vergleichen, dann bestätigen. Ein eigenes Zertifikat: [HTTPS](betrieb.md#https). Auf dem Server selbst ebenfalls diese Adresse nehmen, `localhost` wird [abgewiesen](betrieb.md#netz-wer-darf-rein).
-6. Code eingeben und dem Assistenten folgen ([Einrichtung](betrieb.md#einrichtung)).
-7. Danach gleich ein [Backup](#backup) erstellen und das [Einspielen](#backup-einspielen) einmal proben.
+4. **Den Hauptschlüssel sichern**, zum Beispiel im Passwort-Manager:
 
-Hängt der Server am Internet, zusätzlich die [Regel gegen ausgehende Verbindungen](betrieb.md#netz-kein-weg-nach-draußen) setzen und bei `KB_BIND_ADDRESS` nie `0.0.0.0` eintragen: Docker-Ports umgehen `ufw`.
+   ```sh
+   docker compose exec knowledgebase cat /key/master_key
+   ```
+
+   Die App hat ihn beim ersten Start selbst angelegt, im eigenen Volume `kb-key`. **Ohne ihn sind Daten und Backups verloren**, und er steckt in keinem Backup. Nur wer immer den ganzen Server sichert, hat ihn dabei.
+
+Auf dem Server selbst ebenfalls dessen Adresse nehmen, `localhost` wird [abgewiesen](betrieb.md#netz-wer-darf-rein).
+
+### Mit dem Skript
+
+`install.sh` erledigt Schritt 1 und zeigt am Ende Adresse, Code und Fingerabdruck. Es ist nur eine Abkürzung und rührt eine vorhandene Installation nicht an:
+
+```sh
+curl -fLO https://raw.githubusercontent.com/KaeriChris/katzalog/v1.2.0/install.sh
+sh install.sh
+```
+
+### Anpassen
+
+Alles hier ist freiwillig. Werte kommen in eine Datei `.env` neben `compose.yaml`, danach `docker compose up -d`. Alle Werte: [Konfiguration](betrieb.md#konfiguration).
+
+- **Anderer Port:** `KB_PORT=8443`
+- **Aufruf über einen Namen:** `KB_TRUSTED_HOSTS=kb.home.arpa`
+- **Nur eine Adresse des Servers:** `KB_BIND_ADDRESS=192.168.1.10`. Ohne diese Zeile ist der Port auf allen offen, denn Docker-Ports umgehen `ufw`. Verbindungen von außerhalb privater Netze trennt die App selbst. Hängt der Server direkt am Internet, die Zeile trotzdem setzen, dazu die [Regel gegen ausgehende Verbindungen](betrieb.md#netz-kein-weg-nach-draußen).
+- **Genau ein Image festlegen:** Die Zeile `KB_IMAGE=…@sha256:…` steht im Release. Damit startet nur dieses Image, und sie muss bei jedem Update mit. Herkunft prüfen: [Signatur](betrieb.md#versionen-und-releases).
+- **Eigenes Zertifikat:** [HTTPS](betrieb.md#https). Mit eigenem Proxy: [Reverse Proxy](#hinter-einem-reverse-proxy).
+- **Passphrase statt Schlüssel auf dem Server:** [Tresor-Modus](betrieb.md#tresor-modus-passphrase), nur vor dem ersten Start.
+
+### Eigene Schlüsseldatei
+
+Wer den Schlüssel selbst verwaltet, legt ihn **vor dem ersten Start** an. Er gehört dem Benutzer `10001`, unter dem die App läuft:
+
+```sh
+install -d -m 0700 secrets
+(umask 077 && head -c 32 /dev/urandom | base64 > secrets/kb_master_key)
+sudo chown 10001:10001 secrets/kb_master_key && sudo chmod 0400 secrets/kb_master_key
+```
+
+Dazu `compose.override.yaml` neben `compose.yaml`; Compose liest sie von selbst mit:
+
+```yaml
+services:
+  knowledgebase:
+    environment:
+      KB_MASTER_KEY_FILE: /run/secrets/kb_master_key
+    secrets: [kb_master_key]
+
+secrets:
+  kb_master_key:
+    file: ./secrets/kb_master_key
+```
 
 ### Image selbst bauen
 
-Statt Schritt 1 das ganze Repository holen (Git ab 2.30), `KB_IMAGE` weglassen, Schritt 2 und 3 wie oben, dann bauen:
+Statt der Compose-Datei das ganze Repository holen (Git ab 2.30):
 
 ```sh
-sudo install -d -o "$USER" /opt/knowledgebase
-git clone --branch v1.1.0 https://github.com/KaeriChris/katzalog.git /opt/knowledgebase
-cd /opt/knowledgebase
+git clone --branch v1.2.0 https://github.com/KaeriChris/katzalog.git
+cd katzalog
+echo 'COMPOSE_FILE=compose.yaml:compose.build.yaml' >> .env
 docker compose up -d --build   # der erste Bau dauert einige Minuten
 ```
+
+Mit `COMPOSE_FILE` liest Compose eine eigene `compose.override.yaml` nur mit, wenn sie dort ebenfalls steht.
 
 Der Bau lädt das Sprachmodell (etwa 135 MB) von `huggingface.co` und prüft es gegen eine feste Prüfsumme. Im Betrieb lädt die App nichts nach.
 
@@ -83,7 +112,7 @@ services:
     image: caddy:2
     restart: unless-stopped
     ports:
-      - "${KB_BIND_ADDRESS}:443:443"
+      - "${KB_BIND_ADDRESS:-0.0.0.0}:443:443"
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - ./secrets/tls.crt:/certs/tls.crt:ro
@@ -147,14 +176,20 @@ Andere Proxys müssen diese Sperre ebenfalls haben, `Host` unverändert weiterge
 
 1. Die Änderungen im [Release](https://github.com/KaeriChris/katzalog/releases) lesen, auch die der übersprungenen Versionen.
 2. Unter **Verwaltung → Backup** ein Backup erstellen und herunterladen. Damit geht es zurück, falls etwas nicht stimmt.
-3. `compose.yaml` der neuen Version holen (Schritt 1 der Installation). Eigene Anpassungen gehören deshalb in `.env` oder `compose.override.yaml`, nicht in diese Datei.
-4. In `.env` bei `KB_IMAGE` die neue Zeile aus dem Release eintragen.
-5. `docker compose pull && docker compose up -d --no-build`
+3. `compose.yaml` der neuen Version holen, in den bisherigen Ordner (`curl` wie bei der [Installation](#installieren), mit der neuen Versionsnummer). Eigene Anpassungen gehören deshalb in `.env` oder `compose.override.yaml`, nicht in diese Datei.
+4. Steht in `.env` eine Zeile `KB_IMAGE`, sie löschen oder durch die aus dem neuen Release ersetzen. Sonst bleibt die alte Version.
+5. `docker compose pull && docker compose up -d`
 6. Mit `docker compose ps` prüfen, ob nach etwa einer halben Minute `healthy` dasteht, und einmal anmelden. Die Version steht unten auf jeder Seite.
 
 Wer selbst baut: `git fetch --tags && git checkout v<Version>`, dann `docker compose up -d --build`.
 
 Passt die Datenbank nicht mehr zur neuen Version, stellt die App sie beim Start um und legt vorher eine Kopie der Datenbank unter `/data/db/backups/` an (die letzten 5 bleiben). Debian-Updates für das Image kommen mit dem nächsten Release.
+
+### Von 1.1.0 oder älter
+
+Bis `1.1.0` lag der Hauptschlüssel in `secrets/kb_master_key`. Die neue `compose.yaml` sucht ihn im Volume `kb-key`. **Vor Schritt 5 des Updates** die `compose.override.yaml` aus [Eigene Schlüsseldatei](#eigene-schlüsseldatei) anlegen, dann gilt die vorhandene Datei weiter. Einen neuen Schlüssel dafür nicht erzeugen.
+
+Wird das vergessen, passiert den Daten nichts: Die App startet nicht, meldet „Der Hauptschlüssel fehlt“ und legt keinen neuen an. Die Datei nachholen und `docker compose up -d` wiederholen. Im Tresor-Modus ist nichts zu tun.
 
 ### Von 0.5.0-beta oder älter
 
@@ -178,7 +213,7 @@ Eine ältere Version öffnet eine umgestellte Datenbank nicht („kein Downgrade
 **Mit dem Backup von vor dem Update** (empfohlen, enthält auch die Dateien):
 
 1. `docker compose stop`
-2. In `.env` bei `KB_IMAGE` wieder die alte Version eintragen und deren `compose.yaml` holen. Am sichersten ist die ganze Zeile aus dem alten Release.
+2. Die `compose.yaml` der alten Version holen und in `.env` die Zeile `KB_IMAGE` aus dem alten Release eintragen. Vor `1.2.0` braucht es dort auch `KB_BIND_ADDRESS`, und der Schlüssel muss in `secrets/kb_master_key` liegen ([Eigene Schlüsseldatei](#eigene-schlüsseldatei), nur mit dem bisherigen statt einem neuen Schlüssel).
 3. Das Backup [einspielen](#backup-einspielen) und starten.
 
 **Ohne dieses Backup** bleibt die Kopie der Datenbank, die beim Update entstanden ist. Dateien, die seit dem Update endgültig gelöscht wurden, fehlen dann. Umgekehrt kennt die Kopie Dateien nicht, die seit dem Update dazukamen: Die App löscht sie nach 30 Tagen. Die Befehle unten legen deshalb neben der jetzigen Datenbank auch alle Dateien beiseite (als zweiter Verweis auf dieselben Daten, das braucht kaum Platz). Schritt 1 und 2 wie oben, danach:
@@ -194,9 +229,9 @@ docker compose run --rm --entrypoint sh knowledgebase -ec '
   echo Fertig.' sh pre-migration-v20-1798022016.db
 ```
 
-Den Namen in der letzten Zeile durch einen aus der Liste ersetzen; `v20` ist der Stand der Datenbank vor dem Update. Erst wenn „Fertig.“ erscheint, mit `docker compose up -d --no-build` starten. Läuft alles und wird der neuere Stand nicht mehr gebraucht, den Ordner löschen: `docker compose run --rm --entrypoint rm knowledgebase -r /data/vor-rueckweg`. Bis dahin belegen auch gelöschte Dateien noch Platz.
+Den Namen in der letzten Zeile durch einen aus der Liste ersetzen; `v20` ist der Stand der Datenbank vor dem Update. Erst wenn „Fertig.“ erscheint, mit `docker compose up -d` starten. Läuft alles und wird der neuere Stand nicht mehr gebraucht, den Ordner löschen: `docker compose run --rm --entrypoint rm knowledgebase -r /data/vor-rueckweg`. Bis dahin belegen auch gelöschte Dateien noch Platz.
 
-**Doch wieder vor auf den neueren Stand:** solange `/data/vor-rueckweg` da ist. Was in der Zwischenzeit in der alten Version geändert wurde, fehlt danach. `docker compose stop`, in `.env` wieder die neuere Version eintragen und deren `compose.yaml` holen, dann:
+**Doch wieder vor auf den neueren Stand:** solange `/data/vor-rueckweg` da ist. Was in der Zwischenzeit in der alten Version geändert wurde, fehlt danach. `docker compose stop`, die neuere `compose.yaml` holen und in `.env` die Zeile `KB_IMAGE` anpassen oder löschen, dann:
 
 ```sh
 docker compose run --rm --entrypoint sh knowledgebase -ec '
@@ -220,7 +255,7 @@ Für den Ernstfall braucht es drei Dinge, getrennt voneinander aufbewahrt:
 | --- | --- | --- |
 | Backup-Datei (`.kbb`) | heruntergeladen, auf einem anderen Gerät | – |
 | Hauptschlüssel oder Passphrase | Passwort-Manager | **nein** |
-| `.env`, `compose.yaml`, `compose.override.yaml`, eigenes Zertifikat | Kopie des Ordners `/opt/knowledgebase` ohne `secrets/kb_master_key` | nein |
+| `compose.yaml` und, falls vorhanden, `.env`, `compose.override.yaml`, eigenes Zertifikat | Kopie des Ordners, ohne `secrets/kb_master_key` | nein |
 
 Netze und Hostnamen, die in der Oberfläche ergänzt wurden, sind ebenfalls nicht enthalten und werden nach dem Einspielen neu eingetragen.
 
@@ -236,7 +271,7 @@ docker compose run --rm knowledgebase restore /data/backups/knowledgebase-202612
 # oder eine heruntergeladene Datei (muss für alle lesbar sein, sie ist verschlüsselt):
 chmod a+r backup.kbb
 docker compose run --rm -v "$PWD/backup.kbb:/backup.kbb:ro" knowledgebase restore /backup.kbb
-docker compose up -d --no-build
+docker compose up -d
 ```
 
 - Der Befehl prüft das ganze Backup und packt es daneben aus. Erst wenn alles stimmt, tauscht er es gegen die vorhandenen Daten. Passt der Schlüssel nicht oder ist die Datei beschädigt, ändert sich nichts. Wird der Tausch selbst unterbrochen, bringt ihn der nächste Start zu Ende.
@@ -248,22 +283,23 @@ docker compose up -d --no-build
 
 ### Auf einem neuen Server
 
-1. Schritt 1 und 3 der [Installation](#installieren), aber noch nicht starten.
-2. Statt einen neuen Schlüssel zu erzeugen, den alten zurücklegen:
+1. Die `compose.yaml` holen wie bei der [Installation](#installieren), aber **noch nicht starten**.
+2. Den alten Schlüssel zurücklegen, bevor die App einen neuen anlegt:
 
    ```sh
-   install -d -m 0700 secrets
-   (umask 077 && cat > secrets/kb_master_key)   # einfügen, Enter, dann Strg+D
-   sudo chown 10001:10001 secrets/kb_master_key && sudo chmod 0400 secrets/kb_master_key
+   docker compose run --rm -T --entrypoint sh knowledgebase -c 'umask 377 && cat > /key/master_key'
+   # Schlüssel einfügen, Enter, dann Strg+D
    ```
 
-3. Die heruntergeladene Datei wie oben einspielen, dann `docker compose up -d --no-build`. Der Einrichtungs-Assistent entfällt, es gelten die alten Konten.
+   Meldet der Befehl „Permission denied“, gibt es dort schon einen Schlüssel, die App lief also schon einmal. Sind darin keine Daten, mit `docker compose down -v` von vorn beginnen.
+
+3. Die heruntergeladene Datei wie oben einspielen, dann `docker compose up -d`. Der Einrichtungs-Assistent entfällt, es gelten die alten Konten.
 
 So lässt sich das Einspielen auch gefahrlos auf einem anderen Rechner proben, bevor es darauf ankommt.
 
 ## Entfernen
 
-`docker compose down` entfernt den Container und behält die Daten. **`docker compose down -v` löscht auch alle Daten und die Backups im Volume**, endgültig.
+`docker compose down` entfernt den Container und behält die Daten. **`docker compose down -v` löscht auch alle Daten, die Backups im Volume und den Hauptschlüssel**, endgültig.
 
 ## Wenn etwas nicht geht
 
@@ -271,14 +307,16 @@ Zuerst ins Log sehen: `docker compose logs --tail 50 knowledgebase`.
 
 | Zeichen | Ursache und Abhilfe |
 | --- | --- |
-| `KB_BIND_ADDRESS in .env setzen` | `.env` fehlt oder liegt nicht neben `compose.yaml`. |
+| `port is already allocated` beim Start | Ein anderes Programm nutzt den Port. In `.env` mit `KB_PORT` einen anderen wählen. |
 | `cannot assign requested address` beim Start | `KB_BIND_ADDRESS` ist keine Adresse dieses Servers. |
-| Verbindung bricht sofort ab | Das Netz des Geräts ist nicht erlaubt (Log: „nicht erlaubtes Netz“). VPN-Netze in `KB_ALLOWED_NETWORKS` ergänzen. Oder: Aufruf über `localhost` statt über die Adresse des Servers, oder `http://` statt `https://`. |
-| „Ungültige Anfrage“ | Der Name in der Adresszeile fehlt in `KB_TRUSTED_HOSTS`, oder der Proxy setzt kein `X-Forwarded-For`. Der Grund steht im Log. |
-| Startet nicht: „Schlüsseldatei nicht lesbar“ oder „hat Rechte …“ | Besitzer und Rechte wie in Schritt 2 der Installation setzen. |
-| Startet nicht: „falscher Schlüssel oder beschädigte Datei“ | In `secrets/` liegt nicht der Schlüssel, mit dem die Daten angelegt wurden. |
+| Verbindung bricht sofort ab | Das Netz des Geräts ist nicht erlaubt (Log: „nicht erlaubtes Netz“). VPN-Netze in `KB_ALLOWED_NETWORKS` ergänzen. Oder: Aufruf über `localhost` statt über die Adresse des Servers. |
+| „Ungültige Anfrage“ oder „Nur über https:// erreichbar“ | Der Name in der Adresszeile fehlt in `KB_TRUSTED_HOSTS`, oder der Proxy setzt kein `X-Forwarded-For`. Der Grund steht im Log (`BadHost`: der Name). Ein Proxy, der die App ohne `KB_TLS=off` über `http://` anspricht, landet in einer Endlos-Umleitung. |
+| Startet nicht: „Schlüsseldatei nicht lesbar“ oder „hat Rechte …“ | Besitzer und Rechte setzen wie bei [Eigene Schlüsseldatei](#eigene-schlüsseldatei). |
+| Startet nicht: „Der Hauptschlüssel fehlt“ | Es gibt Daten, aber keinen Schlüssel dazu. Nach einem Update: [Von 1.1.0 oder älter](#von-110-oder-älter). Sonst den gesicherten zurücklegen, wie unter [Auf einem neuen Server](#auf-einem-neuen-server), Schritt 2. |
+| Startet nicht: „Hauptschlüssel lässt sich nicht anlegen“ | Der Ordner `/key` gehört nicht dem Benutzer `10001`. Das passiert nur mit einem eigenen Ordner statt des Volumes. |
+| Startet nicht: „falscher Schlüssel oder beschädigte Datei“ | Der Schlüssel im Volume `kb-key` oder in `secrets/` ist nicht der, mit dem die Daten angelegt wurden. |
 | Startet nicht: „kein Downgrade“ | Siehe [Zurück auf die alte Version](#zurück-auf-die-alte-version). |
-| Startet nicht: „stammt aus einer anderen Fassung“ | Die Daten gehören zu `katzalog-enterprise`. Sie sind unverändert; bei `KB_IMAGE` wieder das bisherige Image eintragen. |
+| Startet nicht: „stammt aus einer anderen Fassung“ | Die Daten gehören zu `katzalog-enterprise`. Sie sind unverändert; wieder die bisherige `compose.yaml` und das bisherige Image nehmen. |
 | Startet nicht: „Die Datenbank fehlt oder ist leer“ | Unter `/data/db/` liegt keine Datenbank, die Dateien sind aber noch da. Datenbank zurücklegen oder ein Backup einspielen; nichts löschen. |
 | Einrichtungs-Code wird abgelehnt | Er gilt nur bis zum Neustart; im Log gilt der letzte. |
 | Alle Admin-Passwörter vergessen | Es gibt keinen Notzugang. Ein Backup einspielen, dessen Passwörter bekannt sind. |

@@ -6,7 +6,7 @@
 
 | Was | Entstehung | Wo es liegt | Lebensdauer |
 | --- | --- | --- | --- |
-| **Hauptschlüssel** (Schlüsseldatei) | vom Betreiber, 32 Zufallsbytes in Base64 | `secrets/kb_master_key` auf dem Host, im Container als Docker-Secret; im Speicher, solange die App läuft | solange die Daten bestehen |
+| **Hauptschlüssel** (Schlüsseldatei) | von der App beim ersten Start, 32 Zufallsbytes als Hex; oder vom Betreiber | `/key/master_key` im Volume `kb-key`, Rechte `0400`, unverschlüsselt; oder als Docker-Secret; im Speicher, solange die App läuft | solange die Daten bestehen |
 | **Hauptschlüssel** (Tresor-Modus) | Argon2id aus der Passphrase, Salz 32 Byte | nur im Speicher; Salz und Parameter in `/data/db/vault` | bis zum Neustart, dann neu abgeleitet |
 | Datenbank, Dateien, Dateinamen, Backup-Prüfsumme: vier **abgeleitete Schlüssel** zu je 256 Bit | HKDF-SHA-256 aus dem Hauptschlüssel, je Zweck eigene Kennung | nur im Speicher | wie der Hauptschlüssel |
 | **TLS-Schlüssel** (selbst signiert) | ECDSA P-256, von der App erzeugt | `/data/tls/key.pem`, Rechte `0600`, unverschlüsselt | 397 Tage, Erneuerung 30 Tage vorher |
@@ -17,7 +17,7 @@
 | **Passwörter** | von den Benutzern | in der verschlüsselten Datenbank nur als Argon2id-Hash mit eigenem Salz | bis zur Änderung |
 | **Einrichtungs-Code** | 12 Zeichen, knapp 60 Bit | im Speicher und im Log | bis zum Abschluss der Einrichtung oder Neustart |
 
-Zufallswerte, die die App selbst erzeugt (Token, Codes, Salze, Nonces der Dateien), kommen vom Betriebssystem (`getrandom`). Eigene Zufallsgeneratoren, die ihren Startwert vom Betriebssystem holen, haben `aws-lc-rs` (TLS-Schlüssel und Sitzungen) und `libcrypto` (Initialisierungsvektoren der Datenbankseiten).
+Zufallswerte, die die App selbst erzeugt (Hauptschlüssel, Token, Codes, Salze, Nonces der Dateien), kommen vom Betriebssystem (`getrandom`). Eigene Zufallsgeneratoren, die ihren Startwert vom Betriebssystem holen, haben `aws-lc-rs` (TLS-Schlüssel und Sitzungen) und `libcrypto` (Initialisierungsvektoren der Datenbankseiten).
 
 ## Verfahren
 

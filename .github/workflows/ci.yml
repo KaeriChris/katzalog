@@ -189,6 +189,15 @@ jobs:
           { printf '\x0f\x00\x00\x00\x01\x0c\x00zaehlerstand'; cat crates/kb-ocr/tests/scan.png; } \
             | docker exec -i -e OMP_THREAD_LIMIT=1 kb /usr/local/bin/kb-ocr image > /tmp/fund
           grep -a 'Zählerstand' /tmp/fund
+      # Die Vorlage für alle, ohne jede Vorbereitung. Auch hier kommt der Aufruf über
+      # docker-proxy, deshalb KB_TRUST_GATEWAY.
+      - name: Installation mit compose.yaml
+        env:
+          KB_IMAGE: katzalog:ci
+          KB_TRUST_GATEWAY: "true"
+          KB_PORT: "8081"
+        run: |
+          .github/installation-pruefen.sh
       - name: Image für das Release aufheben
         if: inputs.version != ''
         env:
@@ -222,6 +231,7 @@ jobs:
         run: |
           docker logs kb || true
           docker logs knowledgebase-demo-demo-1 || true
+          docker logs knowledgebase-knowledgebase-1 || true
 
   # Sammelprüfung für die Regel auf `main`: nur grün, wenn alle Jobs bestanden
   # sind. `always()`, denn einen übersprungenen Job wertet GitHub als bestanden.

@@ -2,7 +2,7 @@
 
 Selbst gehosteter Wissensspeicher in einem Container: Notizen, Boards, Aufgaben mit Erinnerungen, Ablage für Dateien und Screenshots, Suche. Komplett offline, mehrere Benutzer, Web-Oberfläche, auf Debian 13.
 
-> Fassung für kleine Teams. Dabei sind Benutzer, eine gemeinsame Ablage für alle, ein privater Bereich je Konto, Dateiablage mit Ordnern, Regeln zum Sortieren, Tags, Notizen mit Versionen, Boards mit Aufgaben und Erinnerungen, eine Verleihliste für Geräte, Suche (auch nach ähnlichen Inhalten), Links zwischen Notizen sowie Backup und Export als ZIP.
+> Fassung für kleine Teams. Dabei sind Benutzer, eine gemeinsame Ablage für alle, ein privater Bereich je Konto, Dateiablage mit Ordnern, Regeln zum Sortieren, Tags, Notizen mit Versionen, Boards mit Aufgaben und Erinnerungen, eine Verleihliste für Geräte, Suche (auch nach ähnlichen Inhalten und mit Texterkennung in Scans), Links zwischen Notizen sowie Backup und Export als ZIP.
 
 Das Projekt hat keine Lizenz. Es gibt keinen Support; Issues und Pull Requests von außen sind nicht vorgesehen. Das Repository nutzt Git-Objekte mit SHA-256 (Git ab 2.30).
 
@@ -10,7 +10,14 @@ Programm, Dienst und Datenbank heißen `knowledgebase`, nach dem ersten Namen de
 
 ## Installieren
 
-Mit dem fertigen Image oder selbst gebaut, samt Update und Backup: [`docs/installation.md`](docs/installation.md).
+Auf einem Linux-Server mit Docker die [`compose.yaml`](compose.yaml) in einen Ordner legen und starten:
+
+```sh
+docker compose up -d
+docker compose logs knowledgebase | grep Einrichtungs-Code
+```
+
+Dann `<Adresse des Servers>:8080` im Browser öffnen. Ausführlich, samt Skript, Update und Backup: [`docs/installation.md`](docs/installation.md).
 
 ## Ausprobieren
 

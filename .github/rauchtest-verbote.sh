@@ -17,17 +17,21 @@ code=0
 curl -sk -m 20 --tls-max 1.2 -o /dev/null "https://$adresse/anmelden" || code=$?
 [ "$code" = 35 ] || fehler "TLS 1.2 wird nicht abgelehnt (curl: $code)"
 
-# Ohne TLS darf keine HTTP-Antwort kommen. 7 und 28: nicht erreicht.
-code=0
-status="$(curl -s -m 20 -o /dev/null -w '%{http_code}' "http://$adresse/anmelden")" || code=$?
-case "$code" in
-  0 | 7 | 28) fehler "HTTP ohne TLS wird nicht abgelehnt (curl: $code, Status: $status)" ;;
-esac
-[ "$status" = 000 ] || fehler "HTTP ohne TLS wird beantwortet (Status: $status)"
+# Ohne TLS darf nur die Umleitung auf HTTPS kommen, ohne Inhalt und ohne Cookie.
+antwort="$(curl -s -m 20 -i "http://$adresse/anmelden" | tr -d '\r')" || fehler "HTTP ohne TLS: keine Antwort"
+grep -q '^HTTP/1.1 307 ' <<<"$antwort" || fehler "HTTP ohne TLS wird nicht umgeleitet"
+grep -qix "location: https://$adresse/anmelden" <<<"$antwort" || fehler "Umleitung zeigt auf ein falsches Ziel"
+if grep -qi '^set-cookie:' <<<"$antwort"; then fehler "Cookie ohne TLS"; fi
+[ -z "$(sed '1,/^$/d' <<<"$antwort")" ] || fehler "Inhalt ohne TLS"
+for art in "-d a=b" "-H Host:evil.example"; do
+  # shellcheck disable=SC2086 # zwei Wörter: Option und Wert
+  status="$(curl -s -m 20 $art -o /dev/null -w '%{http_code}' "http://$adresse/anmelden")" || fehler "HTTP ohne TLS: keine Antwort"
+  [ "$status" = 400 ] || fehler "HTTP ohne TLS ($art): Status $status statt 400"
+done
 
 # Das normale Image kennt den Demo-Modus nicht.
 code=0
 ausgabe="$(timeout 60 docker run --rm "$image" demo 2>&1)" || code=$?
-[ "$code" = 1 ] || fehler "Der Befehl „demo“ endet mit $code statt 1"
-grep -q 'Unbekannter Befehl' <<<"$ausgabe" || fehler "Der Befehl „demo“ wird nicht abgelehnt"
+[ "$code" = 1 ] || fehler "Der Befehl demo endet mit $code statt 1"
+grep -q 'Unbekannter Befehl' <<<"$ausgabe" || fehler "Der Befehl demo wird nicht abgelehnt"
 echo "Alles Verbotene wird abgelehnt"

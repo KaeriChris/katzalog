@@ -855,7 +855,7 @@ fn sync_tree(dir: &Path) -> io::Result<()> {
 }
 
 /// Ist `path` ein eigenes Laufwerk oder extra eingebunden?
-fn is_mount(path: &Path) -> io::Result<bool> {
+pub(crate) fn is_mount(path: &Path) -> io::Result<bool> {
     let s = rustix::fs::statx(
         rustix::fs::CWD,
         path,
