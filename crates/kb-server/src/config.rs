@@ -476,6 +476,27 @@ mod tests {
         assert_eq!(passed, expected.collect());
     }
 
+    /// Vorlage, Skript und Anleitung holen die Version, zu der sie gehören.
+    #[test]
+    fn templates_name_this_version() {
+        let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
+        let version = env!("CARGO_PKG_VERSION");
+        for (file, line) in [
+            (
+                "compose.yaml",
+                format!("${{KB_IMAGE:-ghcr.io/kaerichris/katzalog:{version}}}"),
+            ),
+            ("install.sh", format!("\nVERSION={version}\n")),
+            (
+                "docs/installation.md",
+                format!("katzalog/v{version}/compose.yaml"),
+            ),
+        ] {
+            let text = std::fs::read_to_string(format!("{root}/{file}")).unwrap();
+            assert!(text.contains(&line), "{file}: {line}");
+        }
+    }
+
     #[test]
     fn hosts_lowercased() {
         let c = load(&[("KB_TRUSTED_HOSTS", "KB.Home.Arpa")]).unwrap();

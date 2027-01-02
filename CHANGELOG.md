@@ -2,8 +2,16 @@
 
 Eine Überschrift je Version. Der Abschnitt wird beim Release zur Beschreibung auf GitHub.
 
-## Noch nicht veröffentlicht
+## 1.2.0
 
+Die Installation ist jetzt ein einziger Befehl, und die Tiefensuche liest auch Word, Excel und TIFF. **Wer von `1.1.0` oder älter kommt, legt vor dem Start die `compose.override.yaml` für den bisherigen Schlüssel an**, Schritt für Schritt in der [Anleitung](https://github.com/KaeriChris/katzalog/blob/v1.2.0/docs/installation.md#von-110-oder-älter). Vorher ein Backup erstellen und herunterladen.
+
+- **Einfache Installation:** `compose.yaml` holen, `docker compose up -d`, fertig. Keine `.env` und keine Schlüsseldatei mehr nötig, die Version steht schon drin.
+- **Hauptschlüssel:** Die App legt ihn beim ersten Start selbst an, in einem eigenen Volume getrennt von den Daten. Gibt es schon Daten, aber keinen Schlüssel, startet sie nicht und legt keinen neuen an. Der Assistent zeigt, wie man eine Kopie sichert. Eine eigene Schlüsseldatei geht weiter.
+- **Ohne `https://` eintippen:** `<Adresse>:8080` reicht, die App leitet auf HTTPS um. Bisher brach die Verbindung ab.
+- **Port auf allen Adressen:** `KB_BIND_ADDRESS` ist nicht mehr Pflicht. Ohne Angabe ist der Port auf allen Adressen des Servers offen, fremde Netze trennt die App wie bisher selbst.
+- **Installations-Skript:** `install.sh` startet alles und zeigt Adresse, Einrichtungs-Code und Fingerabdruck. Es ist freiwillig.
+- **Selbst bauen:** geht jetzt mit `compose.build.yaml` zusätzlich zu `compose.yaml`.
 - **Kittys Fell:** Unter „Konto“ stehen acht Felle zur Auswahl, von orange getigert bis Siam. Die Wahl gilt für das eigene Konto auf allen Geräten. Wer nichts ändert, behält Schwarz-Weiß.
 - **Kitty im dunklen Design:** Die beiden dunklen Felle haben dort einen helleren Umriss und heben sich besser ab.
 - **Tiefensuche in Word und Excel:** Sie liest jetzt `.docx` und `.xlsx`, auch die alten Formate `.doc` und `.xls` ab Office 97. Auch Text in den ersten drei eingefügten Bildern findet sie. Kommentare, Kopf- und Fußzeilen und ausgeblendete Tabellenblätter liest sie nicht, damit die Suche schnell bleibt. Bei Excel nennt der Treffer das Tabellenblatt, und ein Datum oder Betrag lässt sich so suchen, wie man ihn schreibt. Wie bisher liest ein abgeschotteter Prozess jede Datei nur während der Suche, gespeichert wird nichts.

@@ -94,9 +94,10 @@
     </label>
     <label class="check"><input type="checkbox" name="confirm" value="yes"> Ich habe die Passphrase sicher notiert.</label>
     {%- else %}
-    <p class="lead">Schlüsseldatei-Modus: Der Schlüssel liegt als Docker-Secret unter <code>{{ v.key_file }}</code>. Die App startet damit von selbst.</p>
-    <p class="alert">Die Schlüsseldatei getrennt von den Daten sichern. Ohne sie sind DB und Backups nicht lesbar.</p>
-    <p class="hint">Für den Tresor-Modus vor der Einrichtung <code>KB_KEY_MODE=passphrase</code> setzen.</p>
+    <p class="lead">Der Hauptschlüssel verschlüsselt alle Daten. Er liegt auf dem Server unter <code>{{ v.key_file }}</code>, die App startet damit von selbst.</p>
+    <p class="alert">Den Schlüssel jetzt sichern, zum Beispiel im Passwort-Manager. Ohne ihn sind Daten und Backups nicht lesbar, und er steckt in keinem Backup.</p>
+    <p class="hint">Auf dem Server anzeigen: <code>docker compose exec knowledgebase cat {{ v.key_file }}</code></p>
+    <p class="hint">Der Tresor-Modus (Passphrase nach jedem Neustart) geht nur ab dem ersten Start, siehe Anleitung.</p>
     {%- endif %}
 
     {%- when setup::Step::Summary %}

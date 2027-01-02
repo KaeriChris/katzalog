@@ -1,0 +1,10 @@
+# Katzalog selbst bauen statt das fertige Image zu laden:
+#   docker compose -f compose.yaml -f compose.build.yaml up -d --build
+# Damit auch alle weiteren Befehle beide Dateien nutzen, in .env eintragen:
+#   COMPOSE_FILE=compose.yaml:compose.build.yaml
+
+services:
+  knowledgebase:
+    build: .
+    image: katzalog:local
+    pull_policy: build

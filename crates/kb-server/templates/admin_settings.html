@@ -117,6 +117,6 @@
 
 <section class="card">
   <h2>Schlüssel</h2>
-  <p class="hint">{% if v.passphrase_mode %}Tresor-Modus: Nach jedem Neustart unter /entsperren die Passphrase eingeben.{% else %}Schlüsseldatei-Modus: Der Schlüssel liegt als Docker-Secret vor. Getrennt von den Daten sichern.{% endif %}</p>
+  <p class="hint">{% if v.passphrase_mode %}Tresor-Modus: Nach jedem Neustart unter /entsperren die Passphrase eingeben.{% else %}Der Hauptschlüssel liegt auf dem Server, nicht in den Backups. Eine Kopie getrennt aufbewahren, zum Beispiel im Passwort-Manager.{% endif %}</p>
 </section>
 {% endblock %}

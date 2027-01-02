@@ -24,7 +24,7 @@ Beenden mit Strg+C. Alles wieder löschen (Volume mit Schlüssel und Daten): `do
 
 ## Konfiguration
 
-Alle Einstellungen kommen aus Umgebungsvariablen. Ungültige Werte verhindern den Start (die App rät nie). Mit `compose.yaml` kommen sie in die `.env` daneben; `KB_LISTEN`, `KB_DATA_DIR` und `KB_MASTER_KEY_FILE` sind dort fest und lassen sich so nicht ändern.
+Alle Einstellungen kommen aus Umgebungsvariablen. Ungültige Werte verhindern den Start (die App rät nie). Mit `compose.yaml` kommen sie in die `.env` daneben; `KB_LISTEN`, `KB_DATA_DIR` und `KB_MASTER_KEY_FILE` (dort `/key/master_key`) sind fest und lassen sich so nicht ändern.
 
 | Variable | Standard | Bedeutung |
 | --- | --- | --- |
@@ -38,7 +38,7 @@ Alle Einstellungen kommen aus Umgebungsvariablen. Ungültige Werte verhindern de
 | `KB_TLS` | `self-signed` | `self-signed`, `files` (eigenes Zertifikat) oder `off` (nur HTTP, nur zusammen mit `KB_TRUSTED_PROXIES`) |
 | `KB_TLS_CERT_FILE`, `KB_TLS_KEY_FILE` | leer | PEM-Dateien bei `KB_TLS=files` |
 | `KB_KEY_MODE` | `file` | `file` (Schlüsseldatei) oder `passphrase` (Tresor-Modus, siehe unten) |
-| `KB_MASTER_KEY_FILE` | `/run/secrets/kb_master_key` | Pfad der Schlüsseldatei |
+| `KB_MASTER_KEY_FILE` | `/run/secrets/kb_master_key` | Pfad der Schlüsseldatei; liegt sie in einem eigenen Volume, legt die App sie beim ersten Start an |
 | `KB_MAX_CONNECTIONS` | `256` | gleichzeitige Verbindungen; je Adresse höchstens ein Viertel davon |
 | `KB_SESSION_IDLE_HOURS` | `12` | Abmeldung nach so vielen Stunden ohne Aktivität (1–168) |
 | `KB_SESSION_MAX_DAYS` | `14` | Abmeldung spätestens nach so vielen Tagen (1–90) |
@@ -343,8 +343,7 @@ Mit `KB_KEY_MODE=passphrase` gibt es keine Schlüsseldatei. Die Passphrase (mind
 - **Passphrase verloren = Daten verloren.** `/data/db/vault` gehört zur Sicherung, ist ohne Passphrase aber wertlos.
 - Fehlversuche beim Entsperren bremsen wie bei der Anmeldung: streng je Adresse, dazu nach 100 Fehlversuchen für alle zusammen, dann höchstens 1 Minute am Stück. Eine einzelne Adresse kann das Entsperren so nicht verhindern. Bekannte Grenze: Viele Adressen zusammen können es verzögern, ebenso ein Rechner im selben IPv6-Netz mit ständig wechselnden Adressen; dann ihre Netze aussperren oder kurz vom Netz trennen und neu starten.
 - Nach einem Update kann das Entsperren länger dauern, weil die Datenbank umgestellt wird. Nach 20 Sekunden sagt die Seite das; es läuft im Hintergrund weiter.
-- Den Modus wechseln geht nur vor der Einrichtung.
-- `compose.yaml` erwartet die Datei `secrets/kb_master_key` trotzdem. Statt eines Schlüssels genügt eine leere Datei: `install -d -m 0700 secrets && touch secrets/kb_master_key`. Dazu `KB_KEY_MODE=passphrase` in `.env`.
+- Den Modus wählen geht nur **vor dem ersten Start**: `KB_KEY_MODE=passphrase` in `.env`. Lief die App schon ohne diese Zeile und ist noch nichts darin, mit `docker compose down -v` von vorn beginnen.
 
 ## Netz: wer darf rein
 
@@ -355,7 +354,7 @@ Die App prüft **selbst** jede Verbindung, unabhängig von Firewall und Docker:
 3. **Reverse Proxy:** `X-Forwarded-For` wird nur ausgewertet, wenn die Gegenstelle in `KB_TRUSTED_PROXIES` steht, und von rechts gelesen. Fehlt der Header, wird die Anfrage abgelehnt.
 4. **Standard-Gateway gesperrt:** Bei Portweiterleitungen, die die echte Quelladresse nicht erhalten, sieht die App jeden Client, auch aus dem Internet, mit der Gateway-Adresse des Docker-Netzes. Das betrifft laut Docker-Doku Rootless-Docker mit dem Standard-Porttreiber und den `docker-proxy` (z. B. Aufrufe vom Docker-Host über `localhost`). Deshalb sperrt die App ihr Standard-Gateway. Freigabe mit `KB_TRUST_GATEWAY=true` nur, wenn sicher ist, dass von außen keine Verbindung über diesen Weg kommt.
 
-**Wichtig:** Veröffentlichte Docker-Ports umgehen `ufw`. Die Compose-Vorlage verlangt deshalb `KB_BIND_ADDRESS` ausdrücklich (LAN-Adresse des Hosts), nie `0.0.0.0`, wenn der Host am Internet hängt. Vom Docker-Host selbst die LAN-Adresse aufrufen, nicht `localhost` (das liefe über `docker-proxy` und wird abgewiesen, siehe Punkt 4).
+**Wichtig:** Veröffentlichte Docker-Ports umgehen `ufw`. Ohne `KB_BIND_ADDRESS` ist der Port auf allen Adressen des Hosts offen, und nur die Prüfungen oben halten fremde Netze ab. Hängt der Host am Internet, dort seine LAN-Adresse eintragen, als zweite Sperre. Vom Docker-Host selbst die LAN-Adresse aufrufen, nicht `localhost` (das liefe über `docker-proxy` und wird abgewiesen, siehe Punkt 4).
 
 **Verbindungen:** Eine Adresse bekommt höchstens ein Viertel von `KB_MAX_CONNECTIONS`, mindestens aber 8; ein IPv6-Netz (`/64`) zusammen doppelt so viele. Weitere werden getrennt und im Log gemeldet. Für Proxys aus `KB_TRUSTED_PROXIES` gilt nur die Gesamtzahl. Teilen sich alle Clients eine Adresse (`KB_TRUST_GATEWAY=true`, NAT vor dem VPN), teilen sie sich auch dieses Viertel; bei Bedarf `KB_MAX_CONNECTIONS` erhöhen. Die App trennt Verbindungen nach 2 Minuten ohne Anfrage und nach 90 Sekunden, in denen ein Client eine bereitliegende Antwort nicht abnimmt, sofern darauf nichts anderes läuft, etwa ein Upload.
 
@@ -383,7 +382,7 @@ Die Regel gilt bis zum Neustart des Servers. Dauerhaft z. B. mit einem systemd-D
 
 ## HTTPS
 
-- **Standard:** Die App spricht selbst HTTPS, nur TLS 1.3 (Mozilla-Profil „Modern“), mit hybridem Post-Quanten-Schlüsseltausch (X25519MLKEM768), HTTP/2 und HSTS. Unverschlüsseltes HTTP auf dem Port wird nicht beantwortet.
+- **Standard:** Die App spricht selbst HTTPS, nur TLS 1.3 (Mozilla-Profil „Modern“), mit hybridem Post-Quanten-Schlüsseltausch (X25519MLKEM768), HTTP/2 und HSTS. Wer `http://` eintippt, bekommt auf demselben Port nur eine Umleitung auf `https://`, nie einen Inhalt oder ein Cookie. Formulare und fremde Hostnamen lehnt die App dort ab.
 - Beim ersten Start erzeugt sie ein **selbst signiertes Zertifikat** (ECDSA P-256, 397 Tage, Erneuerung 30 Tage vor Ablauf) unter `/data/tls/`. Der SHA-256-Fingerabdruck steht im Log (`docker compose logs | grep Fingerabdruck`). Beim ersten Aufruf warnt der Browser; dann den Fingerabdruck im Zertifikatsdialog mit dem Log vergleichen. Eingetragene `KB_TRUSTED_HOSTS` landen im Zertifikat. Neu erzeugen: `/data/tls/` löschen und neu starten. Ob es bald abläuft, prüft die App beim Start und danach täglich. Ein erneuertes Zertifikat gilt sofort, ohne Neustart; der neue Fingerabdruck steht im Log, und der Browser warnt einmal.
 - **Eigenes Zertifikat** (z. B. von einer eigenen CA): `KB_TLS=files` mit `KB_TLS_CERT_FILE` und `KB_TLS_KEY_FILE`, den Pfaden **im Container**. Der private Schlüssel darf nur für den Benutzer `10001` lesbar sein, sonst startet die App nicht (`sudo chown 10001:10001 secrets/tls.key && sudo chmod 0400 secrets/tls.key`); das Zertifikat muss er lesen können. Beide einbinden, z. B. mit einer `compose.override.yaml` neben `compose.yaml`:
 
@@ -440,8 +439,9 @@ Die App selbst prüft die Signatur nicht.
 ## Schlüssel und Datenbank
 
 - Die Datenbank liegt verschlüsselt unter `/data/db/knowledgebase.db`. Alle Schlüssel dafür und für die Dateien leitet die App aus dem Hauptschlüssel ab: [`kryptografie.md`](kryptografie.md).
-- Der Hauptschlüssel kommt als Docker-Secret (`secrets/kb_master_key`, mindestens 32 Zeichen). Die App startet nicht, wenn die Datei für Gruppe oder andere lesbar ist. Compose bindet die Datei mit den Rechten vom Host ein, deshalb gehört sie dem Benutzer `10001` mit Rechten `0400`.
-- **Ohne Hauptschlüssel sind Datenbank und Backups verloren.** Den Schlüssel getrennt von den Backups sichern (z. B. im Passwort-Manager).
+- **Hauptschlüssel:** Beim allerersten Start legt die App ihn an, unter `/key/master_key` im eigenen Volume `kb-key`. Sie tut das nur, wenn der Ordner ein eigenes Volume ist und `/data` noch keine Daten enthält. Fehlt der Schlüssel zu vorhandenen Daten, startet sie nicht. Ins Log kommt nur der Pfad, nie der Schlüssel.
+- **Eigene Datei:** geht weiter als Docker-Secret ([Anleitung](installation.md#eigene-schlüsseldatei), mindestens 32 Zeichen). Die App startet nicht, wenn die Datei für Gruppe oder andere lesbar ist. Compose bindet sie mit den Rechten vom Host ein, deshalb gehört sie dem Benutzer `10001` mit Rechten `0400`.
+- **Ohne Hauptschlüssel sind Datenbank und Backups verloren.** Den Schlüssel getrennt von den Backups sichern (z. B. im Passwort-Manager): `docker compose exec knowledgebase cat /key/master_key`. Wer den Server oder ein Abbild davon hat, hat Daten und Schlüssel zusammen; dagegen hilft nur der [Tresor-Modus](#tresor-modus-passphrase) oder ein verschlüsselter Datenträger.
 - Vor jeder Datenbank-Migration (also bei Updates) legt die App automatisch ein verschlüsseltes Backup unter `/data/db/backups/` an; die letzten 5 bleiben erhalten. Ein Downgrade auf eine ältere Version verweigert die App.
 - Alle Dateien und Ordner unter `/data/db` sind nur für die App lesbar (`0600`/`0700`).
 
@@ -455,7 +455,7 @@ Unter **Verwaltung → Backup** (nur Admins):
 - Es läuft immer nur ein Auftrag. Nach einem neuen, heilen Backup bleiben insgesamt **5**: Zuerst löscht die App unbrauchbare, dann die mit Lücken, dann die ältesten. Hat das neue selbst Lücken (siehe „Prüfen“), löscht sie nichts, denn ältere enthalten vielleicht noch heile Fassungen. Zeitgesteuert gibt es sie noch nicht.
 - **Platz:** Jedes Backup ist etwa so groß wie Datenbank und Dateien zusammen. Reicht der Platz nicht (256 MB müssen für den Betrieb frei bleiben), beginnt es nicht.
 
-**Was drin ist:** Datenbank (Konten, Bereiche, Einträge, Notizen, Boards, Erinnerungen, Verleih, Suchindex, Vektoren, Einstellungen, Logo), alle Dateien und im Tresor-Modus die Tresor-Datei (Salz). **Nicht drin:** der Hauptschlüssel, `secrets/`, `.env`, das TLS-Zertifikat und die zusätzlichen Netze und Hostnamen aus `/data/settings/access`. Diese gesondert sichern oder nach dem Einspielen neu eintragen.
+**Was drin ist:** Datenbank (Konten, Bereiche, Einträge, Notizen, Boards, Erinnerungen, Verleih, Suchindex, Vektoren, Einstellungen, Logo), alle Dateien und im Tresor-Modus die Tresor-Datei (Salz). **Nicht drin:** der Hauptschlüssel, `.env`, das TLS-Zertifikat und die zusätzlichen Netze und Hostnamen aus `/data/settings/access`. Diese gesondert sichern oder nach dem Einspielen neu eintragen.
 
 **Schutz:** Alles darin ist verschlüsselt wie auf dem Server. Wer die Datei hat, sieht ohne Schlüssel nur Zeitpunkt, Anzahl und Größe der Dateien. Jede Änderung an der Datei fällt auf. Im Tresor-Modus schützt allein die Passphrase: Wer das Backup hat, kann Passphrasen in Ruhe durchprobieren, also eine lange wählen. Endgültig Gelöschtes bleibt in älteren Backups enthalten.
 

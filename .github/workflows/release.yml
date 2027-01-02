@@ -211,7 +211,7 @@ jobs:
           {
             cat dl/notes/notes.md
             printf '\n**Image:** `%s:%s`\n\n**Prüfsumme:** `%s`\n' "$IMAGE" "$VERSION" "$DIGEST"
-            printf '\nIn `.env`: `KB_IMAGE=%s:%s@%s`\n' "$IMAGE" "$VERSION" "$DIGEST"
+            printf '\nNur genau dieses Image starten (freiwillig), in `.env`: `KB_IMAGE=%s:%s@%s`\n' "$IMAGE" "$VERSION" "$DIGEST"
           } > notes.md
           vorab=()
           [ "$KANAL" = latest ] || vorab=(--prerelease)

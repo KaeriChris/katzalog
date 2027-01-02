@@ -45,7 +45,7 @@ RUN apt-get update \
  && groupadd --system --gid 10001 kb \
  && useradd --system --uid 10001 --gid 10001 --no-create-home --home-dir /nonexistent \
         --shell /usr/sbin/nologin kb \
- && install -d -o 10001 -g 10001 -m 0700 /data
+ && install -d -o 10001 -g 10001 -m 0700 /data /key
 
 COPY --from=model / /usr/local/bin/
 COPY --from=build /out/ /usr/local/bin/
